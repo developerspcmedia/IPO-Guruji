@@ -6,8 +6,8 @@ on:
     - cron: "*/20 2-16 * * *"
   workflow_dispatch:
     inputs:
-      run_mode:
-        description: "Sync mode (all uses IST schedule rules)"
+      RUN_MODE:
+        description: "Sync mode (all | catalog | gmp | subscription)"
         required: false
         default: "all"
         type: choice
@@ -51,5 +51,6 @@ jobs:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-2.5-flash' }}
-          RUN_MODE: ${{ inputs.run_mode || 'all' }}
+          RUN_MODE: ${{ inputs.RUN_MODE || 'all' }}
+          MAX_IPOS: ${{ vars.MAX_IPOS || '20' }}
         run: npm run sync
