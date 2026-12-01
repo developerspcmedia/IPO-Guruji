@@ -100,7 +100,7 @@ fun ExitAppDialog(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
-                    text = "Live GMP, subscription status, and allotment alerts will be ready whenever you return.",
+                    text = "Live IPO schedules, subscription status, and allotment alerts will be ready whenever you return.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = marketColors.mutedText,
                     textAlign = TextAlign.Center,

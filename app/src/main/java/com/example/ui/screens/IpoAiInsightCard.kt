@@ -70,8 +70,8 @@ private val DEFAULT_IPO_AI_PROMPTS = listOf(
         prompt = "Analyze the IPO valuation using P/E, EPS, ROE, debt, and Fresh vs OFS split.",
     ),
     QuickAiPrompt(
-        label = "GMP & Demand",
-        prompt = "Interpret the current GMP and QIB/NII/Retail subscription numbers. What do they signal?",
+        label = "Demand & Odds",
+        prompt = "Interpret the QIB, NII, and Retail subscription numbers and allotment odds from public filings.",
     ),
     QuickAiPrompt(
         label = "Key Risks",
@@ -142,7 +142,7 @@ internal fun IpoAiInsightCard(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "Grounded in live GMP, subscription & financials",
+                            text = "Grounded in public filings, subscription & financials",
                             style = MaterialTheme.typography.labelSmall,
                             color = marketColors.mutedText,
                         )

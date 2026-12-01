@@ -72,7 +72,7 @@ fun AppOpenSplashScreen(
     val marketColors = LocalMarketColors.current
     val isAppOpenReady by appOpenReadyFlow.collectAsStateWithLifecycle()
     var targetProgress by remember { mutableFloatStateOf(0.18f) }
-    var statusText by remember { mutableStateOf("Loading live IPO & GMP feed...") }
+    var statusText by remember { mutableStateOf("Loading live IPO feed...") }
     var hasCompleted by remember { mutableStateOf(false) }
     var minDelayElapsed by remember { mutableStateOf(false) }
 
@@ -193,7 +193,7 @@ fun AppOpenSplashScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "Mainboard & SME IPO Tracker • Live GMP • Subscription",
+                    text = "Mainboard & SME IPO Tracker • Subscription • Allotment",
                     style = MaterialTheme.typography.bodyMedium,
                     color = marketColors.mutedText,
                     textAlign = TextAlign.Center,
@@ -205,7 +205,7 @@ fun AppOpenSplashScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    SplashFeatureBadge(label = "Live GMP", dotColor = marketColors.bullish)
+                    SplashFeatureBadge(label = "Live Sub", dotColor = marketColors.bullish)
                     SplashFeatureBadge(label = "NSE • BSE", dotColor = MaterialTheme.colorScheme.primary)
                     SplashFeatureBadge(label = "SME Radar", dotColor = marketColors.smeBadge)
                 }

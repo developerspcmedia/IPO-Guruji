@@ -31,11 +31,6 @@ class IpoAiRepository {
         } else {
             "TBA"
         }
-        val gmpText = if (ipo.priceHigh > 0) {
-            String.format(Locale.US, "₹%d (%.1f%%)", ipo.gmpRupees, ipo.gmpPercent)
-        } else {
-            "₹${ipo.gmpRupees}"
-        }
         val financialsSummary = ipo.financialYears.takeLast(3).joinToString("; ") { fy ->
             String.format(
                 Locale.US,
@@ -50,18 +45,20 @@ class IpoAiRepository {
         val risksText = ipo.risks.take(4).joinToString("; ").ifBlank { "Not listed" }
 
         val task = userQuestion?.trim()?.takeIf { it.isNotBlank() }
-            ?: "Give a concise, balanced IPO research brief covering strengths, key risks, valuation, and live subscription/GMP signals in 4–6 bullet points."
+            ?: "Give a concise, balanced IPO research brief covering strengths, key risks, valuation, and live subscription data in 4–6 bullet points."
 
         return buildString {
             appendLine("You are an Indian stock market IPO research analyst inside the IPO Guruji app.")
-            appendLine("Use ONLY the provided IPO data and general market concepts. Be concise, balanced, and factual.")
-            appendLine("Never guarantee listing gains or give personalized financial advice. End with a 1-line educational disclaimer.")
+            appendLine("Use ONLY the provided official IPO data and general market concepts. Be concise, balanced, and factual.")
+            appendLine("Never mention unofficial market premiums, predicted listing gains, or estimated listing prices. Never give investment advice. End with: Data from public sources. Not investment advice.")
             appendLine()
             appendLine("IPO Snapshot:")
             appendLine("- Company: ${ipo.companyName} (${ipo.boardType.displayLabel}, ${ipo.exchange}, Sector: ${ipo.sector})")
             appendLine("- Status & Dates: ${ipo.status.displayLabel} | Open: ${ipo.openDate} | Close: ${ipo.closeDate} | Listing: ${ipo.listingDate}")
             appendLine("- Price Band: $priceBand | Lot Size: ${ipo.lotSize} | Issue Size: ₹${String.format(Locale.US, "%.1f", ipo.issueSizeCr)} Cr (Fresh: ₹${String.format(Locale.US, "%.1f", ipo.freshIssueCr)} Cr, OFS: ₹${String.format(Locale.US, "%.1f", ipo.ofsCr)} Cr)")
-            appendLine("- Grey Market Premium (GMP): $gmpText")
+            if (ipo.listingPrice > 0.0) {
+                appendLine(String.format(Locale.US, "- Actual Listing Price: ₹%.2f", ipo.listingPrice))
+            }
             appendLine(
                 String.format(
                     Locale.US,

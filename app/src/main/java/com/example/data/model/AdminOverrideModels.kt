@@ -35,8 +35,6 @@ data class IpoOverrideDocument(
     val issueSizeCr: Double? = null,
     val freshIssueCr: Double? = null,
     val ofsCr: Double? = null,
-    val gmpRupees: Int? = null,
-    val kostakRupees: Int? = null,
     val qibSubX: Double? = null,
     val bNiiSubX: Double? = null,
     val sNiiSubX: Double? = null,
@@ -85,8 +83,6 @@ data class IpoOverrideDocument(
             issueSizeCr,
             freshIssueCr,
             ofsCr,
-            gmpRupees,
-            kostakRupees,
             registrarName,
             registrarUrl,
         )
@@ -122,8 +118,6 @@ data class IpoOverrideDocument(
             "issueSizeCr" to issueSizeCr,
             "freshIssueCr" to freshIssueCr,
             "ofsCr" to ofsCr,
-            "gmpRupees" to gmpRupees,
-            "kostakRupees" to kostakRupees,
         ).entries.mapNotNull { (k, v) -> if (v != null) k to v else null }.toMap()
 
         val registrar = mapOf(
@@ -227,8 +221,6 @@ data class IpoOverrideDocument(
                 issueSizeCr = mapDouble(pricing, "issueSizeCr"),
                 freshIssueCr = mapDouble(pricing, "freshIssueCr"),
                 ofsCr = mapDouble(pricing, "ofsCr"),
-                gmpRupees = mapInt(pricing, "gmpRupees"),
-                kostakRupees = mapInt(pricing, "kostakRupees"),
                 qibSubX = mapDouble(subscription, "qibSubX"),
                 bNiiSubX = mapDouble(subscription, "bNiiSubX"),
                 sNiiSubX = mapDouble(subscription, "sNiiSubX"),
@@ -282,8 +274,6 @@ data class CachedAdminOverrideEntity(
     val issueSizeCr: Double? = null,
     val freshIssueCr: Double? = null,
     val ofsCr: Double? = null,
-    val gmpRupees: Int? = null,
-    val kostakRupees: Int? = null,
     val qibSubX: Double? = null,
     val bNiiSubX: Double? = null,
     val sNiiSubX: Double? = null,
@@ -321,8 +311,6 @@ data class CachedAdminOverrideEntity(
         issueSizeCr = issueSizeCr,
         freshIssueCr = freshIssueCr,
         ofsCr = ofsCr,
-        gmpRupees = gmpRupees,
-        kostakRupees = kostakRupees,
         qibSubX = qibSubX,
         bNiiSubX = bNiiSubX,
         sNiiSubX = sNiiSubX,
@@ -360,8 +348,6 @@ data class CachedAdminOverrideEntity(
             issueSizeCr = doc.issueSizeCr,
             freshIssueCr = doc.freshIssueCr,
             ofsCr = doc.ofsCr,
-            gmpRupees = doc.gmpRupees,
-            kostakRupees = doc.kostakRupees,
             qibSubX = doc.qibSubX,
             bNiiSubX = doc.bNiiSubX,
             sNiiSubX = doc.sNiiSubX,
@@ -381,7 +367,7 @@ object IpoOverrideMerger {
     const val ADMIN_SOURCE_PREFIX = "Admin Verified •"
 
     fun isAdminManagedEntity(entity: IpoEntity): Boolean =
-        entity.gmpSourceLabel.startsWith(ADMIN_SOURCE_PREFIX, ignoreCase = true) ||
+        entity.dataSourceLabel.startsWith(ADMIN_SOURCE_PREFIX, ignoreCase = true) ||
             entity.updatedAgoLabel.contains("Admin", ignoreCase = true)
 
     fun sanitizeDocumentId(raw: String): String {
@@ -405,7 +391,7 @@ object IpoOverrideMerger {
     /**
      * Merges field-level manual Admin overrides on top of the automatic live/cached catalog.
      * - Hidden overrides suppress matching IPOs from the visible catalog.
-     * - Only explicitly edited fields override live values; untouched fields (including GMP) stay live-synced.
+     * - Only explicitly edited fields override live values; untouched fields stay live-synced.
      * - Subscription metrics (QIB, bNII, sNii, Retail, Employee, Total) ALWAYS stay in live sync mode.
      * - Custom IPO overrides materialize complete [IpoEntity] records directly into the catalog.
      */
@@ -460,22 +446,14 @@ object IpoOverrideMerger {
         val resolvedHigh = override.priceHigh?.let { if (it == 0) 0 else maxOf(resolvedLow, it) }
             ?: if (base.priceHigh > 0) maxOf(resolvedLow, base.priceHigh) else base.priceHigh
 
-        // GMP stays live-synced unless explicitly overridden by the admin
-        val hasManualGmp = override.gmpRupees != null
-        val resolvedGmp = override.gmpRupees ?: base.gmpRupees
-        val resolvedHistory = if (hasManualGmp) {
-            val prior = if (base.gmpHistory.size >= 2) base.gmpHistory.dropLast(1) else base.gmpHistory
-            prior + GmpPoint(dayLabel = "Admin", gmpRupees = resolvedGmp)
-        } else {
-            base.gmpHistory
-        }
-        val resolvedGmpSource = if (hasManualGmp) {
+        val hasManualChanges = override.hasAnyManualChanges(base)
+        val resolvedDataSource = if (hasManualChanges) {
             if (override.customIpo) "Admin Verified • Custom" else "Admin Verified • Manual"
         } else {
-            base.gmpSourceLabel
+            base.dataSourceLabel
         }
         val resolvedUpdatedLabel = when {
-            !override.hasAnyManualChanges(base) -> base.updatedAgoLabel
+            !hasManualChanges -> base.updatedAgoLabel
             base.updatedAgoLabel.contains("Admin", ignoreCase = true) -> base.updatedAgoLabel
             base.updatedAgoLabel.isBlank() -> "Admin Updated"
             else -> "${base.updatedAgoLabel} • Admin"
@@ -499,8 +477,6 @@ object IpoOverrideMerger {
             issueSizeCr = override.issueSizeCr ?: base.issueSizeCr,
             freshIssueCr = override.freshIssueCr ?: base.freshIssueCr,
             ofsCr = override.ofsCr ?: base.ofsCr,
-            gmpRupees = resolvedGmp,
-            kostakRupees = override.kostakRupees ?: base.kostakRupees,
             // Subscription metrics ALWAYS remain live-synced from base (even if legacy docs contain subscription values)
             qibSubX = base.qibSubX,
             bNiiSubX = base.bNiiSubX,
@@ -515,9 +491,8 @@ object IpoOverrideMerger {
             registrarName = override.registrarName?.takeIf { it.isNotBlank() } ?: base.registrarName,
             registrarUrl = override.registrarUrl?.takeIf { it.isNotBlank() } ?: base.registrarUrl,
             overview = override.overview?.takeIf { it.isNotBlank() } ?: base.overview,
-            gmpHistory = resolvedHistory,
             updatedAgoLabel = resolvedUpdatedLabel,
-            gmpSourceLabel = resolvedGmpSource,
+            dataSourceLabel = resolvedDataSource,
         )
     }
 
@@ -533,7 +508,6 @@ object IpoOverrideMerger {
             ?: IpoStatus.UPCOMING
         val resolvedLow = override.priceLow ?: 0
         val resolvedHigh = override.priceHigh?.let { if (it == 0) 0 else maxOf(resolvedLow, it) } ?: resolvedLow
-        val resolvedGmp = override.gmpRupees ?: 0
         val code = override.shortCode?.takeIf { it.isNotBlank() }
             ?: override.companyName.split(" ")
                 .filter { it.isNotBlank() }
@@ -562,8 +536,6 @@ object IpoOverrideMerger {
             issueSizeCr = override.issueSizeCr ?: 0.0,
             freshIssueCr = override.freshIssueCr ?: (override.issueSizeCr ?: 0.0),
             ofsCr = override.ofsCr ?: 0.0,
-            gmpRupees = resolvedGmp,
-            kostakRupees = override.kostakRupees ?: 0,
             // Custom IPOs start with 0.0 subscription and receive live exchange updates automatically when matched
             qibSubX = 0.0,
             bNiiSubX = 0.0,
@@ -581,13 +553,12 @@ object IpoOverrideMerger {
             strengths = listOf("Verified manually via Admin Dashboard."),
             risks = listOf("Refer to official SEBI DRHP/RHP filing before investing."),
             financialYears = emptyList(),
-            gmpHistory = listOf(GmpPoint("Admin", resolvedGmp)),
             dailySubscriptions = emptyList(),
             valuation = ValuationMetrics(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
             isWatchlisted = false,
             userLots = 1,
             updatedAgoLabel = "Admin Updated",
-            gmpSourceLabel = if (override.customIpo) "Admin Verified • Custom" else "Admin Verified • Manual",
+            dataSourceLabel = if (override.customIpo) "Admin Verified • Custom" else "Admin Verified • Manual",
             sortOrder = sortOrder,
         )
     }

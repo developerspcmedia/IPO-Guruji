@@ -21,7 +21,7 @@ import kotlinx.coroutines.launch
 data class PortfolioPnlSummary(
     val blockedUpiCapital: Long = 0L,
     val allottedCostCapital: Long = 0L,
-    val estimatedListingValue: Long = 0L,
+    val actualListingValue: Long = 0L,
     val netProfitLossRupees: Long = 0L,
     val netProfitLossPercent: Double = 0.0,
     val activeBlockedCount: Int = 0,
@@ -50,7 +50,7 @@ object PortfolioPnlCalculator {
         watches.forEach { watch ->
             val ipo = iposById[watch.ipoId]
             val issuePrice = ipo?.priceHigh?.coerceAtLeast(0) ?: 0
-            val estListingPrice = ipo?.estimatedListingPrice?.coerceAtLeast(0) ?: issuePrice
+            val actualListingPrice = ipo?.listingPrice?.takeIf { it > 0.0 } ?: issuePrice.toDouble()
             val appliedShares = watch.totalSharesApplied.toLong()
 
             when (watch.status) {
@@ -65,7 +65,7 @@ object PortfolioPnlCalculator {
                     allottedCount += 1
                     val shares = if (watch.sharesAllotted > 0) watch.sharesAllotted.toLong() else appliedShares
                     allottedCost += shares * issuePrice.toLong()
-                    listingValue += shares * estListingPrice.toLong()
+                    listingValue += (shares * actualListingPrice).toLong()
                 }
 
                 AllotmentWatchStatus.NOT_ALLOTTED -> {
@@ -84,7 +84,7 @@ object PortfolioPnlCalculator {
         return PortfolioPnlSummary(
             blockedUpiCapital = blockedCapital,
             allottedCostCapital = allottedCost,
-            estimatedListingValue = listingValue,
+            actualListingValue = listingValue,
             netProfitLossRupees = netPnl,
             netProfitLossPercent = pnlPct,
             activeBlockedCount = activeBlockedCount,

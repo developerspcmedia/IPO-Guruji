@@ -149,8 +149,6 @@ fun AdminIpoEditorSheet(
     // Baseline helpers for diff-only locking against live-synced IPO values
     val basePriceLow = baseLive?.priceLow?.takeIf { it > 0 }
     val basePriceHigh = baseLive?.priceHigh?.takeIf { it > 0 }
-    val baseGmp = baseLive?.gmpRupees
-    val baseKostak = baseLive?.kostakRupees?.takeIf { it != 0 }
     val baseLotSize = baseLive?.lotSize?.takeIf { it > 0 }
     val baseFaceValue = baseLive?.faceValue
     val baseIssueSize = baseLive?.issueSizeCr?.takeIf { it > 0.0 }
@@ -169,12 +167,6 @@ fun AdminIpoEditorSheet(
     }
     var priceHighText by remember(editingRow) {
         mutableStateOf(initialIpo?.priceHigh?.takeIf { it > 0 }?.toString().orEmpty())
-    }
-    var gmpText by remember(editingRow) {
-        mutableStateOf(initialIpo?.gmpRupees?.toString().orEmpty())
-    }
-    var kostakText by remember(editingRow) {
-        mutableStateOf(initialIpo?.kostakRupees?.takeIf { it != 0 }?.toString().orEmpty())
     }
     var lotSizeText by remember(editingRow) {
         mutableStateOf(initialIpo?.lotSize?.takeIf { it > 0 }?.toString().orEmpty())
@@ -233,8 +225,6 @@ fun AdminIpoEditorSheet(
 
     val isPriceLowMod = baseLive != null && priceLowText.trim().toIntOrNull() != basePriceLow
     val isPriceHighMod = baseLive != null && priceHighText.trim().toIntOrNull() != basePriceHigh
-    val isGmpMod = baseLive != null && gmpText.trim().toIntOrNull() != baseGmp
-    val isKostakMod = baseLive != null && kostakText.trim().toIntOrNull() != baseKostak
     val isLotSizeMod = baseLive != null && lotSizeText.trim().toIntOrNull() != baseLotSize
     val isFaceValueMod = baseLive != null && faceValueText.trim().toIntOrNull() != baseFaceValue
     val isIssueSizeMod = baseLive != null && !doublesEqual(issueSizeText.trim().toDoubleOrNull(), baseIssueSize)
@@ -254,7 +244,7 @@ fun AdminIpoEditorSheet(
         isCompanyNameMod, isShortCodeMod, isSectorMod, isExchangeMod, isBoardMod, isStatusMod,
     ).count { it }
     val pricingModCount = listOf(
-        isPriceLowMod, isPriceHighMod, isGmpMod, isKostakMod,
+        isPriceLowMod, isPriceHighMod,
         isLotSizeMod, isFaceValueMod, isIssueSizeMod, isFreshIssueMod, isOfsMod,
     ).count { it }
     val scheduleModCount = listOf(
@@ -281,8 +271,6 @@ fun AdminIpoEditorSheet(
     fun attemptSave() {
         val (priceLow, err1) = parseIntField(priceLowText, "Lower Price")
         val (priceHigh, err2) = parseIntField(priceHighText, "Upper Price")
-        val (gmp, err3) = parseIntField(gmpText, "GMP")
-        val (kostak, err4) = parseIntField(kostakText, "Kostak")
         val (lotSize, err5) = parseIntField(lotSizeText, "Lot Size")
         val (faceValue, err6) = parseIntField(faceValueText, "Face Value")
         val (issueCr, err7) = parseDoubleField(issueSizeText, "Issue Size")
@@ -290,7 +278,7 @@ fun AdminIpoEditorSheet(
         val (ofsCr, err9) = parseDoubleField(ofsText, "OFS Size")
 
         val parseError = listOfNotNull(
-            err1, err2, err3, err4, err5, err6, err7, err8, err9,
+            err1, err2, err5, err6, err7, err8, err9,
         ).firstOrNull()
         if (parseError != null) {
             validationError = parseError
@@ -339,8 +327,6 @@ fun AdminIpoEditorSheet(
                 issueSizeCr = issueCr.takeIf { !doublesEqual(it, baseIssueSize) },
                 freshIssueCr = freshCr.takeIf { !doublesEqual(it, baseFreshIssue) },
                 ofsCr = ofsCr.takeIf { !doublesEqual(it, baseOfs) },
-                gmpRupees = gmp.takeIf { it != baseGmp },
-                kostakRupees = kostak.takeIf { it != baseKostak },
                 // Subscription fields are ALWAYS null so live sync always manages subscription data
                 qibSubX = null,
                 bNiiSubX = null,
@@ -379,8 +365,6 @@ fun AdminIpoEditorSheet(
                 issueSizeCr = issueCr,
                 freshIssueCr = freshCr,
                 ofsCr = ofsCr,
-                gmpRupees = gmp,
-                kostakRupees = kostak,
                 qibSubX = null,
                 bNiiSubX = null,
                 sNiiSubX = null,
@@ -643,16 +627,14 @@ fun AdminIpoEditorSheet(
                         }
                     }
 
-                    // 2. Pricing, GMP & Lot Size
+                    // 2. Pricing & Lot Size
                     EditorSectionCard(
-                        title = "Pricing, GMP & Lot Size",
+                        title = "Pricing & Lot Size",
                         modifiedCount = if (baseLive != null) pricingModCount else null,
                         onResetSection = if (baseLive != null && pricingModCount > 0) {
                             {
                                 priceLowText = basePriceLow?.toString().orEmpty()
                                 priceHighText = basePriceHigh?.toString().orEmpty()
-                                gmpText = baseGmp?.toString().orEmpty()
-                                kostakText = baseKostak?.toString().orEmpty()
                                 lotSizeText = baseLotSize?.toString().orEmpty()
                                 faceValueText = (baseFaceValue ?: 10).toString()
                                 issueSizeText = baseIssueSize?.toString().orEmpty()
@@ -692,105 +674,6 @@ fun AdminIpoEditorSheet(
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("admin_field_price_high"),
-                            )
-                        }
-
-                        if (baseLive != null) {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (isGmpMod || isKostakMod) {
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("admin_gmp_sync_banner"),
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        modifier = Modifier.weight(1f),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Sync,
-                                            contentDescription = null,
-                                            tint = if (isGmpMod || isKostakMod) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                marketColors.bullish
-                                            },
-                                            modifier = Modifier.size(15.dp),
-                                        )
-                                        Text(
-                                            text = if (isGmpMod || isKostakMod) {
-                                                "GMP Manual • Live feed: ₹${baseLive.gmpRupees}"
-                                            } else {
-                                                "GMP & Kostak stay Live-Synced unless edited"
-                                            },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (isGmpMod || isKostakMod) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                marketColors.mutedText
-                                            },
-                                            fontWeight = FontWeight.Medium,
-                                        )
-                                    }
-                                    if (isGmpMod || isKostakMod) {
-                                        TextButton(
-                                            onClick = {
-                                                gmpText = baseLive.gmpRupees.toString()
-                                                kostakText = baseKostak?.toString().orEmpty()
-                                            },
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                            modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .testTag("admin_reset_field_gmp"),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Restore,
-                                                contentDescription = "Reset GMP to live sync",
-                                                modifier = Modifier.size(15.dp),
-                                            )
-                                            Spacer(modifier = Modifier.width(3.dp))
-                                            Text("Reset GMP", style = MaterialTheme.typography.labelSmall)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            OutlinedTextField(
-                                value = gmpText,
-                                onValueChange = { gmpText = it },
-                                label = { Text("GMP (₹)") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("admin_field_gmp"),
-                            )
-                            OutlinedTextField(
-                                value = kostakText,
-                                onValueChange = { kostakText = it },
-                                label = { Text("Kostak (₹)") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("admin_field_kostak"),
                             )
                         }
                         Row(

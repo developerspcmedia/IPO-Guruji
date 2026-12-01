@@ -1188,7 +1188,7 @@ private fun PrivatePortfolioPnlCard(
                     modifier = Modifier.weight(1f),
                 )
                 PortfolioMetricBox(
-                    label = "Est. Listing P&L",
+                    label = "Listing P&L",
                     value = formatRupeesSigned(summary.netProfitLossRupees.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()),
                     sublabel = if (summary.allottedCostCapital > 0L) formatPercentSigned(summary.netProfitLossPercent) else "0.0%",
                     valueColor = if (summary.allottedCostCapital > 0L) pnlAccent else marketColors.mutedText,

@@ -69,8 +69,8 @@ fun IpoFaqsScreen(
     val faqs = remember {
         listOf(
             FaqItem(
-                question = "What is Grey Market Premium (GMP)?",
-                answer = "GMP is the unofficial premium at which IPO shares trade in the unregulated grey market before listing on NSE or BSE. It reflects informal market sentiment, not a guaranteed listing price.",
+                question = "What is a Price Band and Cut-Off Price?",
+                answer = "A price band is the official price range published in the Red Herring Prospectus (RHP) for a book-built IPO. Retail investors can select the Cut-Off Price option to accept the final discovered issue price.",
             ),
             FaqItem(
                 question = "What is the difference between Retail, sHNI, and bHNI categories?",
@@ -110,7 +110,7 @@ fun IpoFaqsScreen(
         ) {
             DrawerSubScreenTopBar(
                 title = "IPO FAQs",
-                subtitle = "Common questions about GMP, Allotment & Bidding",
+                subtitle = "Common questions about Bidding, Subscription & Allotment",
                 onBack = onBack,
                 backButtonTag = "faqs_back_button",
             )
@@ -202,11 +202,11 @@ fun PrivacyPolicyScreen(
             ),
             LegalSection(
                 heading = "4. Market Data & Independent Status",
-                body = "IPO Guruji is an independent informational utility and is not affiliated with SEBI, NSE, BSE, SEC, NASDAQ, or any IPO registrar. The app fetches publicly available India Mainboard/SME and USA IPO schedules, live subscription feeds, SEC/exchange filings, news, unofficial grey market (GMP) estimates, and read-only cloud catalog corrections over encrypted HTTPS. Opening external registrar, exchange, filing, or news links takes you to third-party websites governed by their own privacy policies.",
+                body = "IPO Guruji is an independent informational utility and is not affiliated with SEBI, NSE, BSE, SEC, NASDAQ, or any IPO registrar. The app fetches publicly available India Mainboard/SME and USA IPO schedules, live subscription feeds, SEC/exchange filings, news, and read-only cloud catalog corrections over encrypted HTTPS. Opening external registrar, exchange, filing, or news links takes you to third-party websites governed by their own privacy policies.",
             ),
             LegalSection(
                 heading = "5. On-Device Storage, Watchlists & Home Widgets",
-                body = "When browsing as a guest or offline, your theme preference, compact card setting, watchlist bookmarks, Day-3 reminders, GMP watch rules, and cached IPO snapshots are stored locally on your device using Android Room and DataStore. If you add the IPO Guruji Live Radar widget to your home screen, it reads only public IPO summaries cached on your device.",
+                body = "When browsing as a guest or offline, your theme preference, compact card setting, watchlist bookmarks, Day-3 reminders, and cached IPO snapshots are stored locally on your device using Android Room and DataStore. If you add the IPO Guruji Live Radar widget to your home screen, it reads only public IPO summaries cached on your device.",
             ),
             LegalSection(
                 heading = "6. Advertising (Google AdMob)",
@@ -214,7 +214,7 @@ fun PrivacyPolicyScreen(
             ),
             LegalSection(
                 heading = "7. Notifications & Background Sync Permissions",
-                body = "Notification permission (POST_NOTIFICATIONS on Android 13+) is completely optional and used solely for IPO alerts covering new IPOs, subscription openings, Day-3 closing reminders, GMP watch thresholds, private allotment updates, and India/USA IPO news. Network permissions (INTERNET and ACCESS_NETWORK_STATE) enable live market refreshes and lightweight background sync jobs for alerts and home screen widgets.",
+                body = "Notification permission (POST_NOTIFICATIONS on Android 13+) is completely optional and used solely for IPO alerts covering new IPOs, subscription openings, Day-3 closing reminders, private allotment updates, and India/USA IPO news. Network permissions (INTERNET and ACCESS_NETWORK_STATE) enable live market refreshes and lightweight background sync jobs for alerts and home screen widgets.",
             ),
             LegalSection(
                 heading = "8. Data Security, Retention & Children's Privacy",
@@ -352,8 +352,8 @@ fun TermsConditionsScreen(
                 body = "IPO Guruji is not registered with SEBI as an investment advisor or research analyst, and is not affiliated with or endorsed by SEBI, NSE, BSE, or any IPO registrar. Always read the official Red Herring Prospectus (RHP) and consult a qualified SEBI-registered financial advisor before investing.",
             ),
             LegalSection(
-                heading = "3. Grey Market Premium (GMP) Disclaimer",
-                body = "GMP figures displayed in the app are compiled from unofficial public market trackers and can change rapidly without notice. Actual NSE/BSE listing prices may differ significantly from pre-listing estimates.",
+                heading = "3. Public Market Data Disclaimer",
+                body = "IPO schedules, price bands, lot sizes, subscription figures, and listing prices are compiled from public exchange and regulatory sources and may be delayed or revised. Data from public sources. Not investment advice.",
             ),
             LegalSection(
                 heading = "4. No Liability for Market Losses",

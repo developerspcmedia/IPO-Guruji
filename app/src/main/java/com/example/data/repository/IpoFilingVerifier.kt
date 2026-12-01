@@ -1,5 +1,6 @@
 package com.example.data.repository
 
+import com.example.data.model.BoardType
 import com.example.data.model.IpoDateUtils
 import com.example.data.model.IpoEntity
 import com.example.data.model.IpoStatus
@@ -167,72 +168,54 @@ object IpoFilingVerifier {
             lower.contains("speculated")
     }
 
-    fun verifyQuote(
-        quote: LiveGmpQuote,
-        referenceTimeMs: Long = System.currentTimeMillis(),
-    ): FilingVerificationResult {
-        val reasons = mutableListOf<FilingRejectionReason>()
+    private val COMPANY_NAME_STOP_WORDS = setOf(
+        "limited", "ltd", "india", "industries", "industry", "technologies", "technology",
+        "tech", "private", "pvt", "ipo", "sme", "mainboard", "nse", "bse", "emerge",
+        "enterprises", "enterprise", "solutions", "services", "holdings", "holding",
+        "infra", "infrastructure", "corporation", "corp", "company", "co",
+    )
 
-        val normalizedProviders = (quote.verifiedProviders + extractVerifiedProvidersFromLabel(quote.sourceName))
-            .mapNotNull { providerFamily(it).takeIf { f -> f.isNotBlank() } }
-            .toCollection(LinkedHashSet())
+    fun normalizeCompanyKey(rawName: String): String {
+        val cleaned = rawName.lowercase(Locale.US)
+            .replace(Regex("\\b(limited|ltd|private|pvt|ipo|sme|mainboard|nse|bse|emerge)\\b"), " ")
+            .replace(Regex("[^a-z0-9]"), "")
+        return cleaned.ifBlank {
+            rawName.lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "")
+        }
+    }
 
-        if (normalizedProviders.size < MIN_VERIFIED_SOURCES) {
-            reasons += FilingRejectionReason.SINGLE_SOURCE_ONLY
+    private fun tokenizeCompanyName(rawName: String): List<String> {
+        return rawName.lowercase(Locale.US)
+            .replace(Regex("[^a-z0-9\\s]"), " ")
+            .split(Regex("\\s+"))
+            .filter { it.length >= 2 && it !in COMPANY_NAME_STOP_WORDS }
+    }
+
+    fun areSameCompanyNames(
+        nameA: String,
+        nameB: String,
+        boardA: BoardType = BoardType.MAINBOARD,
+        boardB: BoardType = BoardType.MAINBOARD,
+    ): Boolean {
+        val keyA = normalizeCompanyKey(nameA)
+        val keyB = normalizeCompanyKey(nameB)
+        if (keyA.length < 3 || keyB.length < 3) return false
+        if (keyA == keyB) return boardA == boardB
+
+        val shorter = if (keyA.length <= keyB.length) keyA else keyB
+        val longer = if (keyA.length > keyB.length) keyA else keyB
+        if (shorter.length >= 7 && longer.startsWith(shorter)) {
+            return boardA == boardB
         }
 
-        val cleanName = quote.companyName.trim()
-        if (cleanName.length < 3 || cleanName.lowercase(Locale.US) in PLACEHOLDER_VALUE_MARKERS) {
-            reasons += FilingRejectionReason.INVALID_COMPANY_NAME
+        val tokensA = tokenizeCompanyName(nameA)
+        val tokensB = tokenizeCompanyName(nameB)
+        if (tokensA.isEmpty() || tokensB.isEmpty()) return false
+        val shared = tokensA.intersect(tokensB.toSet())
+        if (shared.size >= 2 && (shared.size == tokensA.size || shared.size == tokensB.size)) {
+            return boardA == boardB
         }
-
-        if (quote.isUnconfirmedOrRumored || containsUnfiledOrRumoredMarkers(cleanName)) {
-            reasons += FilingRejectionReason.UNFILED_OR_RUMORED
-        }
-
-        if (quote.lotSize <= 0) {
-            reasons += FilingRejectionReason.UNCONFIRMED_LOT_SIZE
-        }
-
-        if (quote.issueSizeCr <= 0.0) {
-            reasons += FilingRejectionReason.UNCONFIRMED_ISSUE_SIZE
-        }
-
-        if (quote.priceLow <= 0 || quote.priceHigh <= 0 || quote.priceHigh < quote.priceLow) {
-            reasons += FilingRejectionReason.UNCONFIRMED_PRICE_BAND
-        }
-
-        val effectiveStatus = quote.status ?: IpoStatus.PRE_APPLY
-        val isClosedOrListed = effectiveStatus == IpoStatus.CLOSED ||
-            IpoDateUtils.isCloseDatePassed(
-                closeDate = quote.closeDate,
-                status = effectiveStatus,
-                listingDate = quote.listingDate,
-                referenceTimeMs = referenceTimeMs,
-            )
-
-        val openMs = IpoDateUtils.parseFlexibleDateMs(quote.openDate, referenceTimeMs)
-        val closeMs = IpoDateUtils.parseFlexibleDateMs(quote.closeDate, referenceTimeMs)
-        val hasConsistentWindow = openMs == null || closeMs == null || IpoDateUtils.isValidBiddingWindow(openMs, closeMs)
-
-        val hasValidSchedule = hasConsistentWindow && if (isClosedOrListed) {
-            isConfirmedDate(quote.listingDate, referenceTimeMs) ||
-                isConfirmedDate(quote.closeDate, referenceTimeMs) ||
-                isConfirmedDate(quote.openDate, referenceTimeMs)
-        } else {
-            isConfirmedDate(quote.openDate, referenceTimeMs) &&
-                isConfirmedDate(quote.closeDate, referenceTimeMs)
-        }
-
-        if (!hasValidSchedule) {
-            reasons += FilingRejectionReason.UNCONFIRMED_SCHEDULE
-        }
-
-        return FilingVerificationResult(
-            isVerified = reasons.isEmpty(),
-            verifiedProviders = normalizedProviders,
-            rejectionReasons = reasons,
-        )
+        return false
     }
 
     /**
@@ -299,27 +282,6 @@ object IpoFilingVerifier {
         val lower = clean.lowercase(Locale.US)
         if (lower in PLACEHOLDER_VALUE_MARKERS || lower in NON_COMPANY_ROW_LABELS) return false
         return true
-    }
-
-    /**
-     * Allows ALL fetched & found Upcoming IPOs (including single-source DRHP/RHP entries and
-     * filings whose open/close dates, price band, lot size, or issue size are still TBA)
-     * so every discovered upcoming IPO name appears in the Upcoming tab.
-     */
-    fun isDisplayableUpcomingQuote(
-        quote: LiveGmpQuote,
-        referenceTimeMs: Long = System.currentTimeMillis(),
-    ): Boolean {
-        if (!isValidCompanyName(quote.companyName)) return false
-        if (quote.isUnconfirmedOrRumored || isHardRejectedStatus(quote.companyName)) return false
-        val bucket = IpoDateUtils.classifyTimelineTab(
-            openDate = quote.openDate,
-            closeDate = quote.closeDate,
-            listingDate = quote.listingDate,
-            status = quote.status ?: IpoStatus.UPCOMING,
-            referenceTimeMs = referenceTimeMs,
-        )
-        return bucket == IpoTimelineBucket.UPCOMING
     }
 
     /**

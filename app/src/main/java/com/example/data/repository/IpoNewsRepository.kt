@@ -46,7 +46,7 @@ class IpoNewsRepository(
     private val feedSources = listOf(
         FeedSource(
             name = "Google News India IPO",
-            url = "https://news.google.com/rss/search?q=India+IPO+OR+GMP+OR+SME+IPO+SEBI&hl=en-IN&gl=IN&ceid=IN:en",
+            url = "https://news.google.com/rss/search?q=India+IPO+OR+DRHP+OR+SME+IPO+SEBI&hl=en-IN&gl=IN&ceid=IN:en",
             requireIpoKeyword = false,
             isUsFeed = false,
         ),
@@ -308,8 +308,11 @@ class IpoNewsRepository(
             }
 
         val combinedLower = "${finalTitle.lowercase(Locale.US)} ${cleanedDesc.lowercase(Locale.US)}"
+        if (containsDisallowedGmpTerms(combinedLower)) {
+            return null
+        }
         val ipoKeywords = listOf(
-            "ipo", "initial public offering", "gmp", "drhp", "rhp", "sebi",
+            "ipo", "initial public offering", "drhp", "rhp", "sebi",
             "allotment", "listing", "sme", "s-1", "f-1", "nasdaq", "nyse", "debut",
         )
         if (requireIpoKeyword && !ipoKeywords.any { combinedLower.contains(it) }) {
@@ -338,8 +341,8 @@ class IpoNewsRepository(
             combinedLower.contains("sme") -> NewsCategory.SME_BUZZ
             combinedLower.contains("sebi") || combinedLower.contains("drhp") || combinedLower.contains("rhp") ->
                 NewsCategory.SEBI_FILINGS
-            combinedLower.contains("gmp") || combinedLower.contains("listing") || combinedLower.contains("allotment") ||
-                combinedLower.contains("subscription") -> NewsCategory.GMP_LISTING
+            combinedLower.contains("listing") || combinedLower.contains("allotment") ||
+                combinedLower.contains("subscription") -> NewsCategory.LISTING_ALLOTMENT
             else -> NewsCategory.UPCOMING
         }
 
@@ -404,10 +407,25 @@ class IpoNewsRepository(
         return "Today"
     }
 
+    private fun containsDisallowedGmpTerms(textLower: String): Boolean {
+        return DISALLOWED_NEWS_PATTERNS.any { it.containsMatchIn(textLower) }
+    }
+
     private data class FeedSource(
         val name: String,
         val url: String,
         val requireIpoKeyword: Boolean,
         val isUsFeed: Boolean = false,
     )
+
+    companion object {
+        private val DISALLOWED_NEWS_PATTERNS = listOf(
+            Regex("\\bgmp\\b", RegexOption.IGNORE_CASE),
+            Regex("\\bsmp\\b", RegexOption.IGNORE_CASE),
+            Regex("gr[ae]y\\s*-?\\s*market", RegexOption.IGNORE_CASE),
+            Regex("expected\\s+listing\\s+(?:gain|price)", RegexOption.IGNORE_CASE),
+            Regex("estimated\\s+listing\\s+(?:gain|price)", RegexOption.IGNORE_CASE),
+            Regex("kostak", RegexOption.IGNORE_CASE),
+        )
+    }
 }

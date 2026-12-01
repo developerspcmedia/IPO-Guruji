@@ -360,7 +360,7 @@ fun UserProfileScreen(
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                     Text(
-                                        text = "Tap the bookmark icon on any IPO card to track its GMP, dates, and subscription here.",
+                                        text = "Tap the bookmark icon on any IPO card to track its dates, price band, and subscription here.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = marketColors.mutedText,
                                     )
@@ -451,8 +451,8 @@ fun UserProfileScreen(
                             testTag = "profile_toggle_allotment",
                         )
                         ProfileToggleRow(
-                            title = "Market & GMP News Alerts",
-                            subtitle = "Important IPO filings and grey market updates",
+                            title = "IPO News Alerts",
+                            subtitle = "Important IPO filings, subscription updates, and listing news",
                             checked = uiState.preferences.notifyNewsAlerts,
                             onCheckedChange = onToggleNotifyNewsAlerts,
                             testTag = "profile_toggle_news",
@@ -805,8 +805,13 @@ private fun WatchlistIpoRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                val subPart = if (ipo.totalSubX > 0.0) {
+                    " • ${String.format(java.util.Locale.US, "%.2fx", ipo.totalSubX)}"
+                } else {
+                    ""
+                }
                 Text(
-                    text = "${ipo.boardType.displayLabel} • ${ipo.status.displayLabel} • $priceBand • GMP ₹${ipo.gmpRupees}",
+                    text = "${ipo.boardType.displayLabel} • ${ipo.status.displayLabel} • $priceBand$subPart",
                     style = MaterialTheme.typography.bodySmall,
                     color = marketColors.mutedText,
                     maxLines = 1,

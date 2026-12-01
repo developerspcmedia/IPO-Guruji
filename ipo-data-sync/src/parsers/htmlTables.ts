@@ -11,20 +11,26 @@ import {
 } from "../dates.js";
 import {
   cleanCompanyName,
+  decodeCfEmail,
   detectBoardType,
   detectExplicitBoardType,
+  hasUncleanNameArtifacts,
+  inferBoardTypeFromMinApplication,
   isPlaceholderCompanyName,
   isWithdrawnOrCancelled,
+  normalizeCompanyKey,
   parseInvestorGainNameBadge
 } from "../normalize.js";
 import type {
   BoardType,
+  BoardTypeConfidence,
   IpoStatus,
   RawIpoRecord,
-  RawSubscriptionRecord
+  RawSubscriptionRecord,
+  SubscriptionColumnsDebugInfo,
+  SubscriptionDebugRow
 } from "../types.js";
 import {
-  parseGmpRupees,
   parseInteger,
   parseIssueSizeCr,
   parseLotSize,
@@ -34,7 +40,6 @@ import {
 } from "./helpers.js";
 
 export const RECENT_LISTING_FILTER_DAYS = 14;
-export const SME_LOT_VALUE_THRESHOLD_RUPEES = 50_000;
 
 const SORT_GLYPHS_REGEX = /[\u2190-\u21FF\u25B2-\u25BC\u25C0\u25B6\u25C4\u25BA\u2B05-\u2B07]+/g;
 
@@ -44,6 +49,38 @@ function normalizeHeader(text: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
+}
+
+/**
+ * Normalizes a subscription table header per specification:
+ * strips every character that is not a letter or digit (`[^A-Za-z0-9]`) and uppercases it.
+ */
+export function normalizeSubscriptionHeader(text: string): string {
+  return text.replace(/[^A-Za-z0-9]+/g, "").toUpperCase();
+}
+
+/**
+ * Reads all nested text nodes inside a table cell while decoding any Cloudflare
+ * `<a class="__cf_email__" data-cfemail="...">` elements into plaintext (e.g. "L@134").
+ */
+function extractCellTextWithCfEmail($: cheerio.CheerioAPI, cellEl: any): string {
+  const $clone = $(cellEl).clone();
+  const selfHex = $clone.attr("data-cfemail");
+  if (selfHex) {
+    const decoded = decodeCfEmail(selfHex);
+    if (decoded !== null) {
+      return decoded.replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
+    }
+  }
+  $clone.find("[data-cfemail]").each((_, el) => {
+    const hex = $(el).attr("data-cfemail");
+    const decoded = decodeCfEmail(hex);
+    if (decoded !== null) {
+      $(el).replaceWith(decoded);
+    }
+  });
+  $clone.find("br").replaceWith(" ");
+  return $clone.text().replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
 }
 
 function mapStatusHint(raw: string): IpoStatus | undefined {
@@ -140,20 +177,11 @@ export function parseIpoWatchUpcomingHtml(
   const ipoRecords: RawIpoRecord[] = [];
   const subscriptionRecords: RawSubscriptionRecord[] = [];
 
-  let nearestHeadingBoard: BoardType | undefined;
   let tableIdx = 0;
 
-  $("h1, h2, h3, h4, h5, h6, table").each((_, el) => {
-    const tagName = (el as { tagName?: string }).tagName?.toLowerCase() ?? "";
-    if (tagName !== "table") {
-      const headingText = $(el).text().replace(/\s+/g, " ").trim();
-      const detected = detectExplicitBoardType(headingText);
-      if (detected) {
-        nearestHeadingBoard = detected;
-      }
-      return;
-    }
-
+  // NEVER inspect page headings (<h1>..<h6>) for boardType: page titles often contain both
+  // "Mainboard" and "SME" and misclassify Mainboard IPOs as SME.
+  $("table").each((_, el) => {
     const currentTableIdx = tableIdx;
     tableIdx += 1;
 
@@ -204,18 +232,24 @@ export function parseIpoWatchUpcomingHtml(
           : "";
       const lotSize = parseLotSize(lotCell, 2);
 
-      // Board type: explicit in name -> nearest preceding heading with SME/Mainboard
-      // -> fallback to lot * priceHigh > 50,000 = SME -> fallback to table 0=Mainboard, table 1=SME
+      // Board type trust order on IPOWatch upcoming:
+      // 1. Explicit board marker in company name
+      // 2. Check (c) minimum application = lotSize * priceHigh (<= 20,000 MAINBOARD, >= 80,000 SME)
+      //    — overrides weak table-position hint (d). Skipped if lot is 1 or unknown.
+      // 3. Weak hint (d): table 0 = MAINBOARD, table 1 = SME
       const explicitNameBoard = detectExplicitBoardType(rawName);
+      const minAppBoard = inferBoardTypeFromMinApplication(lotSize, priceHigh);
       let boardType: BoardType;
+      let boardTypeConfidence: BoardTypeConfidence;
       if (explicitNameBoard) {
         boardType = explicitNameBoard;
-      } else if (nearestHeadingBoard) {
-        boardType = nearestHeadingBoard;
-      } else if (lotSize !== undefined && priceHigh !== undefined && priceHigh > 0) {
-        boardType = lotSize * priceHigh > SME_LOT_VALUE_THRESHOLD_RUPEES ? "SME" : "MAINBOARD";
+        boardTypeConfidence = "explicit";
+      } else if (minAppBoard) {
+        boardType = minAppBoard;
+        boardTypeConfidence = "min_app";
       } else {
         boardType = currentTableIdx === 1 ? "SME" : "MAINBOARD";
+        boardTypeConfidence = "weak_hint";
       }
 
       const statusCell =
@@ -228,6 +262,7 @@ export function parseIpoWatchUpcomingHtml(
       ipoRecords.push({
         companyName,
         boardType,
+        boardTypeConfidence,
         source: sourceName,
         isAuthoritative: false,
         isWithdrawn,
@@ -261,181 +296,16 @@ export function parseIpoWatchUpcomingHtml(
 }
 
 /**
- * B) IPOWatch GMP page: https://ipowatch.in/ipo-grey-market-premium-latest-ipo-gmp/
- * - Table 0 (GMP): IPO NAME | IPO GMP | TREND | PRICE BAND | DATE | TYPE | STATUS | LAST UPDATED
- * - Table 1 (Recent Listings): Company | List Date | Issue Price | List Price | List Gain | Returns
- *   -> listingDate, priceHigh = Issue Price, filtered to listings within the last 14 days (IST).
+ * InvestorGain Catalog HTML table (report 331):
+ *   https://www.investorgain.com/report/live-ipo-gmp/331/
+ * Reads official catalog metadata ONLY (dates, lot, price, issue size, subscription, and actual
+ * listing price decoded from Cloudflare L@<price> when listed). Completely ignores any GMP column.
  */
-export function parseIpoWatchGmpPageHtml(
+export function parseInvestorGainCatalogHtml(
   html: string,
-  gmpSourceName: string = "ipowatch_gmp",
-  listedSourceName: string = "ipowatch_listed",
-  nowMs: number = Date.now()
-): { gmpRecords: RawIpoRecord[]; recentListings: RawIpoRecord[] } {
-  if (!html.trim()) return { gmpRecords: [], recentListings: [] };
-  const $ = cheerio.load(html);
-
-  const gmpRecords: RawIpoRecord[] = [];
-  const recentListings: RawIpoRecord[] = [];
-  const todayStartMs = startOfIstDayMs(nowMs);
-
-  $("table").each((_, tableEl) => {
-    const $table = $(tableEl);
-    const structure = extractTableStructure($, $table);
-    if (!structure) return;
-
-    const { headers, bodyRows } = structure;
-    const normHeaders = headers.map(normalizeHeader);
-
-    const colName = normHeaders.findIndex(
-      (h) => h.includes("ipo name") || h.includes("company") || h === "ipo" || h === "name"
-    );
-    if (colName === -1) return;
-
-    const colGmp = normHeaders.findIndex(
-      (h) => h === "ipo gmp" || h === "gmp" || h.startsWith("gmp ") || h.includes("grey market")
-    );
-    const colListDate = normHeaders.findIndex(
-      (h) => h === "list date" || h === "listing date" || (h.includes("list") && h.includes("date"))
-    );
-    const colIssuePrice = normHeaders.findIndex((h) => h.includes("issue price"));
-
-    // Table 0: GMP table
-    if (colGmp !== -1) {
-      const colPriceBand = normHeaders.findIndex(
-        (h) => (h.includes("price") || h.includes("band")) && !h.includes("list")
-      );
-      const colDate = normHeaders.findIndex(
-        (h) => h === "date" || h === "dates" || h.includes("ipo date")
-      );
-      const colType = normHeaders.findIndex(
-        (h) => h === "type" || h.includes("category") || h.includes("board") || h.includes("exchange")
-      );
-      const colStatus = normHeaders.findIndex((h) => h.includes("status"));
-      const colLastUpdated = normHeaders.findIndex(
-        (h) => h.includes("last updated") || h.includes("updated")
-      );
-
-      for (const rowEl of bodyRows) {
-        const cells = $(rowEl).find("td").toArray();
-        if (cells.length < 2 || colName >= cells.length) continue;
-
-        const rawName = $(cells[colName]).text().replace(/\s+/g, " ").trim();
-        const companyName = cleanCompanyName(rawName);
-        if (isPlaceholderCompanyName(companyName)) continue;
-
-        const gmpCell =
-          colGmp < cells.length ? $(cells[colGmp]).text().replace(/\s+/g, " ").trim() : "";
-        const gmpRupees = parseGmpRupees(gmpCell);
-
-        const priceCell =
-          colPriceBand !== -1 && colPriceBand < cells.length
-            ? $(cells[colPriceBand]).text().replace(/\s+/g, " ").trim()
-            : "";
-        const { priceLow, priceHigh } = parsePriceBand(priceCell);
-
-        const dateCell =
-          colDate !== -1 && colDate < cells.length
-            ? $(cells[colDate]).text().replace(/\s+/g, " ").trim()
-            : "";
-        const { openDate, closeDate } = parseDateRange(dateCell, nowMs);
-
-        const typeCell =
-          colType !== -1 && colType < cells.length
-            ? $(cells[colType]).text().replace(/\s+/g, " ").trim()
-            : "";
-        const boardType = detectBoardType(rawName, typeCell, "MAINBOARD");
-
-        const statusCell =
-          colStatus !== -1 && colStatus < cells.length
-            ? $(cells[colStatus]).text().replace(/\s+/g, " ").trim()
-            : "";
-        const statusHint = mapStatusHint(statusCell);
-        const isWithdrawn = isWithdrawnOrCancelled(rawName, statusCell) || undefined;
-
-        const updatedCell =
-          colLastUpdated !== -1 && colLastUpdated < cells.length
-            ? $(cells[colLastUpdated]).text().replace(/\s+/g, " ").trim()
-            : "";
-        const gmpUpdatedAtMs =
-          gmpRupees !== undefined ? parseUpdatedTimestampMs(updatedCell, nowMs) : undefined;
-
-        gmpRecords.push({
-          companyName,
-          boardType,
-          source: gmpSourceName,
-          isAuthoritative: false,
-          isWithdrawn,
-          statusHint,
-          openDate,
-          closeDate,
-          priceLow,
-          priceHigh,
-          gmpRupees,
-          gmpUpdatedAtMs
-        });
-      }
-      return;
-    }
-
-    // Table 1: Recent Listings table (Company | List Date | Issue Price | List Price | List Gain | Returns)
-    if (colListDate !== -1 && colIssuePrice !== -1) {
-      for (const rowEl of bodyRows) {
-        const cells = $(rowEl).find("td").toArray();
-        if (cells.length < 3 || colName >= cells.length) continue;
-
-        const rawName = $(cells[colName]).text().replace(/\s+/g, " ").trim();
-        const companyName = cleanCompanyName(rawName);
-        if (isPlaceholderCompanyName(companyName)) continue;
-
-        const listDateCell =
-          colListDate < cells.length
-            ? $(cells[colListDate]).text().replace(/\s+/g, " ").trim()
-            : "";
-        const listingDate = normalizeDateString(listDateCell, nowMs);
-        if (!listingDate) continue;
-
-        const listingMs = parseFlexibleDateMs(listingDate, nowMs);
-        if (listingMs === null) continue;
-
-        const daysSinceListing = Math.round((todayStartMs - listingMs) / DAY_MS);
-        if (daysSinceListing < 0 || daysSinceListing > RECENT_LISTING_FILTER_DAYS) {
-          continue;
-        }
-
-        const issuePriceCell =
-          colIssuePrice < cells.length
-            ? $(cells[colIssuePrice]).text().replace(/\s+/g, " ").trim()
-            : "";
-        const { priceLow, priceHigh } = parsePriceBand(issuePriceCell);
-
-        const boardType = detectBoardType(rawName, "", "MAINBOARD");
-
-        recentListings.push({
-          companyName,
-          boardType,
-          source: listedSourceName,
-          isAuthoritative: false,
-          statusHint: "CLOSED",
-          listingDate,
-          priceLow,
-          priceHigh
-        });
-      }
-    }
-  });
-
-  return { gmpRecords, recentListings };
-}
-
-/**
- * C) InvestorGain GMP HTML table: https://www.investorgain.com/report/live-ipo-gmp/331/
- * Header: Name | GMP | Rating | Sub | Price (₹) | IPO Size | Lot | Open | Close | BoA Dt | Listing | Updated-On | Anchor
- */
-export function parseInvestorGainGmpHtml(
-  html: string,
-  sourceName: string = "investorgain_gmp_html",
-  nowMs: number = Date.now()
+  sourceName: string = "investorgain_catalog",
+  nowMs: number = Date.now(),
+  log: (line: string) => void = console.log
 ): { ipoRecords: RawIpoRecord[]; subscriptionRecords: RawSubscriptionRecord[] } {
   if (!html.trim()) return { ipoRecords: [], subscriptionRecords: [] };
   const $ = cheerio.load(html);
@@ -454,9 +324,6 @@ export function parseInvestorGainGmpHtml(
     const colName = normHeaders.findIndex(
       (h) => h === "name" || h.includes("ipo name") || h.includes("company")
     );
-    const colGmp = normHeaders.findIndex(
-      (h) => h === "gmp" || h.startsWith("gmp ") || h.includes("ipo gmp")
-    );
     const colSub = normHeaders.findIndex((h) => h === "sub" || h.includes("sub"));
     const colPrice = normHeaders.findIndex(
       (h) => (h === "price" || h.startsWith("price ")) && !h.includes("list") && !h.includes("est")
@@ -473,23 +340,34 @@ export function parseInvestorGainGmpHtml(
     );
     const colUpdated = normHeaders.findIndex((h) => h.includes("updated"));
 
-    if (colName === -1 || (colGmp === -1 && colOpen === -1 && colClose === -1)) return;
+    if (colName === -1 || (colOpen === -1 && colClose === -1 && colPrice === -1)) return;
 
     for (const rowEl of bodyRows) {
       const cells = $(rowEl).find("td").toArray();
       if (cells.length < 3 || colName >= cells.length) continue;
 
-      const rawNameCell = $(cells[colName]).text().replace(/\s+/g, " ").trim();
-      const { companyName, boardType: badgeBoard } = parseInvestorGainNameBadge(rawNameCell);
+      const rawNameCell = extractCellTextWithCfEmail($, cells[colName]);
+      const {
+        companyName,
+        boardType: badgeBoard,
+        listingPrice
+      } = parseInvestorGainNameBadge(rawNameCell);
+      if (hasUncleanNameArtifacts(companyName)) {
+        log(
+          JSON.stringify({
+            event: "nameCleanupFailed",
+            source: sourceName,
+            rawName: sanitizeLogCellText(rawNameCell),
+            cleanedName: sanitizeLogCellText(companyName)
+          })
+        );
+        continue;
+      }
       if (isPlaceholderCompanyName(companyName)) continue;
 
-      const boardType: BoardType = badgeBoard ?? detectBoardType(rawNameCell, "", "MAINBOARD");
-
-      const gmpCell =
-        colGmp !== -1 && colGmp < cells.length
-          ? $(cells[colGmp]).text().replace(/\s+/g, " ").trim()
-          : "";
-      const gmpRupees = parseGmpRupees(gmpCell);
+      // Trust tier (b): InvestorGain name badge (contains "SME" = SME, otherwise MAINBOARD)
+      const boardType: BoardType = badgeBoard ?? (/\bsme\b/i.test(rawNameCell) ? "SME" : "MAINBOARD");
+      const boardTypeConfidence: BoardTypeConfidence = "badge";
 
       const priceCell =
         colPrice !== -1 && colPrice < cells.length
@@ -545,14 +423,13 @@ export function parseInvestorGainGmpHtml(
         colUpdated !== -1 && colUpdated < cells.length
           ? $(cells[colUpdated]).text().replace(/\s+/g, " ").trim()
           : "";
-      const gmpUpdatedAtMs =
-        gmpRupees !== undefined ? parseUpdatedTimestampMs(updatedCell, nowMs) : undefined;
 
       const isWithdrawn = isWithdrawnOrCancelled(rawNameCell) || undefined;
 
       ipoRecords.push({
         companyName,
         boardType,
+        boardTypeConfidence,
         source: sourceName,
         isAuthoritative: false,
         isWithdrawn,
@@ -562,10 +439,9 @@ export function parseInvestorGainGmpHtml(
         listingDate,
         priceLow,
         priceHigh,
+        ...(listingPrice !== undefined && listingPrice > 0 ? { listingPrice } : {}),
         lotSize,
-        issueSizeCr,
-        gmpRupees,
-        gmpUpdatedAtMs
+        issueSizeCr
       });
 
       if (colSub !== -1 && colSub < cells.length) {
@@ -668,7 +544,7 @@ function buildExpandedTableGrid(
     for (const cellEl of directCells) {
       consumePendingAtCol();
 
-      const text = $(cellEl).text().replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
+      const text = extractCellTextWithCfEmail($, cellEl);
       const colspan = clampSpan($(cellEl).attr("colspan"), 20);
       const rowspan = clampSpan($(cellEl).attr("rowspan"), 50);
       const primaryCell: GridCell = { text, element: cellEl };
@@ -750,35 +626,41 @@ function parseInvestorGainTotalCell(
   };
 }
 
-function sanitizeLogCellText(raw: string): string {
+function sanitizeLogCellText(raw: string, maxLen: number = 80): string {
   return raw
     .replace(/<[^>]*>/g, " ")
     .replace(/\u00a0/g, " ")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, 80);
+    .slice(0, maxLen);
 }
 
 /**
- * InvestorGain Live Subscription HTML page:
+ * InvestorGain Live Subscription HTML page (with column-mapping debug metadata):
  *   https://www.investorgain.com/report/ipo-subscription-live/333/
- * Header (after stripping sort glyphs):
+ * Header:
  *   Name | Total | QIB | SHNI | BHNI | NII | RII | Anchor | IPO Size | IPO Price | P/E | Closing Date
  *
- * - Maps columns strictly by header name (never by position).
- * - Expands colspan and rowspan when building the grid.
+ * - Normalizes each header by removing every non-alphanumeric character (`[^A-Za-z0-9]`),
+ *   uppercasing, and matching strictly via `startsWith`.
+ * - Reads all nested text nodes (decoding Cloudflare `data-cfemail`) and expands `colspan`/`rowspan`.
+ * - Drops any row whose cleaned name still contains unclean artifacts and logs `nameCleanupFailed`.
  * - If a row's cell count still does not match the header count, logs `rowShapeMismatch`
  *   with sanitized cell texts and sets ONLY `totalSubX` (never guessing category columns).
  */
-export function parseInvestorGainSubscriptionHtml(
+export function parseInvestorGainSubscriptionHtmlWithDebug(
   html: string,
   sourceName: string = "investorgain_subscription",
   nowMs: number = Date.now(),
   log: (line: string) => void = console.log
-): RawSubscriptionRecord[] {
-  if (!html.trim()) return [];
+): {
+  records: RawSubscriptionRecord[];
+  debug?: SubscriptionColumnsDebugInfo;
+} {
+  if (!html.trim()) return { records: [] };
   const $ = cheerio.load(html);
   const results: RawSubscriptionRecord[] = [];
+  let debugInfo: SubscriptionColumnsDebugInfo | undefined;
 
   $("table").each((_, tableEl) => {
     const $table = $(tableEl);
@@ -786,52 +668,75 @@ export function parseInvestorGainSubscriptionHtml(
     if (!grid) return;
 
     const { headers, bodyGrid } = grid;
-    const normHeaders = headers.map(normalizeHeader);
+    const normHeaders = headers.map(normalizeSubscriptionHeader);
 
     const colName = normHeaders.findIndex(
-      (h) => h === "name" || h === "ipo name" || h === "company" || h === "company name"
+      (h) => h.startsWith("NAME") || h.startsWith("IPONAME") || h.startsWith("COMPANY")
     );
-    const colTotal = normHeaders.findIndex(
-      (h) => h === "total" || h === "total subscription" || h === "total sub"
-    );
-    const colQib = normHeaders.findIndex((h) => h === "qib" || h === "qibs");
-    const colShni = normHeaders.findIndex(
-      (h) => h === "shni" || h === "s hni" || h === "snii" || h === "s nii"
-    );
-    const colBhni = normHeaders.findIndex(
-      (h) => h === "bhni" || h === "b hni" || h === "bnii" || h === "b nii"
-    );
-    const colNii = normHeaders.findIndex((h) => h === "nii" || h === "niis" || h === "hni");
-    const colRii = normHeaders.findIndex(
-      (h) => h === "rii" || h === "riis" || h === "retail"
-    );
+    const colTotal = normHeaders.findIndex((h) => h.startsWith("TOTAL"));
+    const colQib = normHeaders.findIndex((h) => h.startsWith("QIB"));
+    const colShni = normHeaders.findIndex((h) => h.startsWith("SHNI") || h.startsWith("SNII"));
+    const colBhni = normHeaders.findIndex((h) => h.startsWith("BHNI") || h.startsWith("BNII"));
+    const colNii = normHeaders.findIndex((h) => h.startsWith("NII"));
+    const colRii = normHeaders.findIndex((h) => h.startsWith("RII") || h.startsWith("RETAIL"));
+    const colAnchor = normHeaders.findIndex((h) => h.startsWith("ANCHOR"));
     const colIpoSize = normHeaders.findIndex(
-      (h) => h === "ipo size" || h === "issue size" || h === "size"
+      (h) => h.startsWith("IPOSIZE") || h.startsWith("ISSUESIZE")
     );
     const colIpoPrice = normHeaders.findIndex(
-      (h) => h === "ipo price" || h === "price" || h === "issue price"
+      (h) => h.startsWith("IPOPRICE") || h.startsWith("ISSUEPRICE") || h.startsWith("PRICE")
     );
+    const colPe = normHeaders.findIndex((h) => h.startsWith("PE"));
     const colClosingDate = normHeaders.findIndex(
-      (h) => h === "closing date" || h === "close date" || h === "close"
+      (h) => h.startsWith("CLOSINGDATE") || h.startsWith("CLOSEDATE")
     );
 
-    // Must have Name and Total (plus at least one category column) to qualify as the subscription table
-    if (
-      colName === -1 ||
-      colTotal === -1 ||
-      (colQib === -1 && colNii === -1 && colRii === -1 && colShni === -1 && colBhni === -1)
-    ) {
+    const expectedHeaderChecks: Array<[string, number]> = [
+      ["NAME", colName],
+      ["TOTAL", colTotal],
+      ["QIB", colQib],
+      ["SHNI", colShni],
+      ["BHNI", colBhni],
+      ["NII", colNii],
+      ["RII", colRii],
+      ["ANCHOR", colAnchor],
+      ["IPOSIZE", colIpoSize],
+      ["IPOPRICE", colIpoPrice],
+      ["PE", colPe],
+      ["CLOSINGDATE", colClosingDate]
+    ];
+    const missingHeaders = expectedHeaderChecks
+      .filter(([, idx]) => idx === -1)
+      .map(([name]) => name);
+
+    // Qualify as subscription table when Name and Total exist
+    if (colName === -1 || colTotal === -1) {
       return;
     }
+
+    const debugRows: SubscriptionDebugRow[] = [];
 
     for (const rowCells of bodyGrid) {
       if (colName >= rowCells.length) continue;
 
       const rawNameCell = rowCells[colName].text;
       const { companyName, boardType: badgeBoard } = parseInvestorGainNameBadge(rawNameCell);
+      if (hasUncleanNameArtifacts(companyName)) {
+        log(
+          JSON.stringify({
+            event: "nameCleanupFailed",
+            source: sourceName,
+            rawName: sanitizeLogCellText(rawNameCell),
+            cleanedName: sanitizeLogCellText(companyName)
+          })
+        );
+        continue;
+      }
       if (isPlaceholderCompanyName(companyName)) continue;
 
       const boardType: BoardType = badgeBoard ?? "MAINBOARD";
+      const normalizedKey = normalizeCompanyKey(companyName);
+      const truncatedRawCells = rowCells.map((c) => sanitizeLogCellText(c.text, 60));
 
       // Check row shape after colspan/rowspan expansion
       if (rowCells.length !== headers.length) {
@@ -853,6 +758,13 @@ export function parseInvestorGainSubscriptionHtml(
             rowCells[colTotal],
             nowMs
           );
+          debugRows.push({
+            companyName,
+            normalizedKey,
+            boardType,
+            rawCells: truncatedRawCells,
+            parsed: { totalSubX }
+          });
           if (totalSubX !== undefined) {
             results.push({
               companyName,
@@ -895,6 +807,24 @@ export function parseInvestorGainSubscriptionHtml(
           ? normalizeDateString(rowCells[colClosingDate].text, nowMs)
           : undefined;
 
+      debugRows.push({
+        companyName,
+        normalizedKey,
+        boardType,
+        rawCells: truncatedRawCells,
+        parsed: {
+          totalSubX,
+          qibSubX,
+          sNiiSubX,
+          bNiiSubX,
+          niiSubX,
+          retailSubX,
+          issueSizeCr,
+          priceHigh,
+          closeDate
+        }
+      });
+
       if (
         totalSubX === undefined &&
         qibSubX === undefined &&
@@ -923,9 +853,27 @@ export function parseInvestorGainSubscriptionHtml(
         subUpdatedAtMs
       });
     }
+
+    if (!debugInfo) {
+      debugInfo = {
+        source: sourceName,
+        normalizedHeaders: normHeaders,
+        missingHeaders,
+        rows: debugRows
+      };
+    }
   });
 
-  return results;
+  return { records: results, debug: debugInfo };
+}
+
+export function parseInvestorGainSubscriptionHtml(
+  html: string,
+  sourceName: string = "investorgain_subscription",
+  nowMs: number = Date.now(),
+  log: (line: string) => void = console.log
+): RawSubscriptionRecord[] {
+  return parseInvestorGainSubscriptionHtmlWithDebug(html, sourceName, nowMs, log).records;
 }
 
 interface TableColumnMap {
@@ -939,7 +887,6 @@ interface TableColumnMap {
   price: number;
   lotSize: number;
   issueSize: number;
-  gmp: number;
   registrar: number;
   status: number;
 }
@@ -956,7 +903,6 @@ function mapIpoColumns(headers: string[]): TableColumnMap {
     price: -1,
     lotSize: -1,
     issueSize: -1,
-    gmp: -1,
     registrar: -1,
     status: -1
   };
@@ -977,9 +923,7 @@ function mapIpoColumns(headers: string[]): TableColumnMap {
       map.listingDate = idx;
     } else if (map.dateRange === -1 && (h === "date" || h === "dates" || h.includes("ipo date") || h.includes("issue date"))) {
       map.dateRange = idx;
-    } else if (map.gmp === -1 && (h === "gmp" || h.startsWith("gmp ") || h.includes("grey market") || h.includes("ipo gmp"))) {
-      map.gmp = idx;
-    } else if (map.price === -1 && (h.includes("price") || h.includes("band")) && !h.includes("listing") && !h.includes("list price") && !h.includes("est") && !h.includes("kostak")) {
+    } else if (map.price === -1 && (h.includes("price") || h.includes("band")) && !h.includes("listing") && !h.includes("list price") && !h.includes("est")) {
       map.price = idx;
     } else if (map.lotSize === -1 && (h.includes("lot") || h.includes("min qty") || h.includes("shares"))) {
       map.lotSize = idx;
@@ -997,8 +941,9 @@ function mapIpoColumns(headers: string[]): TableColumnMap {
 
 /**
  * Generic HTML table parser retained for generic/fallback HTML IPO tables.
+ * Extracts official dates, price band, lot size, issue size, and registrar only (never GMP).
  */
-export function parseHtmlGmpTables(
+export function parseHtmlCatalogTables(
   html: string,
   sourceName: string,
   defaultBoardType: BoardType = "MAINBOARD",
@@ -1023,7 +968,6 @@ export function parseHtmlGmpTables(
       cols.dateRange !== -1 ||
       cols.listingDate !== -1 ||
       cols.price !== -1 ||
-      cols.gmp !== -1 ||
       cols.issueSize !== -1;
     if (!hasUsefulColumn) return;
 
@@ -1081,11 +1025,6 @@ export function parseHtmlGmpTables(
           ? parseIssueSizeCr($(cells[cols.issueSize]).text().trim())
           : undefined;
 
-      const gmpRupees =
-        cols.gmp !== -1 && cols.gmp < cells.length
-          ? parseGmpRupees($(cells[cols.gmp]).text().trim())
-          : undefined;
-
       let registrarName: string | undefined;
       let registrarUrl: string | undefined;
       if (cols.registrar !== -1 && cols.registrar < cells.length) {
@@ -1119,8 +1058,6 @@ export function parseHtmlGmpTables(
         priceHigh: priceBand.priceHigh,
         lotSize,
         issueSizeCr,
-        gmpRupees,
-        gmpUpdatedAtMs: gmpRupees !== undefined ? nowMs : undefined,
         registrarName,
         registrarUrl
       });

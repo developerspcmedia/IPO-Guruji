@@ -497,7 +497,7 @@ private fun AdminSignInGate(
                 )
 
                 Text(
-                    text = "Sign in with your authorized owner Google account to edit IPO prices, GMP, dates, status, add custom IPOs, or hide invalid listings across all devices.",
+                    text = "Sign in with your authorized owner Google account to edit IPO prices, dates, status, add custom IPOs, or hide invalid listings across all devices.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = marketColors.mutedText,
                     textAlign = TextAlign.Center,
@@ -899,9 +899,8 @@ private fun AdminIpoManageCard(
                     value = priceBandLabel,
                 )
                 MetricMiniColumn(
-                    label = "GMP",
-                    value = if (ipo.gmpRupees != 0) "₹${ipo.gmpRupees}" else "₹0",
-                    valueColor = if (ipo.gmpRupees > 0) marketColors.bullish else MaterialTheme.colorScheme.onSurface,
+                    label = "Size",
+                    value = if (ipo.issueSizeCr > 0.0) "₹${"%.0f".format(ipo.issueSizeCr)} Cr" else "TBA",
                 )
                 MetricMiniColumn(
                     label = "Lot",

@@ -1085,7 +1085,7 @@ private fun NewsCategoryBadge(category: NewsCategory) {
     val (bg, fg) = when (category) {
         NewsCategory.USA_IPOS -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
         NewsCategory.UPCOMING -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.primary
-        NewsCategory.GMP_LISTING -> marketColors.bullishContainer to marketColors.bullish
+        NewsCategory.LISTING_ALLOTMENT -> marketColors.bullishContainer to marketColors.bullish
         NewsCategory.SME_BUZZ -> marketColors.smeContainer to marketColors.smeBadge
         NewsCategory.SEBI_FILINGS, NewsCategory.ALL -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
     }

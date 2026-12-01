@@ -72,8 +72,6 @@ import com.example.ui.components.CompanyLogo
 import com.example.ui.components.GlassCircleIconButton
 import com.example.ui.components.StatusPill
 import com.example.ui.components.formatCrores
-import com.example.ui.components.formatPercentSigned
-import com.example.ui.components.formatRupeesSigned
 import com.example.ui.components.formatSubX
 import com.example.ui.components.glassBorderStroke
 import com.example.ui.theme.LocalGlassStyle
@@ -153,9 +151,14 @@ fun YearWiseIpoListScreen(
     }
 
     val totalIssueSizeCr = remember(filteredIpos) { filteredIpos.sumOf { it.issueSizeCr } }
-    val avgGmpPercent = remember(filteredIpos) {
-        val valid = filteredIpos.filter { it.priceHigh > 0 }
-        if (valid.isEmpty()) 0.0 else valid.map { it.gmpPercent }.average()
+    val listedCount = remember(filteredIpos) {
+        filteredIpos.count { ipo ->
+            IpoDateUtils.isListingDateArrived(
+                listingDate = ipo.listingDate,
+                closeDate = ipo.closeDate,
+                status = ipo.status,
+            )
+        }
     }
 
     Column(
@@ -244,9 +247,9 @@ fun YearWiseIpoListScreen(
                                 value = if (totalIssueSizeCr > 0) formatCrores(totalIssueSizeCr) else "TBA",
                             )
                             ReportStatPill(
-                                label = "Avg GMP / Gain",
-                                value = formatPercentSigned(avgGmpPercent),
-                                valueColor = if (avgGmpPercent >= 0) marketColors.bullish else marketColors.bearish,
+                                label = "Listed",
+                                value = listedCount.toString(),
+                                valueColor = MaterialTheme.colorScheme.primary,
                             )
                         }
                     }
@@ -271,7 +274,6 @@ fun YearWiseIpoListScreen(
                             closeDate = ipo.closeDate,
                             status = ipo.status,
                         )
-                        val gainTint = if (ipo.gmpRupees >= 0) marketColors.bullish else marketColors.bearish
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -364,10 +366,27 @@ fun YearWiseIpoListScreen(
                                         modifier = Modifier.weight(1f),
                                         alignEnd = false,
                                     )
+                                    val (thirdLabel, thirdValue, thirdColor) = when {
+                                        isListed && ipo.listingPrice > 0 -> Triple(
+                                            "Listing Price",
+                                            "₹${ipo.listingPrice}",
+                                            MaterialTheme.colorScheme.primary,
+                                        )
+                                        ipo.totalSubX > 0.0 -> Triple(
+                                            "Total Sub",
+                                            formatSubX(ipo.totalSubX),
+                                            if (ipo.totalSubX >= 1.0) marketColors.bullish else MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        else -> Triple(
+                                            "Lot Size",
+                                            if (ipo.lotSize > 0) "${ipo.lotSize}" else "TBA",
+                                            MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
                                     ReportCompactMetric(
-                                        label = "Est. GMP",
-                                        value = "${formatRupeesSigned(ipo.gmpRupees)} (${formatPercentSigned(ipo.gmpPercent)})",
-                                        valueColor = gainTint,
+                                        label = thirdLabel,
+                                        value = thirdValue,
+                                        valueColor = thirdColor,
                                         modifier = Modifier.weight(1.2f),
                                         alignEnd = true,
                                     )

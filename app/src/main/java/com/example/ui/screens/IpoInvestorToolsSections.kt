@@ -60,11 +60,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.IpoDateUtils
 import com.example.data.model.IpoEntity
-import com.example.data.preferences.GmpWatchRule
 import com.example.ui.components.formatCrores
-import com.example.ui.components.formatPercentSigned
 import com.example.ui.components.formatRupees
-import com.example.ui.components.formatRupeesSigned
 import com.example.ui.components.formatSubX
 import com.example.ui.components.glassBorderStroke
 import com.example.ui.theme.LocalGlassStyle
@@ -595,9 +592,7 @@ fun AllotmentProbabilityCard(
 fun SmartIpoAlertsCard(
     ipo: IpoEntity,
     isDay3ReminderEnabled: Boolean,
-    gmpWatchRule: GmpWatchRule?,
     onToggleDay3Reminder: (Boolean) -> Unit,
-    onSetGmpWatchRule: (minPercent: Int?, maxPercent: Int?) -> Unit,
     onCompareIpo: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -610,11 +605,8 @@ fun SmartIpoAlertsCard(
         listingDate = ipo.listingDate,
     )
 
-    val highPresets = listOf(15, 25, 40, 60)
-    val lowPresets = listOf(0, 5, 10)
-
     InvestorToolCard(
-        title = "Smart Reminders, GMP Watch & Tools",
+        title = "Smart Reminders & Tools",
         modifier = modifier.testTag("smart_ipo_alerts_card"),
         trailing = {
             Icon(
@@ -651,123 +643,6 @@ fun SmartIpoAlertsCard(
                     onCheckedChange = onToggleDay3Reminder,
                     modifier = Modifier.testTag("day3_reminder_switch"),
                 )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-            HorizontalDivider(color = glass.hairline, thickness = 0.7.dp)
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // GMP Alert Threshold Watch
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("gmp_watch_card"),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.NotificationsActive,
-                            contentDescription = null,
-                            tint = marketColors.bullish,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = "GMP % Alert Thresholds",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                    if (gmpWatchRule?.isActive == true) {
-                        TextButton(
-                            onClick = { onSetGmpWatchRule(null, null) },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            modifier = Modifier.testTag("gmp_watch_clear_btn"),
-                        ) {
-                            Text("Clear", style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                }
-
-                Text(
-                    text = "Alert me if GMP rises above:",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = marketColors.mutedText,
-                )
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(highPresets) { target ->
-                        val selected = gmpWatchRule?.maxGmpPercent == target
-                        FilterChip(
-                            selected = selected,
-                            onClick = {
-                                val nextMax = if (selected) null else target
-                                onSetGmpWatchRule(gmpWatchRule?.minGmpPercent, nextMax)
-                            },
-                            modifier = Modifier.testTag("gmp_high_chip_$target"),
-                            label = {
-                                Text(
-                                    text = "≥ +$target%",
-                                    style = MonoNumericStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = marketColors.bullishContainer,
-                                selectedLabelColor = marketColors.bullish,
-                            ),
-                        )
-                    }
-                }
-
-                Text(
-                    text = "Or warn me if GMP cools down to:",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = marketColors.mutedText,
-                )
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(lowPresets) { target ->
-                        val selected = gmpWatchRule?.minGmpPercent == target
-                        FilterChip(
-                            selected = selected,
-                            onClick = {
-                                val nextMin = if (selected) null else target
-                                onSetGmpWatchRule(nextMin, gmpWatchRule?.maxGmpPercent)
-                            },
-                            modifier = Modifier.testTag("gmp_low_chip_$target"),
-                            label = {
-                                Text(
-                                    text = "≤ ${if (target > 0) "+$target%" else "$target%"}",
-                                    style = MonoNumericStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = marketColors.bearishContainer,
-                                selectedLabelColor = marketColors.bearish,
-                            ),
-                        )
-                    }
-                }
-
-                if (gmpWatchRule?.isActive == true) {
-                    val activeSummary = buildList {
-                        gmpWatchRule.maxGmpPercent?.let { add("Breakout ≥ +$it%") }
-                        gmpWatchRule.minGmpPercent?.let { add("Drop ≤ ${if (it > 0) "+$it%" else "$it%"}") }
-                    }.joinToString(" • ")
-                    Text(
-                        text = "Active GMP Watch: $activeSummary",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = marketColors.bullish,
-                        modifier = Modifier.testTag("gmp_watch_active_summary"),
-                    )
-                }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -841,7 +716,7 @@ fun SmartIpoAlertsCard(
 }
 
 @Composable
-fun ListedPerformanceVsGmpStrip(
+fun OfficialListingSummaryStrip(
     ipo: IpoEntity,
     modifier: Modifier = Modifier,
 ) {
@@ -854,11 +729,15 @@ fun ListedPerformanceVsGmpStrip(
 
     val marketColors = LocalMarketColors.current
     val glass = LocalGlassStyle.current
-    val isBullish = ipo.gmpRupees >= 0
-    val accent = if (isBullish) marketColors.bullish else marketColors.bearish
-    val preListingGmp = ipo.gmpHistory.lastOrNull()?.gmpRupees ?: ipo.gmpRupees
-    val preListingPct = if (ipo.priceHigh > 0) (preListingGmp.toDouble() / ipo.priceHigh.toDouble()) * 100.0 else 0.0
-    val deltaRupees = ipo.gmpRupees - preListingGmp
+    val actualListing = ipo.listingPrice?.takeIf { it > 0.0 }
+    val actualListingText = actualListing?.let {
+        if (it % 1.0 == 0.0) "₹${it.toInt()}" else "₹${String.format(Locale.US, "%.2f", it)}"
+    } ?: "TBA"
+    val accent = when {
+        actualListing == null -> MaterialTheme.colorScheme.primary
+        actualListing >= ipo.priceHigh.toDouble() -> marketColors.bullish
+        else -> marketColors.bearish
+    }
 
     Surface(
         shape = MaterialTheme.shapes.large,
@@ -866,7 +745,7 @@ fun ListedPerformanceVsGmpStrip(
         border = glassBorderStroke(glass = glass, width = 1.dp, accentTint = accent),
         modifier = modifier
             .fillMaxWidth()
-            .testTag("listed_vs_gmp_strip"),
+            .testTag("official_listing_summary_strip"),
     ) {
         Column(
             modifier = Modifier
@@ -890,24 +769,17 @@ fun ListedPerformanceVsGmpStrip(
                         modifier = Modifier.size(17.dp),
                     )
                     Text(
-                        text = "Listing Gain vs Pre-Listing GMP",
+                        text = "Exchange Listing Summary",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(99.dp))
-                        .background(if (isBullish) marketColors.bullishContainer else marketColors.bearishContainer)
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                ) {
-                    Text(
-                        text = formatPercentSigned(ipo.gmpPercent),
-                        style = MonoNumericStyle.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Bold),
-                        color = accent,
-                    )
-                }
+                Text(
+                    text = ipo.listingDate,
+                    style = MonoNumericStyle.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
+                    color = marketColors.mutedText,
+                )
             }
 
             Row(
@@ -916,12 +788,12 @@ fun ListedPerformanceVsGmpStrip(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Issue → Listing Price",
+                        text = "Issue Price",
                         style = MaterialTheme.typography.labelSmall,
                         color = marketColors.mutedText,
                     )
                     Text(
-                        text = "₹${ipo.priceHigh} → ₹${ipo.estimatedListingPrice}",
+                        text = "₹${ipo.priceHigh}",
                         style = MonoNumericStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -931,27 +803,17 @@ fun ListedPerformanceVsGmpStrip(
                     horizontalAlignment = Alignment.End,
                 ) {
                     Text(
-                        text = "Last Pre-Listing GMP",
+                        text = "Actual Listing Price",
                         style = MaterialTheme.typography.labelSmall,
                         color = marketColors.mutedText,
                     )
                     Text(
-                        text = "${formatRupeesSigned(preListingGmp)} (${formatPercentSigned(preListingPct)})",
-                        style = MonoNumericStyle.copy(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold),
+                        text = actualListingText,
+                        style = MonoNumericStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
                         color = accent,
                     )
                 }
             }
-
-            Text(
-                text = if (deltaRupees == 0) {
-                    "Listing debut aligned tightly with final pre-listing GMP trend (${ipo.listingDate})."
-                } else {
-                    "Listing variance vs tracked GMP: ${formatRupeesSigned(deltaRupees)}/share on ${ipo.listingDate}."
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = marketColors.mutedText,
-            )
         }
     }
 }

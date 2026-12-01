@@ -28,7 +28,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.util.Locale
-import kotlin.math.abs
 
 class IpoLiveWidgetProvider : AppWidgetProvider() {
 
@@ -93,7 +92,7 @@ class IpoLiveWidgetProvider : AppWidgetProvider() {
                 liveIpoCloudRepository = LiveIpoCloudRepository(appCtx),
                 preferencesRepository = UserPreferencesRepository(appCtx),
             )
-            runCatching { repository.syncWithLiveGmp(forceManual = false) }
+            runCatching { repository.syncLiveCatalog(forceManual = false) }
             val dbIpos = runCatching {
                 database.ipoDao().getAllSnapshot()
             }.getOrDefault(emptyList())
@@ -126,7 +125,8 @@ class IpoLiveWidgetProvider : AppWidgetProvider() {
                             IpoStatus.UPCOMING -> 2
                             IpoStatus.CLOSED -> 3
                         }
-                    }.thenByDescending { it.gmpPercent },
+                    }.thenByDescending { it.totalSubX }
+                        .thenByDescending { it.issueSizeCr },
                 )
                 .take(3)
         }
@@ -134,16 +134,15 @@ class IpoLiveWidgetProvider : AppWidgetProvider() {
         fun buildRemoteViews(context: Context, allIpos: List<IpoEntity>): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_ipo_live)
             val liveCount = allIpos.count { it.status == IpoStatus.LIVE }
-            val topGmpIpo = allIpos.maxByOrNull { it.gmpPercent }
-            val topGmpLabel = if (topGmpIpo != null && topGmpIpo.gmpRupees != 0) {
-                val sign = if (topGmpIpo.gmpPercent >= 0) "+" else ""
-                "Top GMP $sign${String.format(Locale.US, "%.0f%%", topGmpIpo.gmpPercent)}"
+            val topSubIpo = allIpos.maxByOrNull { it.totalSubX }
+            val topSubLabel = if (topSubIpo != null && topSubIpo.totalSubX > 0.0) {
+                "Top Sub ${String.format(Locale.US, "%.1fx", topSubIpo.totalSubX)}"
             } else {
-                "Verified Filed IPOs"
+                "Official IPO Tracker"
             }
 
-            views.setTextViewText(R.id.widget_title, "IPO Guruji • Live Radar")
-            views.setTextViewText(R.id.widget_subtitle, "$liveCount Open Now • $topGmpLabel")
+            views.setTextViewText(R.id.widget_title, "IPO Guruji • Live Tracker")
+            views.setTextViewText(R.id.widget_subtitle, "$liveCount Open Now • $topSubLabel")
 
             // Open main app when tapping root header
             val openAppIntent = Intent(context, MainActivity::class.java).apply {
@@ -171,9 +170,9 @@ class IpoLiveWidgetProvider : AppWidgetProvider() {
 
             val topIpos = selectTopWidgetIpos(allIpos)
             val rowBindings = listOf(
-                Triple(R.id.widget_row_1, Triple(R.id.widget_ipo_name_1, R.id.widget_ipo_meta_1, R.id.widget_ipo_gmp_1), 8111),
-                Triple(R.id.widget_row_2, Triple(R.id.widget_ipo_name_2, R.id.widget_ipo_meta_2, R.id.widget_ipo_gmp_2), 8112),
-                Triple(R.id.widget_row_3, Triple(R.id.widget_ipo_name_3, R.id.widget_ipo_meta_3, R.id.widget_ipo_gmp_3), 8113),
+                Triple(R.id.widget_row_1, Triple(R.id.widget_ipo_name_1, R.id.widget_ipo_meta_1, R.id.widget_ipo_metric_1), 8111),
+                Triple(R.id.widget_row_2, Triple(R.id.widget_ipo_name_2, R.id.widget_ipo_meta_2, R.id.widget_ipo_metric_2), 8112),
+                Triple(R.id.widget_row_3, Triple(R.id.widget_ipo_name_3, R.id.widget_ipo_meta_3, R.id.widget_ipo_metric_3), 8113),
             )
 
             rowBindings.forEachIndexed { index, (rowId, textIds, requestCode) ->
@@ -183,21 +182,24 @@ class IpoLiveWidgetProvider : AppWidgetProvider() {
                 } else {
                     views.setViewVisibility(rowId, View.VISIBLE)
                     views.setTextViewText(textIds.first, ipo.companyName)
-                    val subPart = if (ipo.totalSubX > 0.0) {
-                        "${String.format(Locale.US, "%.1f", ipo.totalSubX)}x Sub"
-                    } else {
+                    val datePart = if (ipo.closeDate.isNotBlank() && ipo.closeDate != "TBA") {
                         "Closes ${ipo.closeDate}"
+                    } else {
+                        "Opens ${ipo.openDate}"
                     }
                     views.setTextViewText(
                         textIds.second,
-                        "${ipo.status.displayLabel} • ${ipo.boardType.displayLabel} • $subPart",
+                        "${ipo.status.displayLabel} • ${ipo.boardType.displayLabel} • $datePart",
                     )
-                    val sign = if (ipo.gmpRupees >= 0) "+" else "-"
-                    val gmpText = "${sign}₹${abs(ipo.gmpRupees)} (${sign}${String.format(Locale.US, "%.0f%%", abs(ipo.gmpPercent))})"
-                    views.setTextViewText(textIds.third, gmpText)
+                    val rightMetric = when {
+                        ipo.totalSubX > 0.0 -> "${String.format(Locale.US, "%.1fx", ipo.totalSubX)} Sub"
+                        ipo.priceHigh > 0 -> "₹${ipo.priceLow}–₹${ipo.priceHigh}"
+                        else -> "Price TBA"
+                    }
+                    views.setTextViewText(textIds.third, rightMetric)
                     views.setTextColor(
                         textIds.third,
-                        if (ipo.gmpRupees >= 0) Color.parseColor("#34D399") else Color.parseColor("#FB7185"),
+                        if (ipo.totalSubX >= 1.0) Color.parseColor("#34D399") else Color.parseColor("#60A5FA"),
                     )
 
                     val detailIntent = Intent(context, MainActivity::class.java).apply {

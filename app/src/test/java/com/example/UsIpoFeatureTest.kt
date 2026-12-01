@@ -390,7 +390,7 @@ class UsIpoFeatureTest {
             unreadNewsIds = emptySet(),
             hasNewsBaseline = true,
             notifyNewsAlertsEnabled = true,
-            enabledCategories = setOf(NewsCategory.GMP_LISTING),
+            enabledCategories = setOf(NewsCategory.LISTING_ALLOTMENT),
         )
         assertTrue(disabledResult.newArticlesToAlert.isEmpty())
     }
@@ -538,10 +538,9 @@ class UsIpoFeatureTest {
     }
 
     @Test
-    fun `ipo card shows expected listing price and detail screen shows check allotment fab`() {
+    fun `ipo card shows official metrics without expected listing price`() {
         val crystal = IpoSeedData.createInitialCatalog().first { it.id == "crystal-crop-protection" }
             .copy(openDate = "20 Nov 2026", closeDate = "22 Nov 2026", listingDate = "29 Nov 2026")
-        var trackedId: String? = null
 
         composeTestRule.setContent {
             IpoPulseTheme(darkTheme = false) {
@@ -552,8 +551,9 @@ class UsIpoFeatureTest {
                 )
             }
         }
-        composeTestRule.onNodeWithText("Expected Listing Price", useUnmergedTree = true).assertIsDisplayed()
-        composeTestRule.onNodeWithTag("expected_listing_price_${crystal.id}", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("card_primary_metric_${crystal.id}", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("card_secondary_metric_${crystal.id}", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Expected Listing Price", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test
@@ -747,55 +747,7 @@ class UsIpoFeatureTest {
     }
 
     @Test
-    fun `upcoming html parser extracts 2-column DRHP and TBA tables without mistaking filing date for open date`() {
-        val gmpRepo = com.example.data.repository.LiveGmpRepository(enableNetworkFetch = false)
-        val html = """
-            <table>
-              <tr><th>Company Name</th><th>DRHP Filing Date</th></tr>
-              <tr><td>Zepto KiranaKart Technologies Ltd</td><td>12 Sep 2026</td></tr>
-              <tr><td>PhonePe India Pvt Ltd</td><td>05 Oct 2026</td></tr>
-              <tr><td>Total</td><td>2</td></tr>
-              <tr><td>Click Here</td><td>-</td></tr>
-            </table>
-            <table>
-              <tr><th>IPO Name</th><th>Status</th><th>Exchange</th></tr>
-              <tr><td>Lenskart Solutions Ltd</td><td>DRHP Filed</td><td>NSE, BSE</td></tr>
-              <tr><td>Groww Broking Ltd</td><td>SEBI Approved</td><td>NSE</td></tr>
-              <tr><td>Cancelled Ventures Ltd</td><td>Withdrawn</td><td>NSE</td></tr>
-            </table>
-        """.trimIndent()
-
-        val parsed = gmpRepo.parseHtmlGmpTables(
-            html = html,
-            sourceName = "Chittorgarh Upcoming",
-            priorityRank = 4,
-            defaultStatus = IpoStatus.UPCOMING,
-        )
-
-        val names = parsed.map { it.companyName }
-        assertTrue(names.any { it.contains("Zepto") })
-        assertTrue(names.any { it.contains("PhonePe") })
-        assertTrue(names.any { it.contains("Lenskart") })
-        assertTrue(names.any { it.contains("Groww") })
-        assertFalse(names.any { it.equals("Total", ignoreCase = true) })
-        assertFalse(names.any { it.equals("Click Here", ignoreCase = true) })
-
-        // Past DRHP filing date must NOT become openDate (otherwise IPO would be misclassified as LIVE/CLOSED)
-        val zepto = parsed.first { it.companyName.contains("Zepto") }
-        assertEquals("", zepto.openDate)
-        assertEquals(IpoStatus.UPCOMING, zepto.status)
-        assertTrue(com.example.data.repository.IpoFilingVerifier.isDisplayableUpcomingQuote(zepto))
-
-        // Withdrawn row is flagged and excluded from displayable upcoming quotes
-        val cancelled = parsed.firstOrNull { it.companyName.contains("Cancelled") }
-        if (cancelled != null) {
-            assertFalse(com.example.data.repository.IpoFilingVerifier.isDisplayableUpcomingQuote(cancelled))
-        }
-    }
-
-    @Test
-    fun `repository persists ALL fetched upcoming IPOs without artificial cap including single-source TBA entries`() = kotlinx.coroutines.runBlocking {
-        val gmpRepo = com.example.data.repository.LiveGmpRepository(enableNetworkFetch = false)
+    fun `repository persists ALL cloud upcoming IPOs without artificial cap including TBA entries`() = kotlinx.coroutines.runBlocking {
         val distinctNames = listOf(
             "Aarav Solar Systems Ltd",
             "Bhartiya Biotech Labs Ltd",
@@ -824,24 +776,20 @@ class UsIpoFeatureTest {
             "Yamuna Clean Water Tech Ltd",
             "Zenith Quantum Photonics Ltd",
         )
-        val upcomingQuotes = distinctNames.mapIndexed { idx, name ->
-            com.example.data.repository.LiveGmpQuote(
+        val baseSeed = IpoSeedData.createInitialCatalog().first()
+        val upcomingEntities = distinctNames.mapIndexed { idx, name ->
+            baseSeed.copy(
+                id = "live_upcoming_$idx",
                 companyName = name,
-                normalizedKey = gmpRepo.normalizeCompanyKey(name),
-                gmpRupees = 0,
                 priceLow = 0,
                 priceHigh = 0,
                 lotSize = 0,
                 issueSizeCr = 0.0,
-                openDate = "",
-                closeDate = "",
-                listingDate = "",
+                openDate = "TBA",
+                closeDate = "TBA",
+                listingDate = "TBA",
                 boardType = if (idx % 3 == 0) com.example.data.model.BoardType.SME else com.example.data.model.BoardType.MAINBOARD,
                 status = IpoStatus.UPCOMING,
-                sourceName = if (idx % 2 == 0) "Chittorgarh Upcoming" else "IPOWatch Upcoming",
-                priorityRank = 5,
-                hasExplicitGmp = false,
-                verifiedProviders = setOf(if (idx % 2 == 0) "Chittorgarh" else "IPOWatch"),
             )
         }
 
@@ -854,33 +802,33 @@ class UsIpoFeatureTest {
         try {
             val repo = com.example.data.repository.IpoRepository(
                 ipoDao = db.ipoDao(),
-                liveGmpRepository = gmpRepo,
+                liveIpoCloudRepository = com.example.data.repository.LiveIpoCloudRepository(db = null),
             )
-            repo.applySnapshotToDatabase(
-                existingById = emptyMap(),
-                gmpSnapshot = com.example.data.repository.LiveGmpSnapshot(
-                    quotesByKey = upcomingQuotes.associateBy { it.normalizedKey },
-                    allQuotes = upcomingQuotes,
-                    activeSources = listOf("Chittorgarh Upcoming", "IPOWatch Upcoming"),
-                    syncedAtTime = "09:30 AM",
+            repo.applyCloudBundleToDatabase(
+                snapshot = com.example.data.repository.CloudIpoBundleSnapshot(
+                    ipos = upcomingEntities,
+                    lastSuccessAtMs = 1_764_225_000_000L,
+                    sourcesOk = listOf("chittorgarh", "ipowatch"),
+                    sourcesFailed = emptyList(),
+                    isFromCache = false,
+                    documentExists = true,
                 ),
+                nowMs = 1_764_225_600_000L,
             )
 
             val saved = db.ipoDao().getAllSnapshot()
             val expectedNameSet = distinctNames.toSet()
             val savedUpcomingFetched = saved.filter { it.companyName in expectedNameSet }
-            // All 26 fetched upcoming IPOs must be persisted (no 10 or 20 cap) and pass display gate
             assertEquals(26, savedUpcomingFetched.size)
             assertTrue(savedUpcomingFetched.all { com.example.data.repository.IpoFilingVerifier.isDisplayableEntity(it) })
             assertTrue(savedUpcomingFetched.all { it.openDate == "TBA" })
-            assertTrue(savedUpcomingFetched.all { it.gmpSourceLabel.startsWith("Fetched •") })
         } finally {
             db.close()
         }
     }
 
     @Test
-    fun `ipo card shows TBA for GMP when fetched upcoming IPO has TBA price band and zero GMP`() {
+    fun `ipo card shows TBA for price band and lot size when fetched upcoming IPO has TBA fields`() {
         val tbaUpcoming = IpoSeedData.createInitialCatalog().first { it.id == "razorpay-software" }.copy(
             id = "live_tba_drhp_test",
             companyName = "Ather Energy DRHP Ltd",
@@ -892,7 +840,6 @@ class UsIpoFeatureTest {
             priceHigh = 0,
             lotSize = 0,
             issueSizeCr = 0.0,
-            gmpRupees = 0,
         )
 
         composeTestRule.setContent {
@@ -905,6 +852,8 @@ class UsIpoFeatureTest {
             }
         }
         composeTestRule.onNodeWithText("Ather Energy DRHP Ltd", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Price Band", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Lot Size", useUnmergedTree = true).assertIsDisplayed()
         assertTrue(
             composeTestRule.onAllNodes(
                 androidx.compose.ui.test.hasText("TBA"),
@@ -929,7 +878,6 @@ class UsIpoFeatureTest {
             hidden = false,
             priceLow = 950,
             priceHigh = 1000,
-            gmpRupees = 275,
             lotSize = 15,
             status = com.example.data.model.IpoStatus.LIVE.name,
             boardType = com.example.data.model.BoardType.MAINBOARD.name,
@@ -954,7 +902,6 @@ class UsIpoFeatureTest {
             hidden = false,
             priceLow = 410,
             priceHigh = 435,
-            gmpRupees = 95,
             lotSize = 34,
             status = com.example.data.model.IpoStatus.UPCOMING.name,
             boardType = com.example.data.model.BoardType.MAINBOARD.name,
@@ -972,7 +919,6 @@ class UsIpoFeatureTest {
         val edited = merged.first { it.id == first.id }
         assertEquals(950, edited.priceLow)
         assertEquals(1000, edited.priceHigh)
-        assertEquals(275, edited.gmpRupees)
         assertEquals(15, edited.lotSize)
         assertEquals("KFin Technologies Ltd", edited.registrarName)
         assertTrue(com.example.data.model.IpoOverrideMerger.isAdminManagedEntity(edited))
@@ -1020,7 +966,6 @@ class UsIpoFeatureTest {
             priceLow = 100,
             priceHigh = 120,
             lotSize = 100,
-            gmpRupees = 25,
             registrarUrl = "https://kosmic.kfintech.com/ipostatus/",
         )
         assertEquals(null, com.example.data.repository.AdminOverrideRepository.validateOverrideAgainstRules(validDoc))
@@ -1215,7 +1160,7 @@ class UsIpoFeatureTest {
                     lastSyncedLabel = "Just now",
                     drawerWidth = 300.dp,
                     onSelectItem = {},
-                    onQuickSyncGmp = {},
+                    onQuickSyncCatalog = {},
                     adminSession = sessionState.value,
                     userDisplayName = if (sessionState.value.isSignedIn) "Aarav Mehta" else "",
                     investorCategory = com.example.data.model.InvestorCategory.RETAIL,
@@ -1423,13 +1368,11 @@ class UsIpoFeatureTest {
     }
 
     @Test
-    fun `partial admin override preserves live subscription and live GMP even with legacy subscription override fields`() {
+    fun `partial admin override preserves live subscription even with legacy subscription override fields`() {
         val liveBase = IpoSeedData.createInitialCatalog().first().copy(
             priceLow = 300,
             priceHigh = 320,
             lotSize = 46,
-            gmpRupees = 85,
-            gmpSourceLabel = "Verified • InvestorGain • Chittorgarh",
             updatedAgoLabel = "InvestorGain • 11:30 AM",
             qibSubX = 14.25,
             bNiiSubX = 9.80,
@@ -1466,11 +1409,9 @@ class UsIpoFeatureTest {
         assertEquals("28 Nov 2026", merged.openDate)
         assertEquals(2, legacyPartialOverride.overriddenFieldCount(liveBase))
 
-        // Untouched price band & GMP stay 100% live-synced
+        // Untouched price band stays 100% live-synced
         assertEquals(300, merged.priceLow)
         assertEquals(320, merged.priceHigh)
-        assertEquals(85, merged.gmpRupees)
-        assertEquals("Verified • InvestorGain • Chittorgarh", merged.gmpSourceLabel)
 
         // Subscription ALWAYS comes from liveBase (ignoring legacy override values)
         assertEquals(14.25, merged.qibSubX, 0.0001)
@@ -1484,15 +1425,14 @@ class UsIpoFeatureTest {
         assertTrue(com.example.data.model.IpoOverrideMerger.isAdminManagedEntity(merged))
         assertTrue(com.example.data.repository.IpoFilingVerifier.isDisplayableEntity(merged))
 
-        // Explicit GMP edit overrides GMP while still keeping subscription live
-        val gmpEdited = com.example.data.model.IpoOverrideMerger.overlayEntity(
+        // Explicit priceHigh edit overrides priceHigh while still keeping subscription live
+        val priceEdited = com.example.data.model.IpoOverrideMerger.overlayEntity(
             liveBase,
-            legacyPartialOverride.copy(gmpRupees = 110),
+            legacyPartialOverride.copy(priceHigh = 345),
         )
-        assertEquals(110, gmpEdited.gmpRupees)
-        assertEquals("Admin Verified • Manual", gmpEdited.gmpSourceLabel)
-        assertEquals(8.72, gmpEdited.totalSubX, 0.0001)
-        assertEquals(14.25, gmpEdited.qibSubX, 0.0001)
+        assertEquals(345, priceEdited.priceHigh)
+        assertEquals(8.72, priceEdited.totalSubX, 0.0001)
+        assertEquals(14.25, priceEdited.qibSubX, 0.0001)
 
         // Firestore create/update maps never write subscription and delete legacy subscription + empty sections
         val createMap = legacyPartialOverride.toCreateMap()
@@ -1514,7 +1454,6 @@ class UsIpoFeatureTest {
     fun `admin editor shows read-only always-live subscription card and saves diff-only field overrides`() {
         val liveBase = IpoSeedData.createInitialCatalog().first().copy(
             lotSize = 40,
-            gmpRupees = 65,
             qibSubX = 11.40,
             retailSubX = 5.20,
             totalSubX = 7.85,
@@ -1539,20 +1478,13 @@ class UsIpoFeatureTest {
         }
         composeTestRule.waitForIdle()
 
-        // Read-only Live Subscription card & ALWAYS LIVE badge exist; editable subscription inputs are gone
+        // Read-only Live Subscription card & ALWAYS LIVE badge exist; editable subscription & GMP inputs are gone
         composeTestRule.onNodeWithTag("admin_live_subscription_card").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("admin_subscription_always_live_badge").assertExists()
         composeTestRule.onNodeWithTag("admin_field_total_sub").assertDoesNotExist()
         composeTestRule.onNodeWithTag("admin_field_qib_sub").assertDoesNotExist()
         composeTestRule.onNodeWithTag("admin_field_retail_sub").assertDoesNotExist()
-
-        // Edit GMP then click Reset GMP to verify inline reset returns GMP to live sync
-        composeTestRule.onNodeWithTag("admin_field_gmp").performScrollTo().performTextClearance()
-        composeTestRule.onNodeWithTag("admin_field_gmp").performTextInput("120")
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("admin_reset_field_gmp").performScrollTo().assertIsDisplayed().performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("admin_reset_field_gmp").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("admin_field_gmp").assertDoesNotExist()
 
         // Edit ONLY lot size, then save
         composeTestRule.onNodeWithTag("admin_field_lot_size").performScrollTo().performTextClearance()
@@ -1565,7 +1497,6 @@ class UsIpoFeatureTest {
         val result = savedDoc
         assertTrue("Expected diff-only override document to be saved", result != null)
         assertEquals(55, result!!.lotSize)
-        assertEquals(null, result.gmpRupees)
         assertEquals(null, result.priceLow)
         assertEquals(null, result.priceHigh)
         assertEquals(null, result.openDate)
@@ -1865,151 +1796,10 @@ class UsIpoFeatureTest {
     }
 
     @Test
-    fun `InvestorGain JSON and HTML parsers ignore Listing Open or Close prices and extract true Offer and Close dates`() {
-        val repo = com.example.data.repository.LiveGmpRepository(enableNetworkFetch = false)
-        val json = """
-            {
-              "reportTableData": [
-                {
-                  "Name": "Aurora Mobility Systems IPO",
-                  "Listing Open": "₹285",
-                  "Listing Close": "₹310",
-                  "Open Price": "₹250",
-                  "Est Listing": "₹320 (18%)",
-                  "Issue Price": "₹240-₹255",
-                  "GMP": "₹42 (16.5%)",
-                  "Open": "25-Nov-2026",
-                  "Close": "27-Nov-2026",
-                  "Listing": "02-Dec-2026",
-                  "Lot": "58",
-                  "IPO Size": "₹650 Cr"
-                }
-              ]
-            }
-        """.trimIndent()
-
-        val parsedJson = repo.parseInvestorGainJson(json, sourceName = "InvestorGain", priorityRank = 1)
-        assertEquals(1, parsedJson.size)
-        val q = parsedJson.first()
-        assertEquals("25 Nov 2026", q.openDate)
-        assertEquals("27 Nov 2026", q.closeDate)
-        assertEquals("02 Dec 2026", q.listingDate)
-        assertEquals(255, q.priceHigh)
-        assertEquals(42, q.gmpRupees)
-
-        val html = """
-            <table>
-              <tr>
-                <th>IPO Name</th>
-                <th>Listing Open</th>
-                <th>Issue Price</th>
-                <th>IPO Date</th>
-                <th>Listing Date</th>
-                <th>GMP</th>
-              </tr>
-              <tr>
-                <td>Vertex Photonics IPO</td>
-                <td>₹410</td>
-                <td>₹350</td>
-                <td>25-27 Nov 2026</td>
-                <td>02 Dec 2026</td>
-                <td>₹55</td>
-              </tr>
-            </table>
-        """.trimIndent()
-        val parsedHtml = repo.parseHtmlGmpTables(html, sourceName = "Chittorgarh", priorityRank = 4)
-        assertEquals(1, parsedHtml.size)
-        val hq = parsedHtml.first()
-        assertEquals("25 Nov 2026", hq.openDate)
-        assertEquals("27 Nov 2026", hq.closeDate)
-        assertEquals("02 Dec 2026", hq.listingDate)
-    }
-
-    @Test
-    fun `date merging strictly prioritizes NSE over Chittorgarh over InvestorGain while keeping InvestorGain GMP`() {
-        val repo = com.example.data.repository.LiveGmpRepository(enableNetworkFetch = false)
-
-        val investorGainQuote = com.example.data.repository.LiveGmpQuote(
-            companyName = "Helios Semiconductor Ltd",
-            normalizedKey = repo.normalizeCompanyKey("Helios Semiconductor Ltd"),
-            gmpRupees = 68,
-            priceLow = 310,
-            priceHigh = 325,
-            openDate = "21 Nov 2026",
-            closeDate = "23 Nov 2026",
-            listingDate = "28 Nov 2026",
-            sourceName = "InvestorGain",
-            priorityRank = 1,
-            hasExplicitGmp = true,
-        )
-        val chittorgarhQuote = com.example.data.repository.LiveGmpQuote(
-            companyName = "Helios Semiconductor Ltd",
-            normalizedKey = repo.normalizeCompanyKey("Helios Semiconductor Ltd"),
-            gmpRupees = 0,
-            priceLow = 310,
-            priceHigh = 325,
-            openDate = "24 Nov 2026",
-            closeDate = "26 Nov 2026",
-            listingDate = "01 Dec 2026",
-            sourceName = "Chittorgarh",
-            priorityRank = 4,
-            hasExplicitGmp = false,
-        )
-        val nseQuote = com.example.data.repository.LiveGmpQuote(
-            companyName = "Helios Semiconductor Ltd",
-            normalizedKey = repo.normalizeCompanyKey("Helios Semiconductor Ltd"),
-            gmpRupees = 0,
-            priceLow = 310,
-            priceHigh = 325,
-            openDate = "25 Nov 2026",
-            closeDate = "27 Nov 2026",
-            listingDate = "",
-            sourceName = "NSE India",
-            priorityRank = 0,
-            hasExplicitGmp = false,
-        )
-
-        // 1. Chittorgarh beats InvestorGain for dates, while InvestorGain keeps GMP
-        val chittoVsIg = repo.mergeQuotesWithoutDuplicates(listOf(investorGainQuote, chittorgarhQuote)).first()
-        assertEquals("24 Nov 2026", chittoVsIg.openDate)
-        assertEquals("26 Nov 2026", chittoVsIg.closeDate)
-        assertEquals("01 Dec 2026", chittoVsIg.listingDate)
-        assertEquals(68, chittoVsIg.gmpRupees)
-
-        // 2. NSE beats both Chittorgarh and InvestorGain for Open/Close dates, inherits Chittorgarh's consistent Listing date, and keeps InvestorGain GMP
-        val allThree = repo.mergeQuotesWithoutDuplicates(listOf(investorGainQuote, chittorgarhQuote, nseQuote)).first()
-        assertEquals("25 Nov 2026", allThree.openDate)
-        assertEquals("27 Nov 2026", allThree.closeDate)
-        assertEquals("01 Dec 2026", allThree.listingDate)
-        assertEquals(68, allThree.gmpRupees)
-    }
-
-    @Test
-    fun `date-first status inference and Current tab routing keep missing or TBA dates in Upcoming and include open plus awaiting-listing in Current`() {
-        val repo = com.example.data.repository.LiveGmpRepository(enableNetworkFetch = false)
+    fun `date-first Current tab routing keeps missing or TBA dates in Upcoming and includes open plus awaiting-listing in Current`() {
         val todayRefMs = com.example.data.model.IpoDateUtils.parseFlexibleDateMs("26 Nov 2026")!!
 
-        // 1. Stale "Open" hint on an IPO that closed on 24 Nov 2026 must still infer CLOSED (date-first!)
-        val staleHintStatus = repo.inferStatus(
-            statusHint = "Open Live",
-            openDate = "22 Nov 2026",
-            closeDate = "24 Nov 2026",
-            priceHigh = 250,
-            listingDate = "29 Nov 2026",
-            referenceTimeMs = todayRefMs,
-        )
-        assertEquals(IpoStatus.CLOSED, staleHintStatus)
-
-        // 2. Missing/TBA dates with "Open" hint must NEVER become LIVE or enter CURRENT
-        val missingDateStatus = repo.inferStatus(
-            statusHint = "Open Live",
-            openDate = "",
-            closeDate = "",
-            priceHigh = 250,
-            listingDate = "",
-            referenceTimeMs = todayRefMs,
-        )
-        assertEquals(IpoStatus.UPCOMING, missingDateStatus)
+        // 1. Missing/TBA dates with "Open" status must NEVER enter CURRENT
         assertEquals(
             com.example.data.model.IpoTimelineBucket.UPCOMING,
             com.example.data.model.IpoDateUtils.classifyTimelineTab(
@@ -2021,7 +1811,7 @@ class UsIpoFeatureTest {
             ),
         )
 
-        // 3. Inverted/corrupted bidding dates (close < open) must route to UPCOMING, never CURRENT
+        // 2. Inverted/corrupted bidding dates (close < open) must route to UPCOMING, never CURRENT
         assertEquals(
             com.example.data.model.IpoTimelineBucket.UPCOMING,
             com.example.data.model.IpoDateUtils.classifyTimelineTab(
@@ -2033,7 +1823,7 @@ class UsIpoFeatureTest {
             ),
         )
 
-        // 4. Actively open today (25 Nov .. 27 Nov) -> CURRENT
+        // 3. Actively open today (25 Nov .. 27 Nov) -> CURRENT
         assertEquals(
             com.example.data.model.IpoTimelineBucket.CURRENT,
             com.example.data.model.IpoDateUtils.classifyTimelineTab(
@@ -2045,7 +1835,7 @@ class UsIpoFeatureTest {
             ),
         )
 
-        // 5. Recently closed (24 Nov) awaiting listing (29 Nov) -> CURRENT (allotment phase)
+        // 4. Recently closed (24 Nov) awaiting listing (29 Nov) -> CURRENT (allotment phase)
         assertEquals(
             com.example.data.model.IpoTimelineBucket.CURRENT,
             com.example.data.model.IpoDateUtils.classifyTimelineTab(
@@ -2057,7 +1847,7 @@ class UsIpoFeatureTest {
             ),
         )
 
-        // 6. Future open date (30 Nov) -> UPCOMING; listing date arrived (26 Nov) -> LISTED
+        // 5. Future open date (30 Nov) -> UPCOMING; listing date arrived (26 Nov) -> LISTED
         assertEquals(
             com.example.data.model.IpoTimelineBucket.UPCOMING,
             com.example.data.model.IpoDateUtils.classifyTimelineTab(
@@ -2091,9 +1881,9 @@ class UsIpoFeatureTest {
         try {
             val dao = db.ipoDao()
             val seed = IpoSeedData.createInitialCatalog().take(3)
-            val rowA = seed[0].copy(id = "ipo_a", companyName = "Alpha Precision Ltd", gmpRupees = 45, updatedAgoLabel = "NSE • 10:00 AM")
-            val rowB = seed[1].copy(id = "ipo_b", companyName = "Beta Energy Ltd", gmpRupees = 30, updatedAgoLabel = "NSE • 10:00 AM")
-            val rowC = seed[2].copy(id = "ipo_c", companyName = "Gamma BioTech Ltd", gmpRupees = 18, updatedAgoLabel = "NSE • 10:00 AM")
+            val rowA = seed[0].copy(id = "ipo_a", companyName = "Alpha Precision Ltd", priceHigh = 245, updatedAgoLabel = "NSE • 10:00 AM")
+            val rowB = seed[1].copy(id = "ipo_b", companyName = "Beta Energy Ltd", priceHigh = 330, updatedAgoLabel = "NSE • 10:00 AM")
+            val rowC = seed[2].copy(id = "ipo_c", companyName = "Gamma BioTech Ltd", priceHigh = 180, updatedAgoLabel = "NSE • 10:00 AM")
 
             dao.insertAll(listOf(rowA, rowB))
             assertEquals(setOf("ipo_a", "ipo_b"), dao.getAllSnapshot().map { it.id }.toSet())
@@ -2104,11 +1894,11 @@ class UsIpoFeatureTest {
             assertEquals(setOf("ipo_a", "ipo_b"), dao.getAllSnapshot().map { it.id }.toSet())
 
             // 2. Atomic replaceCatalog inserts/updates active rows and removes obsolete rows in one transaction
-            val updatedRowA = rowA.copy(gmpRupees = 72)
+            val updatedRowA = rowA.copy(priceHigh = 272)
             dao.replaceCatalog(listOf(updatedRowA, rowC), listOf("ipo_a", "ipo_c"))
             val afterReplace = dao.getAllSnapshot().associateBy { it.id }
             assertEquals(setOf("ipo_a", "ipo_c"), afterReplace.keys)
-            assertEquals(72, afterReplace["ipo_a"]?.gmpRupees)
+            assertEquals(272, afterReplace["ipo_a"]?.priceHigh)
             assertEquals("Gamma BioTech Ltd", afterReplace["ipo_c"]?.companyName)
         } finally {
             db.close()
@@ -2116,7 +1906,7 @@ class UsIpoFeatureTest {
     }
 
     @Test
-    fun `offline sync leaves populated DB untouched, seeds only on empty DB, and never fabricates Synced labels on unmatched seed rows`() = kotlinx.coroutines.runBlocking {
+    fun `offline cloud sync leaves populated DB untouched and seeds only on empty DB`() = kotlinx.coroutines.runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val db = androidx.room.Room.inMemoryDatabaseBuilder(
             context,
@@ -2125,72 +1915,43 @@ class UsIpoFeatureTest {
 
         try {
             val dao = db.ipoDao()
-            val gmpRepo = com.example.data.repository.LiveGmpRepository(enableNetworkFetch = false)
-            val repo = com.example.data.repository.IpoRepository(ipoDao = dao, liveGmpRepository = gmpRepo)
-
-            val offlineSnapshot = com.example.data.repository.LiveGmpSnapshot(
-                quotesByKey = emptyMap(),
-                allQuotes = emptyList(),
-                activeSources = emptyList(),
-                syncedAtTime = "27 Nov 2026, 09:45 AM",
+            val repo = com.example.data.repository.IpoRepository(
+                ipoDao = dao,
+                liveIpoCloudRepository = com.example.data.repository.LiveIpoCloudRepository(db = null),
             )
 
-            // 1. First launch (completely empty DB) falls back to seed catalog without fabricating "Synced ..." labels
-            val firstLaunchSummary = repo.applySnapshotToDatabase(
-                existingById = emptyMap(),
-                gmpSnapshot = offlineSnapshot,
-            )
+            // 1. First launch (completely empty DB) falls back to seed catalog without fabricating live timestamps
+            val firstLaunchSummary = repo.syncLiveCatalog(forceManual = false)
             assertFalse(firstLaunchSummary.isLiveFromNetwork)
             val seededRows = dao.getAllSnapshot()
             assertTrue(seededRows.isNotEmpty())
-            assertTrue(seededRows.none { it.updatedAgoLabel.contains("Synced 27 Nov 2026, 09:45 AM") })
 
-            // 2. Populated DB with live cached row: subsequent offline sync leaves DB 100% untouched
+            // 2. Populated DB with cached row: empty cloud bundle leaves DB 100% untouched
             val cachedLiveRow = seededRows.first().copy(
                 id = "live_preserved_custom",
                 companyName = "Preserved Live Solar Ltd",
-                gmpRupees = 99,
+                priceHigh = 299,
                 updatedAgoLabel = "NSE India • Yesterday 04:30 PM",
             )
             dao.replaceCatalog(listOf(cachedLiveRow), listOf(cachedLiveRow.id))
-            val existingBeforeOffline = dao.getAllSnapshot().associateBy { it.id }
 
-            val offlineAgainSummary = repo.applySnapshotToDatabase(
-                existingById = existingBeforeOffline,
-                gmpSnapshot = offlineSnapshot.copy(syncedAtTime = "27 Nov 2026, 11:15 AM"),
+            val offlineAgainSummary = repo.applyCloudBundleToDatabase(
+                snapshot = com.example.data.repository.CloudIpoBundleSnapshot(
+                    ipos = emptyList(),
+                    lastSuccessAtMs = 0L,
+                    sourcesOk = emptyList(),
+                    sourcesFailed = listOf("firestore"),
+                    isFromCache = false,
+                    documentExists = false,
+                ),
+                nowMs = 1_764_225_600_000L,
             )
             assertFalse(offlineAgainSummary.isLiveFromNetwork)
             val afterOffline = dao.getAllSnapshot()
             assertEquals(1, afterOffline.size)
             assertEquals("live_preserved_custom", afterOffline.first().id)
-            assertEquals(99, afterOffline.first().gmpRupees)
+            assertEquals(299, afterOffline.first().priceHigh)
             assertEquals("NSE India • Yesterday 04:30 PM", afterOffline.first().updatedAgoLabel)
-
-            // 3. Partial live sync (< 3 verified quotes) never stamps unmatched seed rows with "Synced $syncTime"
-            val singleUpcomingQuote = com.example.data.repository.LiveGmpQuote(
-                companyName = "Fresh Partial Discovery Ltd",
-                normalizedKey = gmpRepo.normalizeCompanyKey("Fresh Partial Discovery Ltd"),
-                gmpRupees = 0,
-                status = IpoStatus.UPCOMING,
-                sourceName = "Chittorgarh Upcoming",
-                priorityRank = 4,
-                hasExplicitGmp = false,
-                verifiedProviders = setOf("Chittorgarh"),
-            )
-            val partialSyncTime = "27 Nov 2026, 12:30 PM"
-            repo.applySnapshotToDatabase(
-                existingById = existingBeforeOffline,
-                gmpSnapshot = com.example.data.repository.LiveGmpSnapshot(
-                    quotesByKey = mapOf(singleUpcomingQuote.normalizedKey to singleUpcomingQuote),
-                    allQuotes = listOf(singleUpcomingQuote),
-                    activeSources = listOf("Chittorgarh Upcoming"),
-                    syncedAtTime = partialSyncTime,
-                ),
-            )
-            val afterPartial = dao.getAllSnapshot()
-            val unmatchedSeedRows = afterPartial.filter { !it.id.startsWith("live_") }
-            assertTrue(unmatchedSeedRows.isNotEmpty())
-            assertTrue(unmatchedSeedRows.none { it.updatedAgoLabel.contains("Synced $partialSyncTime") })
         } finally {
             db.close()
         }
@@ -2217,14 +1978,14 @@ class UsIpoFeatureTest {
                 targetIpoId = "ipo_override_1",
                 normalizedKey = "firstoverride",
                 companyName = "First Override Ltd",
-                gmpRupees = 55,
+                priceHigh = 255,
             )
             val doc2 = com.example.data.model.IpoOverrideDocument(
                 id = "ipo_override_2",
                 targetIpoId = "ipo_override_2",
                 normalizedKey = "secondoverride",
                 companyName = "Second Override Ltd",
-                gmpRupees = 80,
+                priceHigh = 380,
             )
 
             // 1. Authoritative server snapshot populates cache atomically
@@ -2239,172 +2000,10 @@ class UsIpoFeatureTest {
             // 3. New authoritative snapshot replaces atomically via @Transaction replaceAll
             overrideRepo.applyCloudSnapshotToCache(isFromCache = false, docs = listOf(doc2))
             assertEquals(listOf("ipo_override_2"), overrideDao.getAllSnapshot().map { it.overrideId })
-            assertEquals(80, overrideDao.getAllSnapshot().first().gmpRupees)
+            assertEquals(380, overrideDao.getAllSnapshot().first().priceHigh)
         } finally {
             db.close()
         }
-    }
-
-    @Test
-    fun `hung GMP source times out individually while finished sources are returned, failed NSE warmup skips only NSE JSON, and cancellation propagates`() = kotlinx.coroutines.runBlocking {
-        val repo = com.example.data.repository.LiveGmpRepository(enableNetworkFetch = false)
-        val tasks = listOf(
-            com.example.data.repository.LiveGmpRepository.SourceTask(
-                name = "NSE India",
-                priorityRank = 0,
-                url = "https://www.nseindia.com/api/ipo-current-issue",
-                kind = com.example.data.repository.LiveGmpRepository.SourceKind.NSE_JSON,
-            ),
-            com.example.data.repository.LiveGmpRepository.SourceTask(
-                name = "InvestorGain",
-                priorityRank = 1,
-                url = "https://webnodejs.investorgain.com/test",
-                kind = com.example.data.repository.LiveGmpRepository.SourceKind.INVESTORGAIN_JSON,
-            ),
-            com.example.data.repository.LiveGmpRepository.SourceTask(
-                name = "Hung Source",
-                priorityRank = 2,
-                url = "https://hung.example.com/gmp",
-                kind = com.example.data.repository.LiveGmpRepository.SourceKind.HTML_TABLE,
-            ),
-            com.example.data.repository.LiveGmpRepository.SourceTask(
-                name = "Chittorgarh",
-                priorityRank = 4,
-                url = "https://www.chittorgarh.com/test",
-                kind = com.example.data.repository.LiveGmpRepository.SourceKind.HTML_TABLE,
-            ),
-        )
-
-        var nseCalled = false
-        val snapshot = repo.fetchSourcesInParallel(
-            sourceTasks = tasks,
-            nowMs = 1_000_000L,
-            syncTime = "27 Nov 2026, 03:30 PM",
-            perSourceTimeoutMs = 250L,
-            nseWarmupTimeoutMs = 150L,
-            nseWarmupRunner = {
-                // Simulate NSE warm-up hanging past its timeout -> should skip NSE JSON only
-                kotlinx.coroutines.delay(5_000L)
-                true
-            },
-            sourceFetcher = { task ->
-                when (task.name) {
-                    "NSE India" -> {
-                        nseCalled = true
-                        emptyList()
-                    }
-                    "Hung Source" -> {
-                        // Hang far longer than perSourceTimeoutMs
-                        kotlinx.coroutines.delay(10_000L)
-                        emptyList()
-                    }
-                    "InvestorGain" -> listOf(
-                        com.example.data.repository.LiveGmpQuote(
-                            companyName = "Solaris Grid Systems Ltd",
-                            normalizedKey = repo.normalizeCompanyKey("Solaris Grid Systems Ltd"),
-                            gmpRupees = 58,
-                            priceLow = 210,
-                            priceHigh = 220,
-                            openDate = "25 Nov 2026",
-                            closeDate = "27 Nov 2026",
-                            sourceName = "InvestorGain",
-                            priorityRank = 1,
-                            hasExplicitGmp = true,
-                        ),
-                    )
-                    "Chittorgarh" -> listOf(
-                        com.example.data.repository.LiveGmpQuote(
-                            companyName = "Apex BioLabs Ltd",
-                            normalizedKey = repo.normalizeCompanyKey("Apex BioLabs Ltd"),
-                            gmpRupees = 32,
-                            priceLow = 140,
-                            priceHigh = 150,
-                            openDate = "26 Nov 2026",
-                            closeDate = "28 Nov 2026",
-                            sourceName = "Chittorgarh",
-                            priorityRank = 4,
-                            hasExplicitGmp = true,
-                        ),
-                    )
-                    else -> emptyList()
-                }
-            },
-        )
-
-        // 1. NSE JSON source was skipped when warmup timed out
-        assertFalse(nseCalled)
-        // 2. Both fast sources' quotes were preserved despite the hung sibling source
-        assertEquals(listOf("InvestorGain", "Chittorgarh"), snapshot.activeSources)
-        assertEquals(2, snapshot.allQuotes.size)
-        assertTrue(snapshot.allQuotes.any { it.companyName == "Solaris Grid Systems Ltd" && it.gmpRupees == 58 })
-        assertTrue(snapshot.allQuotes.any { it.companyName == "Apex BioLabs Ltd" && it.gmpRupees == 32 })
-
-        // 3. CancellationException must NOT be swallowed by per-source catch blocks
-        var caughtCancellation = false
-        try {
-            repo.fetchSourcesInParallel(
-                sourceTasks = listOf(tasks[1]),
-                nowMs = 1_000_000L,
-                syncTime = "27 Nov 2026, 03:31 PM",
-                perSourceTimeoutMs = 2_000L,
-                nseWarmupTimeoutMs = 1_000L,
-                nseWarmupRunner = { true },
-                sourceFetcher = { throw kotlinx.coroutines.CancellationException("Parent cancelled") },
-            )
-        } catch (_: kotlinx.coroutines.CancellationException) {
-            caughtCancellation = true
-        }
-        assertTrue(caughtCancellation)
-    }
-
-    @Test
-    fun `company matching distinguishes generic industry words, enforces boardType on equal keys, and uses word-boundary SME detection`() {
-        val repo = com.example.data.repository.LiveGmpRepository()
-
-        // Distinct distinguishing words ("Industries" vs "Technologies") must NOT collide
-        assertFalse(repo.areSameCompanyNames("Alpha Industries Ltd", "Alpha Technologies Ltd"))
-        // Legal suffixes ("Ltd" vs "Limited") MUST still match as the same company
-        assertTrue(repo.areSameCompanyNames("Alpha Industries Ltd", "Alpha Industries Limited"))
-
-        // Equal normalizedKey with mismatched boardType must NOT match when both have priceHigh > 0
-        val mainboardQuote = com.example.data.repository.LiveGmpQuote(
-            companyName = "Alpha Industries Ltd",
-            normalizedKey = repo.normalizeCompanyKey("Alpha Industries Ltd"),
-            gmpRupees = 20,
-            priceLow = 100,
-            priceHigh = 110,
-            boardType = com.example.data.model.BoardType.MAINBOARD,
-            sourceName = "Source A",
-            priorityRank = 1,
-        )
-        val smeQuoteWithPrice = mainboardQuote.copy(
-            boardType = com.example.data.model.BoardType.SME,
-            priceLow = 100,
-            priceHigh = 110,
-            sourceName = "Source B",
-        )
-        val smeQuoteUnknownPrice = mainboardQuote.copy(
-            boardType = com.example.data.model.BoardType.SME,
-            priceLow = 0,
-            priceHigh = 0,
-            sourceName = "Source C",
-        )
-        assertFalse(repo.areSameCompany(mainboardQuote, smeQuoteWithPrice))
-        assertTrue(repo.areSameCompany(mainboardQuote, smeQuoteUnknownPrice))
-
-        // Word-boundary SME regex must not misclassify "Cosmetics" as SME
-        assertEquals(
-            com.example.data.model.BoardType.MAINBOARD,
-            repo.detectBoardType(rawName = "Sree Cosmetics Ltd", categoryRaw = "", priceLow = 200, lotSize = 70),
-        )
-        assertEquals(
-            com.example.data.model.BoardType.MAINBOARD,
-            repo.detectBoardType(rawName = "Sree Cosmetics Ltd", categoryRaw = "Mainboard", priceLow = 0, lotSize = 0),
-        )
-        assertEquals(
-            com.example.data.model.BoardType.SME,
-            repo.detectBoardType(rawName = "Sree Cosmetics SME IPO", categoryRaw = "", priceLow = 0, lotSize = 0),
-        )
     }
 
     @Test

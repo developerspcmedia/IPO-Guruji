@@ -74,6 +74,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import com.example.R
 import com.example.data.model.IpoDateUtils
 import com.example.data.model.IpoEntity
 import com.example.data.model.IpoStatus
@@ -81,15 +83,11 @@ import com.example.data.repository.LiveSubscriptionRepository
 import com.example.ui.components.BoardPill
 import com.example.ui.components.CompanyBannerImage
 import com.example.ui.components.CompanyLogo
-import com.example.ui.components.GmpSparklineChart
 import com.example.ui.components.StatusPill
 import com.example.ui.components.SubscriptionProgressBar
 import com.example.ui.components.formatCount
 import com.example.ui.components.formatCrores
 import com.example.ui.components.formatLongCount
-import com.example.ui.components.formatPercentSigned
-import com.example.ui.components.formatRupees
-import com.example.ui.components.formatRupeesSigned
 import com.example.ui.components.formatSubX
 import com.example.ui.components.glassBorderStroke
 import com.example.ui.theme.LocalGlassStyle
@@ -122,8 +120,8 @@ private fun DetailSectionCardContainer(
 @Composable
 internal fun DetailHeroSummaryCard(
     ipo: IpoEntity,
-    isRefreshingGmp: Boolean,
-    onRefreshGmp: () -> Unit,
+    isRefreshing: Boolean,
+    onRefresh: () -> Unit,
     onShareIpo: () -> Unit,
     onVerifyOnline: () -> Unit,
 ) {
@@ -303,23 +301,23 @@ internal fun DetailHeroSummaryCard(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Action strip: Refresh GMP | Share | Verify
+            // Action strip: Refresh Data | Share | Exchange
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 OutlinedButton(
-                    onClick = onRefreshGmp,
-                    enabled = !isRefreshingGmp,
+                    onClick = onRefresh,
+                    enabled = !isRefreshing,
                     shape = RoundedCornerShape(10.dp),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier
                         .weight(1.35f)
                         .minimumInteractiveComponentSize()
-                        .testTag("detail_refresh_gmp_button"),
+                        .testTag("detail_refresh_data_button"),
                 ) {
-                    if (isRefreshingGmp) {
+                    if (isRefreshing) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(14.dp),
                             strokeWidth = 2.dp,
@@ -327,13 +325,13 @@ internal fun DetailHeroSummaryCard(
                     } else {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Refresh latest GMP",
+                            contentDescription = "Refresh latest IPO data",
                             modifier = Modifier.size(15.dp),
                         )
                     }
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
-                        text = if (isRefreshingGmp) "Syncing" else "Refresh GMP",
+                        text = if (isRefreshing) "Syncing" else "Refresh Data",
                         style = MaterialTheme.typography.labelMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -369,7 +367,7 @@ internal fun DetailHeroSummaryCard(
                     modifier = Modifier
                         .weight(1f)
                         .minimumInteractiveComponentSize()
-                        .testTag("detail_verify_gmp_web_button"),
+                        .testTag("detail_verify_exchange_button"),
                 ) {
                     Text(
                         text = "Verify",
@@ -379,7 +377,7 @@ internal fun DetailHeroSummaryCard(
                     Spacer(modifier = Modifier.width(4.dp))
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                        contentDescription = "Verify live GMP online",
+                        contentDescription = "Verify official exchange IPO data",
                         modifier = Modifier.size(14.dp),
                     )
                 }
@@ -1142,163 +1140,6 @@ private fun SubscriptionKeyValueRow(
 }
 
 @Composable
-internal fun ExpectedPremiumCard(
-    ipo: IpoEntity,
-) {
-    val marketColors = LocalMarketColors.current
-    val isBullish = ipo.gmpRupees >= 0
-    val gmpTint = if (isBullish) marketColors.bullish else marketColors.bearish
-    var showChart by remember { mutableStateOf(true) }
-
-    DetailSectionCardContainer(
-        modifier = Modifier.testTag("expected_premium_card"),
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Expected Premium",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                OutlinedButton(
-                    onClick = { showChart = !showChart },
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    modifier = Modifier.testTag("toggle_gmp_chart_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ShowChart,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = if (showChart) "Hide Chart" else "View Chart",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-            HorizontalDivider(color = marketColors.border.copy(alpha = 0.7f))
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Exp. Premium*:",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = marketColors.mutedText,
-                    modifier = Modifier.weight(0.38f),
-                )
-                Row(
-                    modifier = Modifier.weight(0.62f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Icon(
-                        imageVector = if (isBullish) {
-                            Icons.AutoMirrored.Rounded.TrendingUp
-                        } else {
-                            Icons.AutoMirrored.Rounded.TrendingDown
-                        },
-                        contentDescription = null,
-                        tint = gmpTint,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Text(
-                        text = "${formatRupeesSigned(ipo.gmpRupees)} (${formatPercentSigned(ipo.gmpPercent)}) / Share",
-                        style = MonoNumericStyle.copy(
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        color = gmpTint,
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Expected Listing Price:",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = marketColors.mutedText,
-                    modifier = Modifier.weight(0.42f),
-                )
-                Text(
-                    text = "${formatRupees(ipo.estimatedListingPrice)} (${ipo.gmpSourceLabel})",
-                    style = MonoNumericStyle.copy(
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(0.58f),
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "As Heard On:",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = marketColors.mutedText,
-                    modifier = Modifier.weight(0.38f),
-                )
-                Text(
-                    text = ipo.updatedAgoLabel,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(0.62f),
-                )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Text(
-                text = "*Expected Premium provided in this app is derived from grey market trends. It is not a guaranteed indicator of the actual listing price and should be interpreted with caution.",
-                style = MaterialTheme.typography.labelSmall,
-                color = marketColors.mutedText,
-                lineHeight = 15.sp,
-            )
-
-            AnimatedVisibility(visible = showChart && ipo.gmpHistory.isNotEmpty()) {
-                Column(modifier = Modifier.padding(top = 12.dp)) {
-                    Text(
-                        text = "7-DAY GMP TREND",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = marketColors.mutedText,
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    GmpSparklineChart(
-                        points = ipo.gmpHistory,
-                        isBullish = isBullish,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
 internal fun IpoDetailsBreakdownCard(ipo: IpoEntity) {
     val marketColors = LocalMarketColors.current
     val totalShares = ipo.totalIssueShares
@@ -1883,6 +1724,41 @@ internal fun RegistrarContactDetailsCard(
 }
 
 @Composable
+internal fun PublicDataNoticeBanner(modifier: Modifier = Modifier) {
+    val marketColors = LocalMarketColors.current
+    val glass = LocalGlassStyle.current
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = glass.cardFill,
+        border = glassBorderStroke(glass = glass, width = 0.8.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("ipo_detail_public_data_note"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Info,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = stringResource(id = R.string.ipo_detail_public_data_note),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                color = marketColors.mutedText,
+            )
+        }
+    }
+}
+
+@Composable
 internal fun IpoDisclaimerCard() {
     val marketColors = LocalMarketColors.current
     DetailSectionCardContainer(
@@ -1908,14 +1784,14 @@ internal fun IpoDisclaimerCard() {
             }
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "No financial information published within IPO Guruji should be considered advice to buy or sell securities or invest in IPOs. All content is provided strictly for educational and informational purposes.",
-                style = MaterialTheme.typography.bodySmall,
-                color = marketColors.mutedText,
-                lineHeight = 18.sp,
+                text = stringResource(id = R.string.ipo_detail_public_data_note),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
             )
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "We are not a SEBI Registered analyst. Please consult a qualified financial advisor and review the official SEBI Red Herring Prospectus (RHP) before making any investment decision.",
+                text = "All IPO schedules, price bands, lot sizes, and subscription figures are compiled for informational purposes only. Review the official SEBI Red Herring Prospectus (RHP) and consult a qualified financial advisor before making any investment decision.",
                 style = MaterialTheme.typography.bodySmall,
                 color = marketColors.mutedText,
                 lineHeight = 18.sp,

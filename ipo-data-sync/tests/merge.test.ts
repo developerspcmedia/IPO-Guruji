@@ -10,19 +10,27 @@ import type { SyncStore } from "../src/firestore.js";
 import {
   computeIposHash,
   DEFAULT_MAX_IPOS,
+  finalizePriceBandsForWrite,
+  hasLegacyGmpFields,
   LAST_SEEN_MERGE_WINDOW_MS,
   MAX_UNDATED_PRICE_BAND_IPOS,
   mergeIpoCatalog,
   mergeIpoCatalogWithStats,
   parseMaxIpos,
   patchCatalogWithIncrementalUpdates,
-  resolveGmp,
   selectRelevantIpos,
+  stripLegacyGmpFields,
   trimBundleToByteLimit
 } from "../src/merge.js";
-import { areSameCompany, tokenizeCompanyName } from "../src/normalize.js";
+import { GeminiFallbackExtractor } from "../src/geminiFallback.js";
+import { areSameCompany, parseInvestorGainNameBadge, tokenizeCompanyName } from "../src/normalize.js";
+import { parseInvestorGainSubscriptionHtmlWithDebug } from "../src/parsers/htmlTables.js";
 import type { PoliteHttpClient } from "../src/http.js";
-import { probeNseBidDetailsForLiveIpos } from "../src/sources.js";
+import {
+  DISABLED_SOURCES,
+  fetchAllEnabledSources,
+  probeNseBidDetailsForLiveIpos
+} from "../src/sources.js";
 import {
   CATALOG_STALE_WINDOW_MS,
   formatSourceDiagnostic,
@@ -63,8 +71,6 @@ function makeExistingItem(overrides: Partial<IpoBundleItem> = {}): IpoBundleItem
     priceHigh: 289,
     lotSize: 51,
     issueSizeCr: 2900,
-    gmpRupees: 45,
-    gmpUpdatedAtMs: NOW_MS - 3_600_000,
     qibSubX: 10.2,
     bNiiSubX: 15.1,
     sNiiSubX: 8.4,
@@ -75,7 +81,7 @@ function makeExistingItem(overrides: Partial<IpoBundleItem> = {}): IpoBundleItem
     subUpdatedAtMs: NOW_MS - 3_600_000,
     registrarName: "KFin Technologies",
     registrarUrl: "https://ris.kfintech.com/",
-    sources: ["investorgain_gmp", "chittorgarh_list"],
+    sources: ["investorgain_catalog", "ipowatch_upcoming"],
     lastSeenAtMs: NOW_MS - 3_600_000,
     ...overrides
   };
@@ -148,7 +154,7 @@ describe("Company matching & deduplication", () => {
     ).toBe(true);
   });
 
-  it("requires identical boardType to merge and deduplicates same company across multiple sources", () => {
+  it("deduplicates same company across sources, resolves boardType conflicts by trust hierarchy, and logs boardTypeConflict", () => {
     expect(
       areSameCompany(
         { companyName: "Alpha Industries Ltd", boardType: "MAINBOARD" },
@@ -156,7 +162,7 @@ describe("Company matching & deduplication", () => {
       )
     ).toBe(false);
 
-    const merged = mergeIpoCatalog(
+    const res = mergeIpoCatalogWithStats(
       [],
       [
         {
@@ -171,20 +177,17 @@ describe("Company matching & deduplication", () => {
         {
           companyName: "Alpha Industries Limited IPO",
           boardType: "MAINBOARD",
-          source: "investorgain_gmp",
+          source: "investorgain_catalog",
           openDate: "25 Nov 2026",
           closeDate: "27 Nov 2026",
           priceLow: 100,
-          priceHigh: 105,
-          gmpRupees: 25,
-          gmpUpdatedAtMs: NOW_MS
+          priceHigh: 105
         },
         {
           companyName: "Alpha Industries Ltd",
           boardType: "MAINBOARD",
-          source: "ipowatch_gmp",
-          gmpRupees: 27,
-          gmpUpdatedAtMs: NOW_MS + 1000
+          source: "ipowatch_upcoming",
+          lotSize: 135
         },
         {
           companyName: "Alpha Industries Ltd",
@@ -199,34 +202,26 @@ describe("Company matching & deduplication", () => {
       NOW_MS
     );
 
-    expect(merged).toHaveLength(2);
-    expect(merged.map((m) => m.id).sort()).toEqual([
-      "alpha-industries-mainboard",
-      "alpha-industries-sme"
+    // Same company across conflicting boardTypes merges into ONE record; NSE explicit exchange wins (SME)
+    expect(res.ipos).toHaveLength(1);
+    expect(res.ipos[0].id).toBe("alpha-industries-sme");
+    expect(res.ipos[0].boardType).toBe("SME");
+    expect(res.ipos[0].sources).toEqual([
+      "chittorgarh_list",
+      "investorgain_catalog",
+      "ipowatch_upcoming",
+      "nse_current"
     ]);
-    const mainboard = merged.find((m) => m.id === "alpha-industries-mainboard")!;
-    expect(mainboard.sources).toEqual(["chittorgarh_list", "investorgain_gmp", "ipowatch_gmp"]);
-    expect(mainboard.gmpRupees).toBe(27);
+    expect(res.boardTypeConflicts).toHaveLength(1);
+    expect(res.boardTypeConflicts[0]).toMatchObject({
+      id: "alpha-industries-sme",
+      chosen: "SME",
+      chosenSource: "nse_current"
+    });
   });
 });
 
-describe("GMP & field agreement merge rules", () => {
-  it("uses most recently updated GMP when sources agree within 30%", () => {
-    const res = resolveGmp([
-      { family: "investorgain", gmpRupees: 100, updatedAtMs: NOW_MS - 60_000 },
-      { family: "ipowatch", gmpRupees: 120, updatedAtMs: NOW_MS }
-    ]);
-    expect(res).toEqual({ gmpRupees: 120, gmpUpdatedAtMs: NOW_MS });
-  });
-
-  it("falls back to median when GMP sources differ by more than 30%", () => {
-    const res = resolveGmp([
-      { family: "investorgain", gmpRupees: 50, updatedAtMs: NOW_MS - 120_000 },
-      { family: "ipowatch", gmpRupees: 80, updatedAtMs: NOW_MS - 60_000 },
-      { family: "chittorgarh", gmpRupees: 200, updatedAtMs: NOW_MS }
-    ]);
-    expect(res).toEqual({ gmpRupees: 80, gmpUpdatedAtMs: NOW_MS });
-  });
+describe("Field agreement merge rules", () => {
 
   it("accepts single-source validated dates/fields and resolves conflicts preferring NSE > InvestorGain > IPOWatch while recording conflicts", () => {
     // 1. Single IPOWatch source with valid dates/price/lot -> ACCEPTED (no longer dropped as noDates)
@@ -430,8 +425,6 @@ describe("IST Selection Windows & Eligibility", () => {
           listingDate: "",
           priceLow: 100 + idx * 10,
           priceHigh: 110 + idx * 10,
-          gmpRupees: 0,
-          gmpUpdatedAtMs: 0,
           qibSubX: 0,
           bNiiSubX: 0,
           sNiiSubX: 0,
@@ -537,11 +530,12 @@ describe("IST Selection Windows & Eligibility", () => {
       noDates: 1,
       placeholder: 1,
       withdrawn: 1,
-      overCap: 2,
+      overCap: 0,
+      overUndatedCap: 2,
       noCatalogMatch: 0
     });
     expect(stats.beforeCap).toBe(9); // 1 live + 1 upcoming + 5 undated priced + 1 awaiting + 1 listed
-    expect(stats.afterCap).toBe(7); // 2 undated priced trimmed by 3-item undated cap
+    expect(stats.afterCap).toBe(7); // 2 undated priced trimmed by 3-item undated cap (overUndatedCap, NOT overCap)
   });
 
   it("drops withdrawn IPOs when ANY source sets isWithdrawn=true in mergeIpoCatalogWithStats", () => {
@@ -762,14 +756,13 @@ describe("Replacement-only array policy & 24h per-field merge window", () => {
       lastSeenAtMs: NOW_MS - (LAST_SEEN_MERGE_WINDOW_MS - 60_000) // 23h 59m ago -> eligible
     });
 
-    // Sparse GMP-only scrape (simulating catalog source temporarily failing)
+    // Sparse catalog scrape (simulating another catalog source temporarily failing)
     const sparseScrape: RawIpoRecord[] = [
       {
         companyName: "Acme Solar Ltd",
         boardType: "MAINBOARD",
-        source: "ipowatch_gmp",
-        gmpRupees: 52,
-        gmpUpdatedAtMs: NOW_MS
+        source: "investorgain_catalog",
+        listingDate: "02 Dec 2026"
       }
     ];
 
@@ -784,7 +777,6 @@ describe("Replacement-only array policy & 24h per-field merge window", () => {
       issueSizeCr: 2900,
       registrarName: "KFin Technologies",
       registrarUrl: "https://ris.kfintech.com/",
-      gmpRupees: 52,
       qibSubX: 10.2,
       totalSubX: 7.8,
       lastSeenAtMs: NOW_MS
@@ -798,8 +790,6 @@ describe("Replacement-only array policy & 24h per-field merge window", () => {
       normalizedKey: "stale solar",
       registrarName: "Old Registrar",
       issueSizeCr: 9999,
-      gmpRupees: 75,
-      gmpUpdatedAtMs: NOW_MS - 25 * 60 * 60 * 1000,
       lastSeenAtMs: NOW_MS - (LAST_SEEN_MERGE_WINDOW_MS + 60_000) // 24h 1m ago -> EXPIRED
     });
 
@@ -843,7 +833,6 @@ describe("Replacement-only array policy & 24h per-field merge window", () => {
     const staleOut = merged.find((i) => i.id === "stale-solar-mainboard")!;
     expect(staleOut.registrarName).toBe("");
     expect(staleOut.issueSizeCr).toBe(0);
-    expect(staleOut.gmpRupees).toBe(0);
     expect(staleOut.lastSeenAtMs).toBe(NOW_MS);
 
     const missingOut = merged.find((i) => i.id === "missing-ts-mainboard")!;
@@ -900,9 +889,7 @@ describe("Pipeline: replacement write, selection JSON logging, byte cap, hash sk
               listingDate: istDateOffset(5),
               priceLow: 200,
               priceHigh: 210,
-              lotSize: 70,
-              gmpRupees: 40,
-              gmpUpdatedAtMs: NOW_MS
+              lotSize: 70
             },
             {
               companyName: "Beta SME Tech Ltd",
@@ -968,6 +955,7 @@ describe("Pipeline: replacement write, selection JSON logging, byte cap, hash sk
       event: "ipo_selection",
       runCatalog: true,
       catalogReason: "last_catalog_missing",
+      disabledSources: [...DISABLED_SOURCES],
       maxIpos: 20,
       beforeCap: 2,
       afterCap: 2,
@@ -980,10 +968,10 @@ describe("Pipeline: replacement write, selection JSON logging, byte cap, hash sk
         placeholder: 0,
         withdrawn: 0,
         overCap: 0,
+        overUndatedCap: 0,
         noCatalogMatch: 0
       },
       fieldCoverage: {
-        gmpRupees: 1,
         openDate: 2,
         closeDate: 2,
         allotmentDate: 1,
@@ -1004,10 +992,10 @@ describe("Pipeline: replacement write, selection JSON logging, byte cap, hash sk
     });
   });
 
-  it("GMP-only run (runCatalog: false) never shrinks the base list, patches ONLY GMP on matched items, and drops unmatched under noCatalogMatch", async () => {
+  it("subscription-only run (runCatalog: false) never shrinks the base list, patches ONLY subscription on matched items, and drops unmatched under noCatalogMatch", async () => {
     const store = new InMemorySyncStore();
     // Base list of 12 IPOs, including an undated item and an old listed item to prove
-    // noDates / tooOld / overCap filters are NOT re-run during GMP-only runs.
+    // noDates / tooOld / overCap filters are NOT re-run during non-catalog runs.
     const baseItems: IpoBundleItem[] = [
       makeExistingItem({
         id: "alpha-solar-mainboard",
@@ -1019,9 +1007,9 @@ describe("Pipeline: replacement write, selection JSON logging, byte cap, hash sk
         closeDate: istDateOffset(1),
         priceLow: 200,
         priceHigh: 210,
-        gmpRupees: 30,
-        gmpUpdatedAtMs: NOW_MS - 3_600_000,
-        sources: ["chittorgarh_list"]
+        totalSubX: 1.5,
+        subUpdatedAtMs: NOW_MS - 3_600_000,
+        sources: ["investorgain_catalog"]
       }),
       makeExistingItem({
         id: "beta-sme-sme",
@@ -1033,9 +1021,9 @@ describe("Pipeline: replacement write, selection JSON logging, byte cap, hash sk
         closeDate: istDateOffset(5),
         priceLow: 90,
         priceHigh: 95,
-        gmpRupees: 10,
-        gmpUpdatedAtMs: NOW_MS - 3_600_000,
-        sources: ["chittorgarh_list"]
+        totalSubX: 0,
+        subUpdatedAtMs: 0,
+        sources: ["investorgain_catalog"]
       }),
       // Item without dates (would be dropped by noDates if full selection ran)
       makeExistingItem({
@@ -1076,14 +1064,14 @@ describe("Pipeline: replacement write, selection JSON logging, byte cap, hash sk
       version: 1,
       updatedAt: "EXISTING",
       lastSuccessAt: new Date(NOW_MS - 1_800_000).toISOString(),
-      sourcesOk: ["chittorgarh_list"],
+      sourcesOk: ["investorgain_catalog"],
       sourcesFailed: [],
       ipos: baseItems
     };
     store.meta = {
       updatedAt: "EXISTING",
       lastRunMode: "all",
-      sourcesOk: ["chittorgarh_list"],
+      sourcesOk: ["investorgain_catalog"],
       sourcesFailed: [],
       lastCatalogSyncAtMs: NOW_MS - 15 * 60 * 1000 // 15 min ago -> runCatalog: false in "all" mode
     };
@@ -1097,44 +1085,40 @@ describe("Pipeline: replacement write, selection JSON logging, byte cap, hash sk
       log: (line) => loggedLines.push(line),
       fetchSources: async (phases) => {
         expect(phases.runCatalog).toBe(false);
-        expect(phases.runGmp).toBe(true);
+        expect(phases.runSubscription).toBe(true);
         return [
           {
-            sourceName: "investorgain_gmp",
-            kind: "gmp",
+            sourceName: "investorgain_subscription",
+            kind: "subscription",
             ok: true,
-            ipoRecords: [
-              // Matched by normalized name + boardType, with different dates/price/status that MUST be ignored
+            ipoRecords: [],
+            subscriptionRecords: [
               {
                 companyName: "Alpha Solar Limited IPO",
                 boardType: "MAINBOARD",
-                source: "investorgain_gmp",
-                statusHint: "CLOSED",
-                openDate: "01 Jan 2020",
-                closeDate: "03 Jan 2020",
-                priceLow: 999,
-                priceHigh: 999,
-                gmpRupees: 65,
-                gmpUpdatedAtMs: NOW_MS
+                source: "investorgain_subscription",
+                qibSubX: 5.5,
+                retailSubX: 3.2,
+                totalSubX: 4.8,
+                subUpdatedAtMs: NOW_MS
               },
               // Same company name as Beta SME but wrong boardType -> must NOT match (noCatalogMatch)
               {
                 companyName: "Beta SME Ltd",
                 boardType: "MAINBOARD",
-                source: "investorgain_gmp",
-                gmpRupees: 99,
-                gmpUpdatedAtMs: NOW_MS
+                source: "investorgain_subscription",
+                totalSubX: 2.1,
+                subUpdatedAtMs: NOW_MS
               },
               // Brand-new company not in base list -> must NOT be added (noCatalogMatch)
               {
                 companyName: "Unknown Startup Ltd",
                 boardType: "MAINBOARD",
-                source: "investorgain_gmp",
-                gmpRupees: 40,
-                gmpUpdatedAtMs: NOW_MS
+                source: "investorgain_subscription",
+                totalSubX: 1.9,
+                subUpdatedAtMs: NOW_MS
               }
-            ],
-            subscriptionRecords: []
+            ]
           }
         ];
       }
@@ -1149,10 +1133,11 @@ describe("Pipeline: replacement write, selection JSON logging, byte cap, hash sk
     expect(store.bundle?.ipos.some((i) => i.id === "old-listed-base-mainboard")).toBe(true);
     expect(store.bundle?.ipos.some((i) => i.normalizedKey === "unknown startup")).toBe(false);
 
-    // Alpha Solar had ONLY GMP updated; dates, status, and price band untouched
+    // Alpha Solar had ONLY subscription updated; dates, status, and price band untouched
     const alpha = store.bundle!.ipos.find((i) => i.id === "alpha-solar-mainboard")!;
-    expect(alpha.gmpRupees).toBe(65);
-    expect(alpha.gmpUpdatedAtMs).toBe(NOW_MS);
+    expect(alpha.totalSubX).toBe(4.8);
+    expect(alpha.qibSubX).toBe(5.5);
+    expect(alpha.subUpdatedAtMs).toBe(NOW_MS);
     expect(alpha.openDate).toBe(istDateOffset(-1));
     expect(alpha.closeDate).toBe(istDateOffset(1));
     expect(alpha.status).toBe("LIVE");
@@ -1161,7 +1146,7 @@ describe("Pipeline: replacement write, selection JSON logging, byte cap, hash sk
 
     // Beta SME remained untouched because incoming record had boardType MAINBOARD
     const beta = store.bundle!.ipos.find((i) => i.id === "beta-sme-sme")!;
-    expect(beta.gmpRupees).toBe(10);
+    expect(beta.totalSubX).toBe(0);
 
     // Verify logged JSON counts & source breakdown
     const logObj = loggedLines.map((l) => JSON.parse(l)).find((o) => o.event === "ipo_selection");
@@ -1195,7 +1180,7 @@ describe("Pipeline: replacement write, selection JSON logging, byte cap, hash sk
       version: 1,
       updatedAt: "ORIGINAL_TS",
       lastSuccessAt: new Date(NOW_MS - 600_000).toISOString(),
-      sourcesOk: ["chittorgarh_list"],
+      sourcesOk: ["investorgain_catalog"],
       sourcesFailed: [],
       ipos: baseItems
     };
@@ -1203,19 +1188,19 @@ describe("Pipeline: replacement write, selection JSON logging, byte cap, hash sk
     const loggedLines: string[] = [];
     const summary = await runSyncPipeline({
       store,
-      runMode: "gmp",
+      runMode: "subscription",
       nowMs: NOW_MS,
       log: (line) => loggedLines.push(line),
       fetchSources: async () => [
         {
-          sourceName: "ipowatch_gmp",
-          kind: "gmp",
+          sourceName: "investorgain_subscription",
+          kind: "subscription",
           ok: true,
-          ipoRecords: [
-            { companyName: "Unmatched One Ltd", boardType: "MAINBOARD", source: "ipowatch_gmp", gmpRupees: 20, gmpUpdatedAtMs: NOW_MS },
-            { companyName: "Unmatched Two Ltd", boardType: "SME", source: "ipowatch_gmp", gmpRupees: 35, gmpUpdatedAtMs: NOW_MS }
-          ],
-          subscriptionRecords: []
+          ipoRecords: [],
+          subscriptionRecords: [
+            { companyName: "Unmatched One Ltd", boardType: "MAINBOARD", source: "investorgain_subscription", totalSubX: 2.0, subUpdatedAtMs: NOW_MS },
+            { companyName: "Unmatched Two Ltd", boardType: "SME", source: "investorgain_subscription", totalSubX: 3.5, subUpdatedAtMs: NOW_MS }
+          ]
         }
       ]
     });
@@ -1404,7 +1389,6 @@ describe("Pipeline: replacement write, selection JSON logging, byte cap, hash sk
 
     const { ipos, stats } = patchCatalogWithIncrementalUpdates(
       base,
-      [],
       [
         {
           companyName: "Live Sub Limited",
@@ -1489,38 +1473,44 @@ describe("Pipeline: replacement write, selection JSON logging, byte cap, hash sk
   it("skips writing ipo_live_bundle/current when SHA-256 hash of ipos is unchanged and lastSeenAtMs is fresh", async () => {
     const store = new InMemorySyncStore();
     const existingItem = makeExistingItem({
-      sources: ["investorgain_gmp"],
+      sources: ["investorgain_subscription"],
       lastSeenAtMs: NOW_MS - 3_600_000 // 1h old (< 12h refresh threshold)
     });
     store.bundle = {
       version: 1,
       updatedAt: "PREV",
       lastSuccessAt: new Date(NOW_MS - 600_000).toISOString(),
-      sourcesOk: ["investorgain_gmp"],
+      sourcesOk: ["investorgain_subscription"],
       sourcesFailed: [],
       ipos: [existingItem]
     };
 
     const summary = await runSyncPipeline({
       store,
-      runMode: "gmp",
+      runMode: "subscription",
       nowMs: NOW_MS,
       log: () => {},
       fetchSources: async () => [
         {
-          sourceName: "investorgain_gmp",
-          kind: "gmp",
+          sourceName: "investorgain_subscription",
+          kind: "subscription",
           ok: true,
-          ipoRecords: [
+          ipoRecords: [],
+          subscriptionRecords: [
             {
               companyName: "Acme Solar Ltd",
               boardType: "MAINBOARD",
-              source: "investorgain_gmp",
-              gmpRupees: 45,
-              gmpUpdatedAtMs: existingItem.gmpUpdatedAtMs // same timestamp & value
+              source: "investorgain_subscription",
+              qibSubX: existingItem.qibSubX,
+              bNiiSubX: existingItem.bNiiSubX,
+              sNiiSubX: existingItem.sNiiSubX,
+              niiSubX: existingItem.niiSubX,
+              retailSubX: existingItem.retailSubX,
+              employeeSubX: existingItem.employeeSubX,
+              totalSubX: existingItem.totalSubX,
+              subUpdatedAtMs: existingItem.subUpdatedAtMs
             }
-          ],
-          subscriptionRecords: []
+          ]
         }
       ]
     });
@@ -1539,28 +1529,28 @@ describe("Pipeline: replacement write, selection JSON logging, byte cap, hash sk
       version: 1,
       updatedAt: "ORIGINAL",
       lastSuccessAt: "2026-11-27T05:00:00.000Z",
-      sourcesOk: ["investorgain_gmp"],
+      sourcesOk: ["investorgain_catalog"],
       sourcesFailed: [],
       ipos: [originalItem]
     };
 
     const summary = await runSyncPipeline({
       store,
-      runMode: "gmp",
+      runMode: "subscription",
       nowMs: NOW_MS,
       log: () => {},
       fetchSources: async () => [
         {
-          sourceName: "investorgain_gmp",
-          kind: "gmp",
+          sourceName: "investorgain_subscription",
+          kind: "subscription",
           ok: false,
           ipoRecords: [],
           subscriptionRecords: [],
           error: "HTTP 503"
         },
         {
-          sourceName: "ipowatch_gmp",
-          kind: "gmp",
+          sourceName: "nse_subscription",
+          kind: "subscription",
           ok: false,
           ipoRecords: [],
           subscriptionRecords: [],
@@ -1574,7 +1564,7 @@ describe("Pipeline: replacement write, selection JSON logging, byte cap, hash sk
     expect(store.bundleWrites).toBe(0);
     expect(store.bundle.updatedAt).toBe("ORIGINAL");
     expect(store.metaWrites).toBe(1);
-    expect(store.meta?.sourcesFailed).toEqual(["investorgain_gmp", "ipowatch_gmp"]);
+    expect(store.meta?.sourcesFailed).toEqual(["investorgain_subscription", "nse_subscription"]);
     expect(store.meta?.lastError).toContain("HTTP 503");
   });
 
@@ -1606,7 +1596,6 @@ describe("Catalog trigger rules, lastCatalogRunAt persistence, RUN_MODE env, and
       })
     ).toMatchObject({
       runCatalog: true,
-      runGmp: false,
       runSubscription: false,
       catalogReason: "run_mode_catalog"
     });
@@ -1619,7 +1608,6 @@ describe("Catalog trigger rules, lastCatalogRunAt persistence, RUN_MODE env, and
       })
     ).toMatchObject({
       runCatalog: true,
-      runGmp: true,
       catalogReason: "manual_workflow_dispatch"
     });
 
@@ -1673,22 +1661,10 @@ describe("Catalog trigger rules, lastCatalogRunAt persistence, RUN_MODE env, and
       })
     ).toMatchObject({
       runCatalog: false,
-      runGmp: true,
       catalogReason: "skipped_recent_catalog"
     });
 
-    // 7. Explicit gmp / subscription mode skips catalog
-    expect(
-      resolvePhasesForRun("gmp", undefined, NOW_MS, {
-        isManualDispatch: true,
-        storedIpoCount: 2
-      })
-    ).toMatchObject({
-      runCatalog: false,
-      runGmp: true,
-      runSubscription: false,
-      catalogReason: "skipped_non_catalog_mode"
-    });
+    // 7. Explicit subscription mode skips catalog
     expect(
       resolvePhasesForRun("subscription", undefined, NOW_MS, {
         isManualDispatch: true,
@@ -1696,7 +1672,6 @@ describe("Catalog trigger rules, lastCatalogRunAt persistence, RUN_MODE env, and
       })
     ).toMatchObject({
       runCatalog: false,
-      runGmp: false,
       runSubscription: true,
       catalogReason: "skipped_non_catalog_mode"
     });
@@ -1795,8 +1770,6 @@ describe("Catalog trigger rules, lastCatalogRunAt persistence, RUN_MODE env, and
       priceHigh: 210,
       lotSize: 70,
       issueSizeCr: 0,
-      gmpRupees: 0,
-      gmpUpdatedAtMs: 0,
       qibSubX: 0,
       bNiiSubX: 0,
       sNiiSubX: 0,
@@ -1873,7 +1846,7 @@ describe("Catalog trigger rules, lastCatalogRunAt persistence, RUN_MODE env, and
   it("reads RUN_MODE and GITHUB_EVENT_NAME from process.env when not passed explicitly", async () => {
     expect(parseRunMode(undefined)).toBe("all");
     expect(parseRunMode("CATALOG")).toBe("catalog");
-    expect(parseRunMode("gmp")).toBe("gmp");
+    expect(parseRunMode("gmp")).toBe("all");
     expect(parseRunMode("subscription")).toBe("subscription");
     expect(parseRunMode("unknown")).toBe("all");
 
@@ -1951,7 +1924,6 @@ describe("Catalog trigger rules, lastCatalogRunAt persistence, RUN_MODE env, and
       fetchSources: async (phases) => {
         expect(phases).toEqual({
           runCatalog: true,
-          runGmp: false,
           runSubscription: false
         });
         return [
@@ -2144,7 +2116,6 @@ describe("InvestorGain primary subscription merge, NSE >10% conflict, and summar
       fetchSources: async (phases, context) => {
         expect(phases).toEqual({
           runCatalog: false,
-          runGmp: false,
           runSubscription: true
         });
         capturedLiveSymbols = context?.liveNseSymbols ?? [];
@@ -2280,9 +2251,18 @@ describe("InvestorGain primary subscription merge, NSE >10% conflict, and summar
     expect(resolvePhasesForRun("subscription", sun1400 - 10 * 60_000, sun1400, { storedIpoCount: 15 }).runSubscription).toBe(true);
   });
 
-  it("probes GET /api/ipo-bid-details?symbol=<SYMBOL> for LIVE NSE IPOs and logs HTTP status and category names", async () => {
+  it("samples GET /api/ipo-bid-details?symbol=<SYMBOL> for ONE live NSE symbol and logs nse_bid_details_sample with status, content-type, topLevelKeys, and 600-char bodySample", async () => {
     const requestedUrls: string[] = [];
     const logs: string[] = [];
+    const longPayload = JSON.stringify({
+      dataList: [
+        { category: "Qualified Institutional Buyers (QIBs)", noOfTime: "1.00" },
+        { category: "Non Institutional Investors", noOfTime: "0.74" },
+        { category: "Retail Individual Investors (RIIs)", noOfTime: "4.09" }
+      ],
+      updateTime: "27-Nov-2026 17:55",
+      padding: "x".repeat(700)
+    });
 
     const stubClient = {
       fetchNseJson: async (url: string) => {
@@ -2290,14 +2270,8 @@ describe("InvestorGain primary subscription merge, NSE >10% conflict, and summar
         return {
           ok: true,
           status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({
-            dataList: [
-              { category: "Qualified Institutional Buyers (QIBs)", noOfTime: "1.00" },
-              { category: "Non Institutional Investors", noOfTime: "0.74" },
-              { category: "Retail Individual Investors (RIIs)", noOfTime: "4.09" }
-            ]
-          })
+          contentType: "application/json; charset=utf-8",
+          body: longPayload
         };
       }
     } as unknown as PoliteHttpClient;
@@ -2305,8 +2279,8 @@ describe("InvestorGain primary subscription merge, NSE >10% conflict, and summar
     await probeNseBidDetailsForLiveIpos(
       stubClient,
       [
-        { symbol: "FOODLINK", companyName: "Foodlink F&B Holdings Ltd" },
-        { symbol: "foodlink", companyName: "Foodlink F&B Holdings Ltd" } // duplicate must be deduped
+        { symbol: "FOODLINK", companyName: "Foodlink F&B Holdings (India) Limited" },
+        { symbol: "SECONDIPO", companyName: "Second Live IPO Ltd" } // must NOT be fetched (ONE live symbol only)
       ],
       (line) => logs.push(line)
     );
@@ -2315,18 +2289,922 @@ describe("InvestorGain primary subscription merge, NSE >10% conflict, and summar
       "https://www.nseindia.com/api/ipo-bid-details?symbol=FOODLINK"
     ]);
     expect(logs).toHaveLength(1);
-    expect(JSON.parse(logs[0])).toEqual({
-      event: "nse_bid_details_probe",
+    const sample = JSON.parse(logs[0]);
+    expect(sample).toEqual({
+      event: "nse_bid_details_sample",
       symbol: "FOODLINK",
-      companyName: "Foodlink F&B Holdings Ltd",
+      companyName: "Foodlink F&B Holdings (India) Limited",
       httpStatus: 200,
-      ok: true,
-      categories: [
-        "Qualified Institutional Buyers (QIBs)",
-        "Non Institutional Investors",
-        "Retail Individual Investors (RIIs)"
-      ]
+      contentType: "application/json; charset=utf-8",
+      topLevelKeys: ["dataList", "updateTime", "padding"],
+      bodySample: longPayload.slice(0, 600)
     });
+    expect(sample.bodySample.length).toBe(600);
   });
 });
+
+describe("Board type trust, real price band, total issue size, and stale-value correction rules", () => {
+  it("Matangi Rubber: merges IPOWatch upcoming (SME label, band 163-172, lot 87, open 01 Dec 2026) + InvestorGain catalog (MAINBOARD, single price 172) into ONE MAINBOARD record with band 163-172 and lot 87", () => {
+    const res = mergeIpoCatalogWithStats(
+      [],
+      [
+        // Record A: IPOWatch upcoming mislabelled as SME, but carries real band 163-172 and lot 87
+        {
+          companyName: "Matangi Rubber",
+          boardType: "SME",
+          source: "ipowatch_upcoming",
+          openDate: "01 Dec 2026",
+          closeDate: "03 Dec 2026",
+          priceLow: 163,
+          priceHigh: 172,
+          lotSize: 87
+        },
+        // Record B1: InvestorGain MAINBOARD badge, single price 172 (priceLow undefined)
+        {
+          companyName: "Matangi Rubber Ltd",
+          boardType: "MAINBOARD",
+          boardTypeConfidence: "badge",
+          source: "investorgain_catalog",
+          openDate: "01 Dec 2026",
+          closeDate: "03 Dec 2026",
+          priceHigh: 172
+        }
+      ],
+      [],
+      NOW_MS
+    );
+
+    expect(res.ipos).toHaveLength(1);
+    expect(res.ipos[0]).toMatchObject({
+      id: "matangi-rubber-mainboard",
+      boardType: "MAINBOARD",
+      openDate: "01 Dec 2026",
+      closeDate: "03 Dec 2026",
+      priceLow: 163,
+      priceHigh: 172,
+      lotSize: 87
+    });
+    // No priceBandIncomplete because a real band (163-172) existed
+    expect(res.priceBandIncomplete).toHaveLength(0);
+    // boardTypeConflict logged with disagreeing sources
+    expect(res.boardTypeConflicts).toHaveLength(1);
+    expect(res.boardTypeConflicts[0].chosen).toBe("MAINBOARD");
+    expect(res.boardTypeConflicts[0].candidates.some((c) => c.source === "ipowatch_upcoming" && c.boardType === "SME")).toBe(true);
+    expect(res.boardTypeConflicts[0].candidates.some((c) => c.source === "investorgain_catalog" && c.boardType === "MAINBOARD")).toBe(true);
+  });
+
+  it("Foodlink: NSE 200.05 (fresh-only) + InvestorGain 360.76 (total) resolves issueSizeCr to 360.76 and logs conflict in mergeConflicts", () => {
+    const res = mergeIpoCatalogWithStats(
+      [],
+      [
+        {
+          companyName: "Foodlink F&B Holdings Ltd",
+          boardType: "MAINBOARD",
+          source: "nse_current",
+          isAuthoritative: true,
+          openDate: "25 Nov 2026",
+          closeDate: "27 Nov 2026",
+          priceLow: 210,
+          priceHigh: 222,
+          lotSize: 67,
+          issueSizeCr: 200.05
+        },
+        {
+          companyName: "Foodlink F&B Holdings",
+          boardType: "MAINBOARD",
+          source: "investorgain_gmp_html",
+          openDate: "25 Nov 2026",
+          closeDate: "27 Nov 2026",
+          priceHigh: 222,
+          lotSize: 67,
+          issueSizeCr: 360.76
+        }
+      ],
+      [],
+      NOW_MS
+    );
+
+    expect(res.ipos).toHaveLength(1);
+    expect(res.ipos[0].issueSizeCr).toBe(360.76);
+    const issueConflict = res.conflicts.find((c) => c.field === "issueSizeCr");
+    expect(issueConflict).toBeDefined();
+    expect(issueConflict).toMatchObject({
+      field: "issueSizeCr",
+      chosen: "360.76",
+      chosenSource: "investorgain_gmp_html"
+    });
+    expect(issueConflict!.candidates).toEqual([
+      { source: "investorgain_gmp_html", value: "360.76" },
+      { source: "nse_current", value: "200.05" }
+    ]);
+
+    // NSE issue size is still used when no other source provides one
+    const nseOnly = mergeIpoCatalogWithStats(
+      [],
+      [
+        {
+          companyName: "Foodlink F&B Holdings Ltd",
+          boardType: "MAINBOARD",
+          source: "nse_current",
+          isAuthoritative: true,
+          openDate: "25 Nov 2026",
+          closeDate: "27 Nov 2026",
+          priceLow: 210,
+          priceHigh: 222,
+          lotSize: 67,
+          issueSizeCr: 200.05
+        }
+      ],
+      [],
+      NOW_MS
+    );
+    expect(nseOnly.ipos[0].issueSizeCr).toBe(200.05);
+    expect(nseOnly.conflicts.some((c) => c.field === "issueSizeCr")).toBe(false);
+  });
+
+  it("single-price-only sources keep priceLow=0 during merge and set priceLow=priceHigh + priceBandIncomplete:true at final write step only, never replacing an existing real band", () => {
+    // 1. Only single-price source -> merge keeps priceLow=0, marks priceBandIncomplete:true
+    const singleOnly = mergeIpoCatalogWithStats(
+      [],
+      [
+        {
+          companyName: "Single Price Corp",
+          boardType: "MAINBOARD",
+          source: "investorgain_gmp_html",
+          openDate: "01 Dec 2026",
+          closeDate: "03 Dec 2026",
+          priceHigh: 172,
+          lotSize: 87
+        }
+      ],
+      [],
+      NOW_MS
+    );
+    expect(singleOnly.ipos).toHaveLength(1);
+    expect(singleOnly.ipos[0].priceLow).toBe(0);
+    expect(singleOnly.ipos[0].priceHigh).toBe(172);
+    expect(singleOnly.ipos[0].priceBandIncomplete).toBe(true);
+    expect(singleOnly.priceBandIncomplete).toHaveLength(1);
+    expect(singleOnly.priceBandIncomplete[0]).toMatchObject({
+      id: "single-price-mainboard",
+      priceHigh: 172,
+      sources: ["investorgain_gmp_html"]
+    });
+
+    // Final write step ONLY copies priceHigh into priceLow and keeps priceBandIncomplete: true
+    const finalized = finalizePriceBandsForWrite(singleOnly.ipos);
+    expect(finalized[0].priceLow).toBe(172);
+    expect(finalized[0].priceHigh).toBe(172);
+    expect(finalized[0].priceBandIncomplete).toBe(true);
+
+    // 2. Existing stored item already has a real band (163-172) -> single-price 172 MUST NOT overwrite it
+    const existingWithBand = makeExistingItem({
+      id: "matangi-rubber-mainboard",
+      companyName: "Matangi Rubber",
+      normalizedKey: "matangi rubber",
+      boardType: "MAINBOARD",
+      openDate: "01 Dec 2026",
+      closeDate: "03 Dec 2026",
+      priceLow: 163,
+      priceHigh: 172,
+      lotSize: 87,
+      lastSeenAtMs: NOW_MS - 3_600_000
+    });
+    const preserved = mergeIpoCatalogWithStats(
+      [existingWithBand],
+      [
+        {
+          companyName: "Matangi Rubber",
+          boardType: "MAINBOARD",
+          source: "investorgain_gmp_html",
+          openDate: "01 Dec 2026",
+          closeDate: "03 Dec 2026",
+          priceHigh: 172
+        }
+      ],
+      [],
+      NOW_MS
+    );
+    expect(preserved.ipos[0].priceLow).toBe(163);
+    expect(preserved.ipos[0].priceHigh).toBe(172);
+    expect(preserved.priceBandIncomplete).toHaveLength(0);
+  });
+
+  it("corrects stored stale priceLow of 172, wrong boardType, and stale issueSizeCr when authoritative/higher-priority data arrives", () => {
+    const staleStored = makeExistingItem({
+      id: "matangi-rubber-sme",
+      companyName: "Matangi Rubber",
+      normalizedKey: "matangi rubber",
+      boardType: "SME",
+      openDate: "01 Dec 2026",
+      closeDate: "03 Dec 2026",
+      priceLow: 172,
+      priceHigh: 172,
+      lotSize: 87,
+      issueSizeCr: 200.05,
+      lastSeenAtMs: NOW_MS - 3_600_000
+    });
+
+    const corrected = mergeIpoCatalogWithStats(
+      [staleStored],
+      [
+        {
+          companyName: "Matangi Rubber",
+          boardType: "SME",
+          boardTypeConfidence: "weak_hint",
+          source: "ipowatch_upcoming",
+          openDate: "01 Dec 2026",
+          closeDate: "03 Dec 2026",
+          priceLow: 163,
+          priceHigh: 172,
+          lotSize: 87
+        },
+        {
+          companyName: "Matangi Rubber",
+          boardType: "MAINBOARD",
+          boardTypeConfidence: "badge",
+          source: "investorgain_catalog",
+          priceHigh: 172,
+          issueSizeCr: 360.76
+        }
+      ],
+      [],
+      NOW_MS
+    );
+
+    expect(corrected.ipos).toHaveLength(1);
+    // Stored priceLow=172 is corrected to real band 163-172, boardType SME -> MAINBOARD, issueSizeCr 200.05 -> 360.76
+    expect(corrected.ipos[0]).toMatchObject({
+      id: "matangi-rubber-mainboard",
+      boardType: "MAINBOARD",
+      priceLow: 163,
+      priceHigh: 172,
+      lotSize: 87,
+      issueSizeCr: 360.76
+    });
+  });
+
+  it("weak table-position hint does not override check (c) minimum application in merge", () => {
+    const res = mergeIpoCatalogWithStats(
+      [],
+      [
+        // Matangi Rubber: weak hint SME, but 87 * 172 = 14,964 <= 20,000 -> MAINBOARD
+        {
+          companyName: "Matangi Rubber",
+          boardType: "SME",
+          boardTypeConfidence: "weak_hint",
+          source: "ipowatch_upcoming",
+          openDate: "01 Dec 2026",
+          closeDate: "03 Dec 2026",
+          priceLow: 163,
+          priceHigh: 172,
+          lotSize: 87
+        },
+        // Monomark Engineering: weak hint SME, but 225 * 65 = 14,625 <= 20,000 -> MAINBOARD
+        {
+          companyName: "Monomark Engineering",
+          boardType: "SME",
+          boardTypeConfidence: "weak_hint",
+          source: "ipowatch_upcoming",
+          openDate: "02 Dec 2026",
+          closeDate: "04 Dec 2026",
+          priceLow: 60,
+          priceHigh: 65,
+          lotSize: 225
+        },
+        // A J Packaging: weak hint MAINBOARD, but 800 * 180 = 144,000 >= 80,000 -> SME
+        {
+          companyName: "A J Packaging",
+          boardType: "MAINBOARD",
+          boardTypeConfidence: "weak_hint",
+          source: "ipowatch_upcoming",
+          openDate: "02 Dec 2026",
+          closeDate: "04 Dec 2026",
+          priceLow: 170,
+          priceHigh: 180,
+          lotSize: 800
+        },
+        // Lot 1 (unknown) -> skip check (c), keep weak hint SME
+        {
+          companyName: "Tiny Lot Hint Ltd",
+          boardType: "SME",
+          boardTypeConfidence: "weak_hint",
+          source: "ipowatch_upcoming",
+          openDate: "03 Dec 2026",
+          closeDate: "05 Dec 2026",
+          priceLow: 100,
+          priceHigh: 110,
+          lotSize: 1
+        }
+      ],
+      [],
+      NOW_MS
+    );
+
+    expect(res.ipos).toHaveLength(4);
+    expect(res.ipos.find((i) => i.companyName === "Matangi Rubber")?.boardType).toBe("MAINBOARD");
+    expect(res.ipos.find((i) => i.companyName === "Monomark Engineering")?.boardType).toBe("MAINBOARD");
+    expect(res.ipos.find((i) => i.companyName === "A J Packaging")?.boardType).toBe("SME");
+    expect(res.ipos.find((i) => i.companyName === "Tiny Lot Hint Ltd")?.boardType).toBe("SME");
+  });
+
+  it("emits boardTypeConflict, priceBandIncomplete, and issueSizeCr merge_conflict logs in runSyncPipeline", async () => {
+    const store = new InMemorySyncStore();
+    const logs: string[] = [];
+
+    await runSyncPipeline({
+      store,
+      runMode: "catalog",
+      nowMs: NOW_MS,
+      log: (line) => logs.push(line),
+      fetchSources: async () => [
+        {
+          sourceName: "ipowatch_upcoming",
+          kind: "catalog",
+          ok: true,
+          ipoRecords: [
+            {
+              companyName: "Matangi Rubber",
+              boardType: "SME",
+              boardTypeConfidence: "weak_hint",
+              source: "ipowatch_upcoming",
+              openDate: "01 Dec 2026",
+              closeDate: "03 Dec 2026",
+              priceLow: 163,
+              priceHigh: 172,
+              lotSize: 87
+            }
+          ],
+          subscriptionRecords: []
+        },
+        {
+          sourceName: "investorgain_gmp_html",
+          kind: "catalog",
+          ok: true,
+          ipoRecords: [
+            {
+              companyName: "Matangi Rubber",
+              boardType: "MAINBOARD",
+              boardTypeConfidence: "badge",
+              source: "investorgain_gmp_html",
+              openDate: "01 Dec 2026",
+              closeDate: "03 Dec 2026",
+              priceHigh: 172,
+              issueSizeCr: 360.76
+            },
+            {
+              companyName: "Single Price Only Ltd",
+              boardType: "MAINBOARD",
+              boardTypeConfidence: "badge",
+              source: "investorgain_gmp_html",
+              openDate: "02 Dec 2026",
+              closeDate: "04 Dec 2026",
+              priceHigh: 250
+            }
+          ],
+          subscriptionRecords: []
+        },
+        {
+          sourceName: "nse_current",
+          kind: "catalog",
+          ok: true,
+          ipoRecords: [
+            {
+              companyName: "Matangi Rubber",
+              boardType: "MAINBOARD",
+              boardTypeConfidence: "explicit",
+              source: "nse_current",
+              isAuthoritative: true,
+              openDate: "01 Dec 2026",
+              closeDate: "03 Dec 2026",
+              issueSizeCr: 200.05
+            }
+          ],
+          subscriptionRecords: []
+        }
+      ]
+    });
+
+    const parsedLogs = logs.map((l) => JSON.parse(l) as Record<string, unknown>);
+    expect(parsedLogs.some((e) => e.event === "boardTypeConflict" && e.id === "matangi-rubber-mainboard")).toBe(true);
+    const incompleteSummary = parsedLogs.filter((e) => e.event === "priceBandIncomplete");
+    expect(incompleteSummary).toHaveLength(1);
+    expect(incompleteSummary[0]).toEqual({
+      event: "priceBandIncomplete",
+      count: 1,
+      ids: ["single-price-only-mainboard"]
+    });
+    expect(
+      parsedLogs.some(
+        (e) =>
+          e.event === "merge_conflict" &&
+          e.field === "issueSizeCr" &&
+          e.chosen === "360.76"
+      )
+    ).toBe(true);
+    // Final written item has priceLow === priceHigh and priceBandIncomplete: true
+    const written = await store.readBundle();
+    const writtenSingle = written?.ipos.find((i) => i.id === "single-price-only-mainboard");
+    expect(writtenSingle?.priceLow).toBe(250);
+    expect(writtenSingle?.priceHigh).toBe(250);
+    expect(writtenSingle?.priceBandIncomplete).toBe(true);
+  });
+
+  it("merges cleaned InvestorGain 'Foodlink F&B Holdings' (catalog + category subscription) with NSE 'Foodlink F&B Holdings (India) Limited'", () => {
+    const cleanedCat = parseInvestorGainNameBadge("Foodlink F&B Holdings IPOCT");
+    const cleanedSub = parseInvestorGainNameBadge("Foodlink F&B HoldingsIPOGM");
+    expect(cleanedCat.companyName).toBe("Foodlink F&B Holdings");
+    expect(cleanedSub.companyName).toBe("Foodlink F&B Holdings");
+
+    const res = mergeIpoCatalogWithStats(
+      [],
+      [
+        {
+          companyName: "Foodlink F&B Holdings (India) Limited",
+          boardType: "MAINBOARD",
+          boardTypeConfidence: "explicit",
+          source: "nse_current",
+          isAuthoritative: true,
+          nseSymbol: "FOODLINK",
+          openDate: "25 Nov 2026",
+          closeDate: "30 Nov 2026",
+          priceLow: 181,
+          priceHigh: 191,
+          lotSize: 78,
+          issueSizeCr: 200.05
+        },
+        {
+          companyName: cleanedCat.companyName,
+          boardType: cleanedCat.boardType ?? "MAINBOARD",
+          boardTypeConfidence: "badge",
+          source: "investorgain_catalog",
+          openDate: "25 Nov 2026",
+          closeDate: "30 Nov 2026",
+          priceHigh: 191,
+          issueSizeCr: 360.76
+        }
+      ],
+      [
+        {
+          companyName: cleanedSub.companyName,
+          boardType: cleanedSub.boardType ?? "MAINBOARD",
+          source: "investorgain_subscription",
+          totalSubX: 1.49,
+          qibSubX: 1.0,
+          sNiiSubX: 1.0,
+          bNiiSubX: 0.61,
+          niiSubX: 0.74,
+          retailSubX: 4.09,
+          subUpdatedAtMs: NOW_MS
+        }
+      ],
+      NOW_MS
+    );
+
+    expect(res.ipos).toHaveLength(1);
+    expect(res.ipos[0]).toMatchObject({
+      id: "foodlink-f-b-holdings-mainboard",
+      companyName: "Foodlink F&B Holdings (India) Limited",
+      boardType: "MAINBOARD",
+      nseSymbol: "FOODLINK",
+      priceLow: 181,
+      priceHigh: 191,
+      issueSizeCr: 360.76,
+      totalSubX: 1.49,
+      qibSubX: 1.0,
+      sNiiSubX: 1.0,
+      bNiiSubX: 0.61,
+      niiSubX: 0.74,
+      retailSubX: 4.09
+    });
+    expect(res.stats.droppedByReason.noCatalogMatch).toBe(0);
+    expect(res.subscriptionRowsMatched).toBe(1);
+  });
+
+  it("counts ONLY MAX_IPOS removals under overCap and reports undated bucket trimming under overUndatedCap (beforeCap 27, afterCap 16 -> overCap 0, overUndatedCap 11)", () => {
+    const candidates: IpoBundleItem[] = [];
+    // 13 dated upcoming/live IPOs
+    for (let i = 1; i <= 13; i++) {
+      candidates.push(
+        makeExistingItem({
+          id: `dated-ipo-${i}-mainboard`,
+          companyName: `Dated Company ${i} Ltd`,
+          normalizedKey: `dated company ${i}`,
+          openDate: istDateOffset(i),
+          closeDate: istDateOffset(i + 2),
+          priceLow: 100,
+          priceHigh: 110
+        })
+      );
+    }
+    // 14 undated price-band IPOs -> 3 kept, 11 trimmed by MAX_UNDATED_PRICE_BAND_IPOS
+    for (let i = 1; i <= 14; i++) {
+      candidates.push(
+        makeExistingItem({
+          id: `undated-ipo-${i}-mainboard`,
+          companyName: `Undated Band ${i} Ltd`,
+          normalizedKey: `undated band ${i}`,
+          openDate: "",
+          closeDate: "",
+          listingDate: "",
+          priceLow: 200,
+          priceHigh: 210
+        })
+      );
+    }
+
+    const { ipos, stats } = selectRelevantIpos(candidates, NOW_MS, DEFAULT_MAX_IPOS);
+    expect(stats.beforeCap).toBe(27);
+    expect(stats.afterCap).toBe(16);
+    expect(ipos).toHaveLength(16);
+    expect(stats.droppedByReason.overCap).toBe(0);
+    expect(stats.droppedByReason.overUndatedCap).toBe(11);
+  });
+
+  it("emits ONE priceBandIncomplete summary (capped at 10 ids), ONE subscription_columns_debug, ONE final_selection, and disabledSources once in runSyncPipeline", async () => {
+    const store = new InMemorySyncStore();
+    const logs: string[] = [];
+
+    const subHtml = `
+      <table>
+        <thead>
+          <tr>
+            <th>Name ▲</th>
+            <th>Total ↕</th>
+            <th>QIB</th>
+            <th>SHNI</th>
+            <th>BHNI</th>
+            <th>NII</th>
+            <th>RII</th>
+            <th>IPO Size</th>
+            <th>IPO Price</th>
+            <th>Closing Date</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Foodlink F&amp;B HoldingsIPOGM</td>
+            <td>1.49<small>27th Nov 17:55</small></td>
+            <td>1.00</td>
+            <td>1.00</td>
+            <td>0.61</td>
+            <td>0.74</td>
+            <td>4.09</td>
+            <td>Rs 360.76 Cr</td>
+            <td>191</td>
+            <td>30-11-2026</td>
+          </tr>
+        </tbody>
+      </table>
+    `;
+    const parsedSub = parseInvestorGainSubscriptionHtmlWithDebug(
+      subHtml,
+      "investorgain_subscription",
+      NOW_MS
+    );
+
+    const incompleteRecords: RawIpoRecord[] = Array.from({ length: 12 }, (_, idx) => ({
+      companyName: `Single Price Item ${idx + 1} Ltd`,
+      boardType: "MAINBOARD",
+      source: "investorgain_gmp_html",
+      openDate: istDateOffset(idx + 1),
+      closeDate: istDateOffset(idx + 3),
+      priceHigh: 150 + idx
+    }));
+
+    const summary = await runSyncPipeline({
+      store,
+      runMode: "all",
+      isManualDispatch: true,
+      nowMs: NOW_MS,
+      log: (line) => logs.push(line),
+      fetchSources: async () => [
+        {
+          sourceName: "nse_current",
+          kind: "catalog",
+          ok: true,
+          ipoRecords: [
+            {
+              companyName: "Foodlink F&B Holdings (India) Limited",
+              boardType: "MAINBOARD",
+              boardTypeConfidence: "explicit",
+              source: "nse_current",
+              isAuthoritative: true,
+              nseSymbol: "FOODLINK",
+              openDate: istDateOffset(-1),
+              closeDate: istDateOffset(2),
+              priceLow: 181,
+              priceHigh: 191,
+              lotSize: 78,
+              issueSizeCr: 200.05
+            },
+            ...incompleteRecords
+          ],
+          subscriptionRecords: []
+        },
+        {
+          sourceName: "investorgain_subscription",
+          kind: "subscription",
+          ok: true,
+          ipoRecords: [],
+          subscriptionRecords: parsedSub.records,
+          subscriptionDebug: parsedSub.debug
+        }
+      ]
+    });
+
+    const parsedLogs = logs.map((l) => JSON.parse(l) as Record<string, unknown>);
+
+    // 1. ONE priceBandIncomplete summary line with count=12 and first 10 ids
+    const incompleteLogs = parsedLogs.filter((e) => e.event === "priceBandIncomplete");
+    expect(incompleteLogs).toHaveLength(1);
+    expect(incompleteLogs[0].count).toBe(12);
+    expect((incompleteLogs[0].ids as string[]).length).toBe(10);
+
+    // 2. ONE subscription_columns_debug line with normalizedHeaders, missingHeaders, and matched LIVE Foodlink row
+    const subDebugLogs = parsedLogs.filter((e) => e.event === "subscription_columns_debug");
+    expect(subDebugLogs).toHaveLength(1);
+    expect(subDebugLogs[0].missingHeaders).toEqual(["ANCHOR", "PE"]);
+    const matchedLive = subDebugLogs[0].matchedLiveIpos as Array<Record<string, unknown>>;
+    expect(matchedLive).toHaveLength(1);
+    expect(matchedLive[0].companyName).toBe("Foodlink F&B Holdings");
+    expect(matchedLive[0].parsed).toMatchObject({
+      totalSubX: 1.49,
+      qibSubX: 1.0,
+      sNiiSubX: 1.0,
+      bNiiSubX: 0.61,
+      niiSubX: 0.74,
+      retailSubX: 4.09
+    });
+
+    // 3. disabledSources listed once in ipo_selection and on summary
+    const selectionLogs = parsedLogs.filter((e) => e.event === "ipo_selection");
+    expect(selectionLogs).toHaveLength(1);
+    expect(selectionLogs[0].disabledSources).toEqual([...DISABLED_SOURCES]);
+    expect(summary.disabledSources).toContain("investorgain_listed");
+    expect(summary.disabledSources).toContain("investorgain_prev_month");
+    expect(summary.disabledSources).toContain("nse_upcoming");
+
+    // 4. ONE final_selection log with compact item fields before writing (NO GMP fields)
+    const finalSelectionLogs = parsedLogs.filter((e) => e.event === "final_selection");
+    expect(finalSelectionLogs).toHaveLength(1);
+    const finalItems = finalSelectionLogs[0].items as Array<Record<string, unknown>>;
+    expect(finalItems).toHaveLength(13);
+    const foodlinkFinal = finalItems.find((i) => i.id === "foodlink-f-b-holdings-mainboard");
+    expect(foodlinkFinal).toEqual({
+      id: "foodlink-f-b-holdings-mainboard",
+      companyName: "Foodlink F&B Holdings (India) Limited",
+      boardType: "MAINBOARD",
+      status: "LIVE",
+      openDate: istDateOffset(-1),
+      closeDate: istDateOffset(2),
+      allotmentDate: "",
+      listingDate: "",
+      priceLow: 181,
+      priceHigh: 191,
+      lotSize: 78,
+      sources: ["investorgain_subscription", "nse_current"]
+    });
+  });
+
+  it("fetchAllEnabledSources skips disabled sources and never fetches ipowatch_gmp", async () => {
+    const fetchedUrls: string[] = [];
+    const stubClient = {
+      fetchText: async (url: string) => {
+        fetchedUrls.push(url);
+        return { ok: false, status: 404, body: "", contentType: "", error: "HTTP 404" };
+      },
+      fetchNseJson: async (url: string) => {
+        fetchedUrls.push(url);
+        return { ok: false, status: 403, body: "", contentType: "", error: "HTTP 403" };
+      }
+    } as unknown as PoliteHttpClient;
+
+    const results = await fetchAllEnabledSources(
+      stubClient,
+      new GeminiFallbackExtractor(undefined),
+      { runCatalog: true, runSubscription: true },
+      NOW_MS,
+      () => {}
+    );
+
+    const sourceNames = results.map((r) => r.sourceName);
+    expect(sourceNames).not.toContain("ipowatch_gmp");
+    expect(sourceNames).not.toContain("ipowatch_listed");
+    expect(sourceNames).not.toContain("investorgain_gmp");
+    expect(sourceNames).not.toContain("investorgain_listed");
+    expect(sourceNames).not.toContain("investorgain_prev_month");
+    expect(sourceNames).not.toContain("nse_upcoming");
+    expect(sourceNames).toContain("investorgain_catalog");
+    expect(sourceNames).toContain("ipowatch_upcoming");
+    expect(sourceNames).toContain("investorgain_subscription");
+    expect(fetchedUrls.some((u) => u.includes("grey-market-premium"))).toBe(false);
+    expect(fetchedUrls.some((u) => u.includes("webnodejs.investorgain.com"))).toBe(false);
+    expect(fetchedUrls.some((u) => u.includes("ipo-upcoming"))).toBe(false);
+  });
+});
+
+describe("Complete GMP removal & legacy field cleanup guarantees", () => {
+  it("never writes gmpRupees, gmpPercent, gmpUpdatedAtMs, or any GMP-derived key on catalog or subscription runs", async () => {
+    const store = new InMemorySyncStore();
+    const summary = await runSyncPipeline({
+      store,
+      runMode: "all",
+      isManualDispatch: true,
+      nowMs: NOW_MS,
+      log: () => {},
+      fetchSources: async () => [
+        {
+          sourceName: "investorgain_catalog",
+          kind: "catalog",
+          ok: true,
+          ipoRecords: [
+            {
+              companyName: "Clean Official Corp Ltd",
+              boardType: "MAINBOARD",
+              source: "investorgain_catalog",
+              openDate: istDateOffset(-1),
+              closeDate: istDateOffset(1),
+              allotmentDate: istDateOffset(2),
+              listingDate: istDateOffset(5),
+              priceLow: 100,
+              priceHigh: 110,
+              lotSize: 135,
+              issueSizeCr: 500
+            }
+          ],
+          subscriptionRecords: []
+        },
+        {
+          sourceName: "investorgain_subscription",
+          kind: "subscription",
+          ok: true,
+          ipoRecords: [],
+          subscriptionRecords: [
+            {
+              companyName: "Clean Official Corp Ltd",
+              boardType: "MAINBOARD",
+              source: "investorgain_subscription",
+              totalSubX: 3.45,
+              qibSubX: 2.1,
+              retailSubX: 4.5,
+              subUpdatedAtMs: NOW_MS
+            }
+          ]
+        }
+      ]
+    });
+
+    expect(summary.wroteBundle).toBe(true);
+    expect(store.bundle?.ipos).toHaveLength(1);
+    const written = store.bundle!.ipos[0] as unknown as Record<string, unknown>;
+    expect(hasLegacyGmpFields(store.bundle!.ipos)).toBe(false);
+    for (const key of Object.keys(written)) {
+      expect(key).not.toMatch(/gmp|grey|gray|expectedgain|estimatedlist|estlist|sentiment/i);
+    }
+    expect("gmpRupees" in written).toBe(false);
+    expect("gmpPercent" in written).toBe(false);
+    expect("gmpUpdatedAtMs" in written).toBe(false);
+  });
+
+  it("deletes legacy gmpRupees, gmpPercent, gmpUpdatedAtMs, and GMP-derived fields from every item already stored in ipo_live_bundle/current on the next run (even when all other fields are unchanged)", async () => {
+    const store = new InMemorySyncStore();
+    const legacyItemA = {
+      ...makeExistingItem({
+        id: "legacy-a-mainboard",
+        companyName: "Legacy A Ltd",
+        normalizedKey: "legacy a",
+        openDate: istDateOffset(-1),
+        closeDate: istDateOffset(1),
+        priceLow: 100,
+        priceHigh: 110,
+        lotSize: 135,
+        sources: ["investorgain_catalog"],
+        lastSeenAtMs: NOW_MS - 600_000
+      }),
+      gmpRupees: 45,
+      gmpPercent: 40.9,
+      gmpUpdatedAtMs: NOW_MS - 600_000,
+      estimatedListingPrice: 155,
+      expectedGainPercent: 40.9,
+      gmpSentiment: "Bullish"
+    } as unknown as IpoBundleItem;
+
+    const legacyItemB = {
+      ...makeExistingItem({
+        id: "legacy-b-sme",
+        companyName: "Legacy B SME Ltd",
+        normalizedKey: "legacy b sme",
+        boardType: "SME",
+        openDate: istDateOffset(2),
+        closeDate: istDateOffset(4),
+        priceLow: 80,
+        priceHigh: 85,
+        lotSize: 1600,
+        sources: ["ipowatch_upcoming"],
+        lastSeenAtMs: NOW_MS - 600_000
+      }),
+      gmpRupees: -5,
+      gmpPercent: -5.88,
+      gmpUpdatedAtMs: NOW_MS - 600_000
+    } as unknown as IpoBundleItem;
+
+    expect(hasLegacyGmpFields([legacyItemA, legacyItemB])).toBe(true);
+
+    store.bundle = {
+      version: 1,
+      updatedAt: "OLD_WITH_GMP",
+      lastSuccessAt: new Date(NOW_MS - 600_000).toISOString(),
+      sourcesOk: ["investorgain_catalog"],
+      sourcesFailed: [],
+      ipos: [legacyItemA, legacyItemB]
+    };
+
+    // Case 1: Subscription-only run with ZERO matching updates still overwrites bundle to delete legacy GMP keys!
+    const subSummary = await runSyncPipeline({
+      store,
+      runMode: "subscription",
+      nowMs: NOW_MS,
+      log: () => {},
+      fetchSources: async () => [
+        {
+          sourceName: "investorgain_subscription",
+          kind: "subscription",
+          ok: true,
+          ipoRecords: [],
+          subscriptionRecords: [
+            {
+              companyName: "Unrelated Corp",
+              boardType: "MAINBOARD",
+              source: "investorgain_subscription",
+              totalSubX: 1.0,
+              subUpdatedAtMs: NOW_MS
+            }
+          ]
+        }
+      ]
+    });
+
+    expect(subSummary.wroteBundle).toBe(true);
+    expect(subSummary.skippedUnchanged).toBe(false);
+    expect(store.bundleWrites).toBe(1);
+    expect(store.bundle?.ipos).toHaveLength(2);
+    expect(hasLegacyGmpFields(store.bundle!.ipos)).toBe(false);
+    for (const item of store.bundle!.ipos) {
+      const record = item as unknown as Record<string, unknown>;
+      expect("gmpRupees" in record).toBe(false);
+      expect("gmpPercent" in record).toBe(false);
+      expect("gmpUpdatedAtMs" in record).toBe(false);
+      expect("estimatedListingPrice" in record).toBe(false);
+      expect("expectedGainPercent" in record).toBe(false);
+      expect("gmpSentiment" in record).toBe(false);
+    }
+
+    // Case 2: Off-hours run (no catalog, no subscription) with legacy GMP still purges them immediately
+    const offHoursStore = new InMemorySyncStore();
+    const offHoursItems = Array.from({ length: 10 }, (_, idx) => ({
+      ...makeExistingItem({
+        id: `off-hours-${idx}-mainboard`,
+        companyName: `Off Hours ${idx} Ltd`,
+        normalizedKey: `off hours ${idx}`
+      }),
+      gmpRupees: 20 + idx,
+      gmpPercent: 10,
+      gmpUpdatedAtMs: NOW_MS - 600_000
+    })) as unknown as IpoBundleItem[];
+    offHoursStore.bundle = {
+      version: 1,
+      updatedAt: "OLD_OFF_HOURS",
+      lastSuccessAt: new Date(NOW_MS - 600_000).toISOString(),
+      sourcesOk: ["investorgain_catalog"],
+      sourcesFailed: [],
+      ipos: offHoursItems
+    };
+    const sundayNightIst = istDateToUtcMs(2026, 11, 29)! + 22 * 60 * 60 * 1000;
+    offHoursStore.meta = {
+      updatedAt: "OLD_META",
+      lastRunMode: "all",
+      sourcesOk: ["investorgain_catalog"],
+      sourcesFailed: [],
+      lastCatalogRunAt: new Date(sundayNightIst - 10 * 60 * 1000)
+    };
+
+    const offHoursSummary = await runSyncPipeline({
+      store: offHoursStore,
+      runMode: "all",
+      isManualDispatch: false,
+      nowMs: sundayNightIst,
+      log: () => {},
+      fetchSources: async () => {
+        throw new Error("Should not fetch sources during off-hours legacy GMP purge");
+      }
+    });
+
+    expect(offHoursSummary.wroteBundle).toBe(true);
+    expect(offHoursStore.bundleWrites).toBe(1);
+    expect(hasLegacyGmpFields(offHoursStore.bundle!.ipos)).toBe(false);
+    expect(stripLegacyGmpFields(legacyItemA)).not.toHaveProperty("gmpRupees");
+  });
+});
+
 

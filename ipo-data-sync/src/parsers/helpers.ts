@@ -35,13 +35,16 @@ export function parseNumericValue(raw: string | number | null | undefined): numb
 
 /**
  * Parses a price band string like "₹163.00 - ₹172.00", "₹275 to ₹289", "275 - 289", "₹180".
+ * - A real price band (low < high) sets both `priceLow` and `priceHigh`.
+ * - A single price (e.g. "₹172" or numeric 172) fills `priceHigh` ONLY and leaves `priceLow`
+ *   undefined (never copies `priceHigh` into `priceLow`).
  */
 export function parsePriceBand(
   raw: string | number | null | undefined
 ): { priceLow?: number; priceHigh?: number } {
   if (raw === null || raw === undefined) return {};
   if (typeof raw === "number") {
-    return Number.isFinite(raw) && raw > 0 ? { priceLow: raw, priceHigh: raw } : {};
+    return Number.isFinite(raw) && raw > 0 ? { priceHigh: raw } : {};
   }
 
   const cleaned = stripHtml(raw)
@@ -59,75 +62,24 @@ export function parsePriceBand(
   if (rangeMatch) {
     const low = Number(rangeMatch[1]);
     const high = Number(rangeMatch[2]);
-    if (Number.isFinite(low) && Number.isFinite(high)) {
+    if (Number.isFinite(low) && Number.isFinite(high) && low > 0 && high > 0) {
+      if (low === high) {
+        return { priceHigh: high };
+      }
       return { priceLow: low, priceHigh: high };
     }
   }
 
-  // Single price
+  // Single price: fill priceHigh ONLY, leaving priceLow undefined
   const singleMatch = cleaned.match(/(\d+(?:\.\d+)?)/);
   if (singleMatch) {
     const val = Number(singleMatch[1]);
-    if (Number.isFinite(val)) {
-      return { priceLow: val, priceHigh: val };
+    if (Number.isFinite(val) && val > 0) {
+      return { priceHigh: val };
     }
   }
 
   return {};
-}
-
-/**
- * Parses GMP values such as "+₹1", "-₹5", "₹0", "₹12 (6.7%) ↑", "₹-15 (-13.6%)", "+45".
- * Returns undefined (unknown/null) for "₹--", "-", "--", "—", empty, "TBA", "NA" — never 0.
- */
-export function parseGmpRupees(raw: string | number | null | undefined): number | undefined {
-  if (raw === null || raw === undefined) return undefined;
-  if (typeof raw === "number") {
-    return Number.isFinite(raw) ? Math.round(raw) : undefined;
-  }
-
-  const stripped = stripHtml(raw)
-    .replace(/,/g, "")
-    .replace(/\u2212/g, "-")
-    .trim();
-
-  if (!stripped || PLACEHOLDER_VALUE_REGEX.test(stripped)) {
-    return undefined;
-  }
-
-  // Explicitly catch "₹--", "₹-", "₹—", "Rs.--" before any percentage/noise can be parsed
-  if (/(?:₹|rs\.?)\s*[\-–—]+(?:\s|$|\()/i.test(stripped)) {
-    return undefined;
-  }
-
-  // If a ₹ / Rs. currency marker is present, extract the first signed ₹ number
-  // Handles "+₹1", "-₹5", "₹0", "₹-15 (-13.6%)", "₹12 (6.7%) ↑ 20"
-  const rupeeMatch = stripped.match(/([+-])?\s*(?:₹|rs\.?)\s*([+-])?\s*(\d+(?:\.\d+)?)/i);
-  if (rupeeMatch) {
-    const sign = rupeeMatch[1] === "-" || rupeeMatch[2] === "-" ? -1 : 1;
-    const magnitude = Number(rupeeMatch[3]);
-    if (Number.isFinite(magnitude)) {
-      const value = Math.round(sign * magnitude);
-      return Object.is(value, -0) ? 0 : value;
-    }
-  }
-
-  const cleaned = stripped
-    .replace(/\([^)]*\)/g, "") // remove percentage in parens e.g. "(15.6%)"
-    .replace(/[₹]/g, "")
-    .replace(/rs\.?/gi, "")
-    .trim();
-
-  if (!cleaned || PLACEHOLDER_VALUE_REGEX.test(cleaned)) {
-    return undefined;
-  }
-
-  const match = cleaned.match(/([+-]?\s*\d+(?:\.\d+)?)/);
-  if (!match) return undefined;
-  const num = Number(match[1].replace(/\s+/g, ""));
-  if (!Number.isFinite(num)) return undefined;
-  const rounded = Math.round(num);
-  return Object.is(rounded, -0) ? 0 : rounded;
 }
 
 /**

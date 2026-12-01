@@ -22,7 +22,7 @@ import com.example.security.CryptoBox
         UsIpoEntity::class,
         CachedAdminOverrideEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = false,
 )
 @TypeConverters(IpoTypeConverters::class)
@@ -174,6 +174,110 @@ abstract class IpoDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_9_10: Migration = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Recreate ipos without gmpRupees, kostakRupees, gmpHistory, gmpSourceLabel;
+                // add dataSourceLabel and official listingPrice.
+                db.execSQL("DROP TABLE IF EXISTS `ipos`")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `ipos` (
+                        `id` TEXT NOT NULL,
+                        `companyName` TEXT NOT NULL,
+                        `shortCode` TEXT NOT NULL,
+                        `sector` TEXT NOT NULL,
+                        `boardType` TEXT NOT NULL,
+                        `exchange` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `openDate` TEXT NOT NULL,
+                        `closeDate` TEXT NOT NULL,
+                        `allotmentDate` TEXT NOT NULL,
+                        `listingDate` TEXT NOT NULL,
+                        `priceLow` INTEGER NOT NULL,
+                        `priceHigh` INTEGER NOT NULL,
+                        `faceValue` INTEGER NOT NULL,
+                        `lotSize` INTEGER NOT NULL,
+                        `issueSizeCr` REAL NOT NULL,
+                        `freshIssueCr` REAL NOT NULL,
+                        `ofsCr` REAL NOT NULL,
+                        `qibSubX` REAL NOT NULL,
+                        `bNiiSubX` REAL NOT NULL,
+                        `sNiiSubX` REAL NOT NULL,
+                        `retailSubX` REAL NOT NULL,
+                        `employeeSubX` REAL NOT NULL,
+                        `totalSubX` REAL NOT NULL,
+                        `registrarName` TEXT NOT NULL,
+                        `registrarUrl` TEXT NOT NULL,
+                        `leadManagers` TEXT NOT NULL,
+                        `overview` TEXT NOT NULL,
+                        `objectsOfIssue` TEXT NOT NULL,
+                        `strengths` TEXT NOT NULL,
+                        `risks` TEXT NOT NULL,
+                        `financialYears` TEXT NOT NULL,
+                        `dailySubscriptions` TEXT NOT NULL,
+                        `valuation` TEXT NOT NULL,
+                        `isWatchlisted` INTEGER NOT NULL,
+                        `userLots` INTEGER NOT NULL,
+                        `updatedAgoLabel` TEXT NOT NULL,
+                        `dataSourceLabel` TEXT NOT NULL,
+                        `sortOrder` INTEGER NOT NULL,
+                        `logoUrl` TEXT NOT NULL,
+                        `bannerImageUrl` TEXT NOT NULL,
+                        `liveApplicationCounts` TEXT NOT NULL,
+                        `subscriptionSourceLabel` TEXT NOT NULL,
+                        `subscriptionUpdatedAtMs` INTEGER NOT NULL,
+                        `listingPrice` REAL NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+
+                // Recreate admin_ipo_overrides without gmpRupees and kostakRupees
+                db.execSQL("DROP TABLE IF EXISTS `admin_ipo_overrides`")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `admin_ipo_overrides` (
+                        `overrideId` TEXT NOT NULL,
+                        `targetIpoId` TEXT NOT NULL,
+                        `normalizedKey` TEXT NOT NULL,
+                        `companyName` TEXT NOT NULL,
+                        `published` INTEGER NOT NULL,
+                        `customIpo` INTEGER NOT NULL,
+                        `hidden` INTEGER NOT NULL,
+                        `shortCode` TEXT,
+                        `sector` TEXT,
+                        `boardType` TEXT,
+                        `exchange` TEXT,
+                        `status` TEXT,
+                        `openDate` TEXT,
+                        `closeDate` TEXT,
+                        `allotmentDate` TEXT,
+                        `listingDate` TEXT,
+                        `priceLow` INTEGER,
+                        `priceHigh` INTEGER,
+                        `faceValue` INTEGER,
+                        `lotSize` INTEGER,
+                        `issueSizeCr` REAL,
+                        `freshIssueCr` REAL,
+                        `ofsCr` REAL,
+                        `qibSubX` REAL,
+                        `bNiiSubX` REAL,
+                        `sNiiSubX` REAL,
+                        `retailSubX` REAL,
+                        `employeeSubX` REAL,
+                        `totalSubX` REAL,
+                        `registrarName` TEXT,
+                        `registrarUrl` TEXT,
+                        `overview` TEXT,
+                        `adminNote` TEXT,
+                        `updatedAtMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`overrideId`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         fun getInstance(context: Context): IpoDatabase {
             return INSTANCE ?: synchronized(this) {
                 // private_user_profiles and allotment_watches hold user data and must never be dropped
@@ -183,7 +287,14 @@ abstract class IpoDatabase : RoomDatabase() {
                     IpoDatabase::class.java,
                     "ipo_pulse.db",
                 )
-                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                    .addMigrations(
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7,
+                        MIGRATION_7_8,
+                        MIGRATION_8_9,
+                        MIGRATION_9_10,
+                    )
                     .fallbackToDestructiveMigrationFrom(true, 1, 2, 3)
                     .build()
                     .also { INSTANCE = it }

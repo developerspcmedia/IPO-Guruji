@@ -101,7 +101,7 @@ fun IpoBoardScreen(
     onIpoClick: (String) -> Unit,
     modifier: Modifier = Modifier,
     onSelectTimelineTab: (BoardTimelineTab) -> Unit = {},
-    onRefreshGmp: () -> Unit = onRefresh,
+    onRefreshCatalog: () -> Unit = onRefresh,
     onAdImpression: () -> Unit = {},
     onOpenMenu: () -> Unit = {},
     onOpenCalendar: () -> Unit = {},
@@ -198,7 +198,7 @@ fun IpoBoardScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Share,
-                            contentDescription = "Share live IPOs and GMP",
+                            contentDescription = "Share live IPOs",
                             modifier = Modifier.size(21.dp),
                         )
                     }
@@ -310,14 +310,14 @@ fun IpoBoardScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    // Compact Last Sync Date/Time + GMP Refresh & Live Subscription Radar Strip
+                    // Compact Last Sync Date/Time + Data Refresh & Live Subscription Radar Strip
                     item(key = "market_pulse") {
                         MarketPulseBanner(
                             lastSyncedLabel = uiState.lastSyncedLabel,
                             isDataDelayed = uiState.isDataDelayed,
                             subscriptionSourcesStatusLine = uiState.subscriptionSourcesStatusLine,
-                            isRefreshingGmp = uiState.isRefreshingGmp || uiState.isRefreshing,
-                            onRefreshGmp = onRefreshGmp,
+                            isRefreshingCatalog = uiState.isRefreshingCatalog || uiState.isRefreshing,
+                            onRefreshCatalog = onRefreshCatalog,
                             onOpenRadar = onOpenRadar,
                         )
                     }
@@ -434,9 +434,9 @@ fun IpoBoardScreen(
             buildBoardShareMessage(uiState.filteredIpos)
         }
         ShareSummaryBottomSheet(
-            title = "Share Live IPOs & GMP",
-            subtitle = "Share current IPO dates, price bands, issue sizes, and live GMP via social apps.",
-            subject = "IPO Guruji • Live IPOs & GMP Summary",
+            title = "Share Live IPOs",
+            subtitle = "Share current IPO dates, price bands, issue sizes, and subscription via social apps.",
+            subject = "IPO Guruji • Live IPO Summary",
             shareText = boardSummary,
             onDismiss = { showBoardShareSheet = false },
         )
@@ -515,8 +515,8 @@ private fun MarketPulseBanner(
     lastSyncedLabel: String,
     isDataDelayed: Boolean = false,
     subscriptionSourcesStatusLine: String? = null,
-    isRefreshingGmp: Boolean,
-    onRefreshGmp: () -> Unit,
+    isRefreshingCatalog: Boolean,
+    onRefreshCatalog: () -> Unit,
     onOpenRadar: () -> Unit,
 ) {
     val marketColors = LocalMarketColors.current
@@ -631,20 +631,20 @@ private fun MarketPulseBanner(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Surface(
-                    onClick = onRefreshGmp,
+                    onClick = onRefreshCatalog,
                     shape = RoundedCornerShape(99.dp),
                     color = Color(0x2B34D399),
                     border = BorderStroke(1.dp, Color(0x596EE7B7)),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .testTag("refresh_gmp_button"),
+                        .testTag("refresh_catalog_button"),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        if (isRefreshingGmp) {
+                        if (isRefreshingCatalog) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(13.dp),
                                 strokeWidth = 1.8.dp,
@@ -653,13 +653,13 @@ private fun MarketPulseBanner(
                         } else {
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Refresh latest GMP",
+                                contentDescription = "Refresh IPO data",
                                 tint = Color(0xFF6EE7B7),
                                 modifier = Modifier.size(14.dp),
                             )
                         }
                         Text(
-                            text = if (isRefreshingGmp) "Sync" else "GMP",
+                            text = if (isRefreshingCatalog) "Syncing" else "Sync",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF6EE7B7),
@@ -696,7 +696,7 @@ private fun MarketPulseBanner(
                         )
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                            contentDescription = "Open GMP and Live Subscription Radar",
+                            contentDescription = "Open Live Subscription Radar",
                             tint = if (glass.isDark) marketColors.mutedText else Color(0xFFCBD5E1),
                             modifier = Modifier.size(15.dp),
                         )
@@ -768,9 +768,9 @@ private fun CompareIposQuickBanner(
                     )
                     Text(
                         text = if (ipoCount >= 2) {
-                            "Side-by-side GMP, Valuation & Subscription"
+                            "Side-by-side Price Band, Valuation & Subscription"
                         } else {
-                            "Compare GMP, Dates & Subscription"
+                            "Compare Price Band, Dates & Subscription"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = marketColors.mutedText,

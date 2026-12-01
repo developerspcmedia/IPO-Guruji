@@ -36,7 +36,7 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="Syncing live GMP &amp; open IPOs..."
+                android:text="Syncing live open IPOs &amp; subscriptions..."
                 android:textColor="#FF94A3B8"
                 android:textSize="11sp" />
         </LinearLayout>
@@ -98,10 +98,10 @@
         </LinearLayout>
 
         <TextView
-            android:id="@+id/widget_ipo_gmp_1"
+            android:id="@+id/widget_ipo_metric_1"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="+0%"
+            android:text="—"
             android:textColor="#FF34D399"
             android:textSize="12sp"
             android:textStyle="bold" />
@@ -149,7 +149,7 @@
         </LinearLayout>
 
         <TextView
-            android:id="@+id/widget_ipo_gmp_2"
+            android:id="@+id/widget_ipo_metric_2"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text=""
@@ -200,7 +200,7 @@
         </LinearLayout>
 
         <TextView
-            android:id="@+id/widget_ipo_gmp_3"
+            android:id="@+id/widget_ipo_metric_3"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text=""

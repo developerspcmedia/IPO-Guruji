@@ -13,11 +13,10 @@ import com.example.data.model.IpoNewsCatalog
 import com.example.data.model.IpoStatus
 import com.example.data.model.IpoTimelineBucket
 import com.example.data.model.NewsCategory
-import com.example.data.preferences.GmpWatchRule
 import com.example.data.preferences.NewsNotificationPreferencesSnapshot
 import com.example.data.preferences.ThemePreference
 import com.example.data.preferences.UserPreferencesRepository
-import com.example.data.repository.GmpSyncSummary
+import com.example.data.repository.CatalogSyncSummary
 import com.example.data.repository.IpoFilingVerifier
 import com.example.data.repository.IpoNewsRepository
 import com.example.data.repository.IpoRepository
@@ -59,14 +58,13 @@ enum class BoardTimelineTab(val label: String) {
 }
 
 enum class RadarSortMode(val label: String) {
-    GMP_PERCENT("Top GMP %"),
     SUBSCRIPTION_X("Most Subscribed"),
     ISSUE_SIZE("IPO Size"),
+    CLOSING_SOON("Closing Soon"),
 }
 
 enum class BoardSortMode(val label: String) {
     DEFAULT("Featured"),
-    HIGHEST_GMP("Top GMP %"),
     HIGHEST_SUB("Top Subs"),
     CLOSING_SOON("Closing Soon"),
     ISSUE_SIZE("Issue Size"),
@@ -78,7 +76,6 @@ data class MarketPulseSummary(
     val upcomingCount: Int = 0,
     val closedCount: Int = 0,
     val smeCount: Int = 0,
-    val avgPositiveGmpPercent: Double = 0.0,
 )
 
 data class IpoBoardUiState(
@@ -94,16 +91,16 @@ data class IpoBoardUiState(
     val bookmarkedIpoIds: Set<String> = emptySet(),
     val compactCardsEnabled: Boolean = false,
     val biometricLockEnabled: Boolean = false,
-    val radarSortMode: RadarSortMode = RadarSortMode.GMP_PERCENT,
+    val radarSortMode: RadarSortMode = RadarSortMode.SUBSCRIPTION_X,
     val searchQuery: String = "",
     val isSearchActive: Boolean = false,
     val isRefreshing: Boolean = false,
-    val isRefreshingGmp: Boolean = false,
+    val isRefreshingCatalog: Boolean = false,
     val lastSyncedLabel: String = "Syncing...",
     val dataUpdatedAtMs: Long = 0L,
     val isDataDelayed: Boolean = false,
-    val liveGmpSourcesLabel: String = "Firestore Cloud • NSE • Chittorgarh • InvestorGain • IPOWatch",
-    val gmpStatusMessage: String? = null,
+    val liveSourcesLabel: String = "Firestore Cloud • NSE • BSE • Chittorgarh • IPOWatch",
+    val syncStatusMessage: String? = null,
     val subscriptionSourcesStatusLine: String? = null,
     val liveNewsSourcesLabel: String = "ET IPO • LiveMint • Google News",
     val marketPulse: MarketPulseSummary = MarketPulseSummary(),
@@ -115,7 +112,6 @@ data class IpoBoardUiState(
     val newsAlertCategories: Set<NewsCategory> = NewsNotificationPreferencesSnapshot.DEFAULT_NEWS_ALERT_CATEGORIES,
     val unreadNewsCount: Int = 0,
     val day3ReminderIpoIds: Set<String> = emptySet(),
-    val gmpWatchRules: Map<String, GmpWatchRule> = emptyMap(),
     val isLoading: Boolean = true,
 )
 
@@ -132,17 +128,17 @@ class IpoBoardViewModel(
     private val statusFilter = MutableStateFlow(StatusFilter.ALL)
     private val boardSortMode = MutableStateFlow(BoardSortMode.DEFAULT)
     private val savedOnlyFilter = MutableStateFlow(false)
-    private val radarSortMode = MutableStateFlow(RadarSortMode.GMP_PERCENT)
+    private val radarSortMode = MutableStateFlow(RadarSortMode.SUBSCRIPTION_X)
     private val searchQuery = MutableStateFlow("")
     private val isSearchActive = MutableStateFlow(false)
     private val isRefreshing = MutableStateFlow(false)
-    private val isRefreshingGmp = MutableStateFlow(false)
+    private val isRefreshingCatalog = MutableStateFlow(false)
     private val newsArticles = MutableStateFlow(IpoNewsCatalog.getLatestNews())
     private val lastSyncedLabel = MutableStateFlow("Syncing...")
     private val dataUpdatedAtMs = MutableStateFlow(0L)
     private val isDataDelayed = MutableStateFlow(false)
-    private val liveGmpSourcesLabel = MutableStateFlow("Firestore Cloud • NSE • Chittorgarh • InvestorGain • IPOWatch")
-    private val gmpStatusMessage = MutableStateFlow<String?>(null)
+    private val liveSourcesLabel = MutableStateFlow("Firestore Cloud • NSE • BSE • Chittorgarh • IPOWatch")
+    private val syncStatusMessage = MutableStateFlow<String?>(null)
     private val subscriptionSourcesStatusLine = MutableStateFlow<String?>(null)
     private val liveNewsSourcesLabel = MutableStateFlow("ET IPO • LiveMint • Google News")
     private var lastSyncEpochMs: Long = 0L
@@ -192,12 +188,12 @@ class IpoBoardViewModel(
 
     private val syncStatusFlow = combine(
         isRefreshing,
-        isRefreshingGmp,
+        isRefreshingCatalog,
         lastSyncedLabel,
-        liveGmpSourcesLabel,
-        gmpStatusMessage,
-    ) { refreshing, refreshingGmp, syncedLabel, gmpSources, statusMsg ->
-        SyncStatus(refreshing, refreshingGmp, syncedLabel, gmpSources, statusMsg)
+        liveSourcesLabel,
+        syncStatusMessage,
+    ) { refreshing, refreshingCatalog, syncedLabel, sources, statusMsg ->
+        SyncStatus(refreshing, refreshingCatalog, syncedLabel, sources, statusMsg)
     }
 
     private val freshnessMetaFlow = combine(
@@ -216,13 +212,13 @@ class IpoBoardViewModel(
     ) { status, articles, sourcesLabel, subSourcesLine, freshness ->
         SyncMeta(
             isRefreshing = status.isRefreshing,
-            isRefreshingGmp = status.isRefreshingGmp,
+            isRefreshingCatalog = status.isRefreshingCatalog,
             newsArticles = articles,
             lastSyncedLabel = status.lastSyncedLabel,
             dataUpdatedAtMs = freshness.first,
             isDataDelayed = freshness.second,
-            liveGmpSourcesLabel = status.liveGmpSourcesLabel,
-            gmpStatusMessage = status.gmpStatusMessage,
+            liveSourcesLabel = status.liveSourcesLabel,
+            syncStatusMessage = status.syncStatusMessage,
             subscriptionSourcesStatusLine = subSourcesLine,
             liveNewsSourcesLabel = sourcesLabel,
         )
@@ -233,14 +229,12 @@ class IpoBoardViewModel(
         preferencesRepository.newsAlertCategories,
         preferencesRepository.unreadNewsIds,
         preferencesRepository.day3ReminderIpoIds,
-        preferencesRepository.gmpWatchRules,
-    ) { notifyNews, categories, unreadIds, day3Ids, gmpRules ->
+    ) { notifyNews, categories, unreadIds, day3Ids ->
         NewsAndSmartAlertsMeta(
             notifyNewsAlertsEnabled = notifyNews,
             newsAlertCategories = categories,
             unreadNewsCount = unreadIds.size,
             day3ReminderIpoIds = day3Ids,
-            gmpWatchRules = gmpRules,
         )
     }
 
@@ -284,7 +278,6 @@ class IpoBoardViewModel(
             newsAlertCategories = alertsMeta.newsAlertCategories,
             unreadNewsCount = alertsMeta.unreadNewsCount,
             day3ReminderIpoIds = alertsMeta.day3ReminderIpoIds,
-            gmpWatchRules = alertsMeta.gmpWatchRules,
             bookmarkedIpoIds = ux.bookmarkedIpoIds,
             compactCardsEnabled = ux.compactCardsEnabled,
             biometricLockEnabled = ux.biometricLockEnabled,
@@ -394,7 +387,6 @@ class IpoBoardViewModel(
                     )
                     BoardTimelineTab.LISTED -> list
                 }
-                BoardSortMode.HIGHEST_GMP -> list.sortedByDescending { it.gmpPercent }
                 BoardSortMode.HIGHEST_SUB -> list.sortedByDescending { it.totalSubX }
                 BoardSortMode.CLOSING_SOON -> list.sortedBy { ipo ->
                     IpoDateUtils.parseFlexibleDateMs(ipo.closeDate) ?: Long.MAX_VALUE
@@ -404,16 +396,11 @@ class IpoBoardViewModel(
         }
 
         val radar = when (filters.sortMode) {
-            RadarSortMode.GMP_PERCENT -> ipos.sortedByDescending { it.gmpPercent }
             RadarSortMode.SUBSCRIPTION_X -> ipos.sortedByDescending { it.totalSubX }
             RadarSortMode.ISSUE_SIZE -> ipos.sortedByDescending { it.issueSizeCr }
-        }
-
-        val positiveGmps = ipos.filter { it.gmpRupees > 0 }
-        val avgGmp = if (positiveGmps.isNotEmpty()) {
-            positiveGmps.map { it.gmpPercent }.average()
-        } else {
-            0.0
+            RadarSortMode.CLOSING_SOON -> ipos.sortedBy { ipo ->
+                IpoDateUtils.parseFlexibleDateMs(ipo.closeDate) ?: Long.MAX_VALUE
+            }
         }
 
         IpoBoardUiState(
@@ -433,12 +420,12 @@ class IpoBoardViewModel(
             searchQuery = filters.query,
             isSearchActive = filters.searchOpen,
             isRefreshing = syncMeta.isRefreshing,
-            isRefreshingGmp = syncMeta.isRefreshingGmp,
+            isRefreshingCatalog = syncMeta.isRefreshingCatalog,
             lastSyncedLabel = syncMeta.lastSyncedLabel,
             dataUpdatedAtMs = syncMeta.dataUpdatedAtMs,
             isDataDelayed = syncMeta.isDataDelayed,
-            liveGmpSourcesLabel = syncMeta.liveGmpSourcesLabel,
-            gmpStatusMessage = syncMeta.gmpStatusMessage,
+            liveSourcesLabel = syncMeta.liveSourcesLabel,
+            syncStatusMessage = syncMeta.syncStatusMessage,
             subscriptionSourcesStatusLine = syncMeta.subscriptionSourcesStatusLine,
             liveNewsSourcesLabel = syncMeta.liveNewsSourcesLabel,
             marketPulse = MarketPulseSummary(
@@ -447,7 +434,6 @@ class IpoBoardViewModel(
                 upcomingCount = ipos.count { it.status == IpoStatus.UPCOMING },
                 closedCount = ipos.count { it.status == IpoStatus.CLOSED },
                 smeCount = ipos.count { it.boardType == BoardType.SME },
-                avgPositiveGmpPercent = avgGmp,
             ),
             themePreference = userPrefs.themePreference,
             adImpressionCount = userPrefs.adImpressionCount,
@@ -457,7 +443,6 @@ class IpoBoardViewModel(
             newsAlertCategories = userPrefs.newsAlertCategories,
             unreadNewsCount = userPrefs.unreadNewsCount,
             day3ReminderIpoIds = userPrefs.day3ReminderIpoIds,
-            gmpWatchRules = userPrefs.gmpWatchRules,
             isLoading = false,
         )
     }.stateIn(
@@ -555,15 +540,15 @@ class IpoBoardViewModel(
         if (!active) searchQuery.value = ""
     }
 
-    fun refreshGmpNow() {
-        if (isRefreshingGmp.value) return
+    fun refreshCatalogNow() {
+        if (isRefreshingCatalog.value) return
         viewModelScope.launch {
-            isRefreshingGmp.value = true
+            isRefreshingCatalog.value = true
             try {
-                val gmpSummary = ipoRepository.syncWithLiveGmp(forceManual = true)
-                applyGmpSummary(gmpSummary, manualTap = true)
-                if (!gmpSummary.skippedByRefreshGuard && gmpSummary.activeSources.isNotEmpty()) {
-                    dispatchSyncNotifications(gmpSummary)
+                val syncSummary = ipoRepository.syncLiveCatalog(forceManual = true)
+                applyCatalogSyncSummary(syncSummary, manualTap = true)
+                if (!syncSummary.skippedByRefreshGuard && syncSummary.activeSources.isNotEmpty()) {
+                    dispatchSyncNotifications(syncSummary)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -572,9 +557,9 @@ class IpoBoardViewModel(
                     "Last updated $it (couldn't refresh now)"
                 } ?: "Couldn't refresh now"
                 lastSyncedLabel.value = failureLabel
-                gmpStatusMessage.value = failureLabel
+                syncStatusMessage.value = failureLabel
             } finally {
-                isRefreshingGmp.value = false
+                isRefreshingCatalog.value = false
             }
         }
     }
@@ -583,21 +568,21 @@ class IpoBoardViewModel(
         if (isRefreshing.value) return
         viewModelScope.launch {
             isRefreshing.value = true
-            isRefreshingGmp.value = true
+            isRefreshingCatalog.value = true
             try {
-                val (gmpSummary, newsResult) = coroutineScope {
-                    val gmpDeferred = async { ipoRepository.syncWithLiveGmp(forceManual = isManual) }
+                val (syncSummary, newsResult) = coroutineScope {
+                    val catalogDeferred = async { ipoRepository.syncLiveCatalog(forceManual = isManual) }
                     val newsDeferred = async {
                         newsRepository.fetchLatestNews(IpoSeedData.createInitialCatalog())
                     }
-                    gmpDeferred.await() to newsDeferred.await()
+                    catalogDeferred.await() to newsDeferred.await()
                 }
 
                 newsArticles.value = newsResult.articles
                 liveNewsSourcesLabel.value = newsResult.activeSourceNames.joinToString(" • ")
-                applyGmpSummary(gmpSummary, manualTap = isManual, hasLiveNews = newsResult.liveSourceCount > 0)
-                if (!gmpSummary.skippedByRefreshGuard && gmpSummary.activeSources.isNotEmpty()) {
-                    dispatchSyncNotifications(gmpSummary)
+                applyCatalogSyncSummary(syncSummary, manualTap = isManual, hasLiveNews = newsResult.liveSourceCount > 0)
+                if (!syncSummary.skippedByRefreshGuard && syncSummary.activeSources.isNotEmpty()) {
+                    dispatchSyncNotifications(syncSummary)
                 }
                 dispatchNewsNotifications(newsResult.articles)
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -608,16 +593,16 @@ class IpoBoardViewModel(
                         "Last updated $it (couldn't refresh now)"
                     } ?: "Couldn't refresh now"
                     lastSyncedLabel.value = failureLabel
-                    gmpStatusMessage.value = failureLabel
+                    syncStatusMessage.value = failureLabel
                 }
             } finally {
                 isRefreshing.value = false
-                isRefreshingGmp.value = false
+                isRefreshingCatalog.value = false
             }
         }
     }
 
-    private suspend fun dispatchSyncNotifications(summary: GmpSyncSummary) {
+    private suspend fun dispatchSyncNotifications(summary: CatalogSyncSummary) {
         val ctx = appContext ?: return
         IpoNotificationManager.processSyncNotifications(
             context = ctx,
@@ -642,71 +627,71 @@ class IpoBoardViewModel(
         )
     }
 
-    internal fun applyGmpSummary(
-        gmpSummary: GmpSyncSummary,
+    internal fun applyCatalogSyncSummary(
+        syncSummary: CatalogSyncSummary,
         manualTap: Boolean,
         hasLiveNews: Boolean = false,
     ) {
         val nowMs = clockMs()
-        LiveSubscriptionRepository.formatSourceStatuses(gmpSummary.subscriptionSourceStatuses)?.let {
+        LiveSubscriptionRepository.formatSourceStatuses(syncSummary.subscriptionSourceStatuses)?.let {
             subscriptionSourcesStatusLine.value = it
         }
-        val bundleTs = gmpSummary.dataBundleLastSuccessAtMs
+        val bundleTs = syncSummary.dataBundleLastSuccessAtMs
         if (bundleTs > 0L) {
             applyBundleFreshnessTimestamp(bundleTs, nowMs)
             val freshnessLabel = lastSyncedLabel.value
-            if (gmpSummary.skippedByRefreshGuard) {
+            if (syncSummary.skippedByRefreshGuard) {
                 if (manualTap) {
-                    gmpStatusMessage.value = "$freshnessLabel • Recently synced"
+                    syncStatusMessage.value = "$freshnessLabel • Recently synced"
                 }
                 return
             }
-            if (gmpSummary.activeSources.isNotEmpty()) {
-                val distinctProviders = gmpSummary.activeSources
+            if (syncSummary.activeSources.isNotEmpty()) {
+                val distinctProviders = syncSummary.activeSources
                     .mapNotNull { IpoFilingVerifier.providerFamily(it).takeIf { f -> f.isNotBlank() } }
                     .distinct()
-                val sourcesJoined = distinctProviders.ifEmpty { gmpSummary.activeSources }.joinToString(" • ")
-                liveGmpSourcesLabel.value = sourcesJoined
-                val countTotal = gmpSummary.updatedExistingCount + gmpSummary.discoveredLiveCount
-                gmpStatusMessage.value = if (countTotal > 0) {
+                val sourcesJoined = distinctProviders.ifEmpty { syncSummary.activeSources }.joinToString(" • ")
+                liveSourcesLabel.value = sourcesJoined
+                val countTotal = syncSummary.updatedExistingCount + syncSummary.discoveredLiveCount
+                syncStatusMessage.value = if (countTotal > 0) {
                     "Synced $countTotal IPOs ($sourcesJoined) • $freshnessLabel"
                 } else {
                     "$sourcesJoined • $freshnessLabel"
                 }
                 lastSyncEpochMs = nowMs
             } else if (manualTap) {
-                gmpStatusMessage.value = "$freshnessLabel (couldn't refresh now)"
+                syncStatusMessage.value = "$freshnessLabel (couldn't refresh now)"
             }
             return
         }
 
-        if (gmpSummary.skippedByRefreshGuard) {
+        if (syncSummary.skippedByRefreshGuard) {
             if (manualTap) {
-                gmpStatusMessage.value = lastSuccessfulSyncLabel?.let { "$it • Recently synced" }
+                syncStatusMessage.value = lastSuccessfulSyncLabel?.let { "$it • Recently synced" }
                     ?: "Recently synced"
             }
             return
         }
 
-        if (gmpSummary.activeSources.isNotEmpty()) {
-            val distinctProviders = gmpSummary.activeSources
+        if (syncSummary.activeSources.isNotEmpty()) {
+            val distinctProviders = syncSummary.activeSources
                 .mapNotNull { IpoFilingVerifier.providerFamily(it).takeIf { f -> f.isNotBlank() } }
                 .distinct()
-            val sourcesJoined = distinctProviders.ifEmpty { gmpSummary.activeSources }.joinToString(" • ")
-            liveGmpSourcesLabel.value = sourcesJoined
-            val countTotal = gmpSummary.updatedExistingCount + gmpSummary.discoveredLiveCount
-            val filteredNote = if (gmpSummary.excludedUnconfirmedCount > 0) {
-                " • ${gmpSummary.excludedUnconfirmedCount} unconfirmed hidden"
+            val sourcesJoined = distinctProviders.ifEmpty { syncSummary.activeSources }.joinToString(" • ")
+            liveSourcesLabel.value = sourcesJoined
+            val countTotal = syncSummary.updatedExistingCount + syncSummary.discoveredLiveCount
+            val filteredNote = if (syncSummary.excludedUnconfirmedCount > 0) {
+                " • ${syncSummary.excludedUnconfirmedCount} unconfirmed hidden"
             } else {
                 ""
             }
-            gmpStatusMessage.value = if (countTotal > 0) {
-                "Verified $countTotal filed IPOs across ${distinctProviders.size.coerceAtLeast(1)} sources$filteredNote • ${gmpSummary.syncedAtTime}"
+            syncStatusMessage.value = if (countTotal > 0) {
+                "Verified $countTotal filed IPOs across ${distinctProviders.size.coerceAtLeast(1)} sources$filteredNote • ${syncSummary.syncedAtTime}"
             } else {
-                "Cross-verified ($sourcesJoined)$filteredNote • ${gmpSummary.syncedAtTime}"
+                "Cross-verified ($sourcesJoined)$filteredNote • ${syncSummary.syncedAtTime}"
             }
-            lastSuccessfulSyncLabel = gmpSummary.syncedAtTime
-            lastSyncedLabel.value = gmpSummary.syncedAtTime
+            lastSuccessfulSyncLabel = syncSummary.syncedAtTime
+            lastSyncedLabel.value = syncSummary.syncedAtTime
             lastSyncEpochMs = nowMs
         } else {
             val failureLabel = lastSuccessfulSyncLabel?.let {
@@ -714,7 +699,7 @@ class IpoBoardViewModel(
             } ?: "Couldn't refresh now"
             lastSyncedLabel.value = failureLabel
             if (manualTap) {
-                gmpStatusMessage.value = failureLabel
+                syncStatusMessage.value = failureLabel
             }
         }
     }
@@ -772,20 +757,6 @@ class IpoBoardViewModel(
         viewModelScope.launch {
             preferencesRepository.setDay3Reminder(ipoId, enabled)
             if (enabled) {
-                val ctx = appContext ?: return@launch
-                IpoNotificationManager.processSmartIpoAlerts(
-                    context = ctx,
-                    preferencesRepository = preferencesRepository,
-                    ipos = uiState.value.allIpos,
-                )
-            }
-        }
-    }
-
-    fun setGmpWatchRule(ipoId: String, minGmpPercent: Int?, maxGmpPercent: Int?) {
-        viewModelScope.launch {
-            preferencesRepository.setGmpWatchRule(ipoId, minGmpPercent, maxGmpPercent)
-            if (minGmpPercent != null || maxGmpPercent != null) {
                 val ctx = appContext ?: return@launch
                 IpoNotificationManager.processSmartIpoAlerts(
                     context = ctx,
@@ -871,10 +842,10 @@ class IpoBoardViewModel(
 
     private data class SyncStatus(
         val isRefreshing: Boolean,
-        val isRefreshingGmp: Boolean,
+        val isRefreshingCatalog: Boolean,
         val lastSyncedLabel: String,
-        val liveGmpSourcesLabel: String,
-        val gmpStatusMessage: String?,
+        val liveSourcesLabel: String,
+        val syncStatusMessage: String?,
     )
 
     override fun onCleared() {
@@ -884,13 +855,13 @@ class IpoBoardViewModel(
 
     private data class SyncMeta(
         val isRefreshing: Boolean,
-        val isRefreshingGmp: Boolean,
+        val isRefreshingCatalog: Boolean,
         val newsArticles: List<IpoNewsArticle>,
         val lastSyncedLabel: String,
         val dataUpdatedAtMs: Long,
         val isDataDelayed: Boolean,
-        val liveGmpSourcesLabel: String,
-        val gmpStatusMessage: String?,
+        val liveSourcesLabel: String,
+        val syncStatusMessage: String?,
         val subscriptionSourcesStatusLine: String?,
         val liveNewsSourcesLabel: String,
     )
@@ -900,7 +871,6 @@ class IpoBoardViewModel(
         val newsAlertCategories: Set<NewsCategory>,
         val unreadNewsCount: Int,
         val day3ReminderIpoIds: Set<String>,
-        val gmpWatchRules: Map<String, GmpWatchRule>,
     )
 
     private data class UxPrefsMeta(
@@ -925,7 +895,6 @@ class IpoBoardViewModel(
         val newsAlertCategories: Set<NewsCategory>,
         val unreadNewsCount: Int,
         val day3ReminderIpoIds: Set<String>,
-        val gmpWatchRules: Map<String, GmpWatchRule>,
         val bookmarkedIpoIds: Set<String>,
         val compactCardsEnabled: Boolean,
         val biometricLockEnabled: Boolean,

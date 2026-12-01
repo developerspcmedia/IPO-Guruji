@@ -39,13 +39,8 @@ import com.example.data.preferences.ThemePreference
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.AllotmentRepository
 import com.example.data.repository.DirectRegistrarAllotmentChecker
-import com.example.data.repository.FilingRejectionReason
-import com.example.data.repository.IpoFilingVerifier
 import com.example.data.repository.IpoNewsRepository
 import com.example.data.repository.IpoRepository
-import com.example.data.repository.LiveGmpQuote
-import com.example.data.repository.LiveGmpRepository
-import com.example.data.repository.LiveGmpSnapshot
 import com.example.data.repository.LiveSubscriptionRepository
 import com.example.data.repository.LiveSubscriptionSnapshot
 import com.example.data.repository.RegistrarAllotmentChecker
@@ -87,7 +82,6 @@ import com.example.ui.viewmodel.RadarSortMode
 import com.example.ui.viewmodel.SubscriptionSyncUiState
 import com.example.data.model.AllotmentWatchEntity
 import com.example.data.model.PrivateUserProfileEntity
-import com.example.data.preferences.GmpWatchRule
 import com.example.ui.screens.AllotmentProbabilityCalculator
 import com.example.ui.screens.CompareIposScreen
 import com.example.ui.screens.FreshVsOfsAnalyzer
@@ -132,7 +126,7 @@ class ExampleRobolectricTest {
         val catalog = IpoSeedData.createInitialCatalog()
         assertTrue(catalog.any { it.boardType == BoardType.MAINBOARD })
         assertTrue(catalog.any { it.boardType == BoardType.SME })
-        assertTrue(catalog.all { it.financialYears.size == 3 && it.gmpHistory.isNotEmpty() })
+        assertTrue(catalog.all { it.financialYears.size == 3 })
         assertTrue(catalog.all { it.logoUrl.startsWith("https://") && it.bannerImageUrl.startsWith("https://") })
         val news = IpoNewsCatalog.getLatestNews()
         assertTrue(
@@ -153,7 +147,6 @@ class ExampleRobolectricTest {
         try {
             val repo = IpoRepository(
                 ipoDao = db.ipoDao(),
-                liveGmpRepository = LiveGmpRepository(enableNetworkFetch = false),
             )
             repo.ensureSeeded()
 
@@ -178,252 +171,23 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `live gmp repository parses html tables investorgain json issue size and merges without duplicates`() {
-        val gmpRepo = LiveGmpRepository(enableNetworkFetch = false)
-        val ipoWatchHtml = """
-            <table>
-              <tr>
-                <th>IPO Name</th>
-                <th>Price</th>
-                <th>GMP</th>
-                <th>Date</th>
-                <th>Type</th>
-                <th>Status</th>
-              </tr>
-              <tr>
-                <td><a href="#">Crystal Crop Protection IPO</a></td>
-                <td>₹259-₹272</td>
-                <td><b>₹64</b> (23.5%)</td>
-                <td>17 Nov - 20 Nov</td>
-                <td>Mainboard</td>
-                <td>Open</td>
-              </tr>
-              <tr>
-                <td>Watrana Rentals SME IPO</td>
-                <td>₹245</td>
-                <td>+₹29</td>
-                <td>17 Nov - 23 Nov</td>
-                <td>NSE SME</td>
-                <td>Pre-Apply</td>
-              </tr>
-            </table>
-        """.trimIndent()
-        val chittorgarhHtml = """
-            <table>
-              <tr>
-                <th>Company Name</th>
-                <th>Open Date</th>
-                <th>Close Date</th>
-                <th>Listing Date</th>
-                <th>Issue Price</th>
-                <th>Issue Size (Cr)</th>
-                <th>Lot Size</th>
-              </tr>
-              <tr>
-                <td>Crystal Crop Protection Ltd</td>
-                <td>17 Nov 2026</td>
-                <td>20 Nov 2026</td>
-                <td>25 Nov 2026</td>
-                <td>₹272</td>
-                <td>₹801.43 Cr</td>
-                <td>55</td>
-              </tr>
-              <tr>
-                <td>ACME Solar Holdings Ltd</td>
-                <td>18 Nov 2026</td>
-                <td>21 Nov 2026</td>
-                <td>26 Nov 2026</td>
-                <td>₹289</td>
-                <td>₹2,900.00 Cr</td>
-                <td>51</td>
-              </tr>
-            </table>
-        """.trimIndent()
-
-        val ipoWatchQuotes = gmpRepo.parseHtmlGmpTables(ipoWatchHtml, sourceName = "IPOWatch", priorityRank = 2)
-        val chittorgarhQuotes = gmpRepo.parseHtmlGmpTables(chittorgarhHtml, sourceName = "Chittorgarh", priorityRank = 4)
-        assertEquals(2, ipoWatchQuotes.size)
-        assertEquals(2, chittorgarhQuotes.size)
-        assertEquals(801.43, chittorgarhQuotes[0].issueSizeCr, 0.01)
-        assertEquals(55, chittorgarhQuotes[0].lotSize)
-
-        val json = """
-            {
-              "reportTableData": [
-                {
-                  "Name": "<b>PhonePe Ltd</b> <span class='badge'>Pre-Apply</span>",
-                  "Price": "955",
-                  "GMP": "&#8377;225 (23.6%)",
-                  "Lot": "15",
-                  "Issue Size": "₹12,500 Cr",
-                  "Open": "24 Nov 2026",
-                  "Close": "26 Nov 2026",
-                  "~IPO_Category": "Mainboard"
-                },
-                {
-                  "Name": "ACME Solar",
-                  "Price": "275-289",
-                  "GMP": "₹32",
-                  "~IPO_Category": "Mainboard"
-                }
-              ]
-            }
-        """.trimIndent()
-        val jsonQuotes = gmpRepo.parseInvestorGainJson(json, sourceName = "InvestorGain", priorityRank = 1)
-        assertEquals(2, jsonQuotes.size)
-        assertEquals(12_500.0, jsonQuotes[0].issueSizeCr, 0.01)
-
-        val merged = gmpRepo.mergeQuotesWithoutDuplicates(ipoWatchQuotes + chittorgarhQuotes + jsonQuotes)
-        // Expected unique IPOs: PhonePe, ACME Solar (merged), Crystal Crop Protection (merged), Watrana Rentals = 4
-        assertEquals(4, merged.size)
-
-        val crystalMerged = merged.first { it.companyName.contains("Crystal Crop", ignoreCase = true) }
-        assertEquals(64, crystalMerged.gmpRupees)
-        assertEquals(801.43, crystalMerged.issueSizeCr, 0.01)
-        assertEquals(55, crystalMerged.lotSize)
-        assertEquals("25 Nov 2026", crystalMerged.listingDate)
-
-        val acmeMerged = merged.first { it.companyName.contains("ACME Solar", ignoreCase = true) }
-        assertEquals(32, acmeMerged.gmpRupees)
-        assertEquals(2_900.0, acmeMerged.issueSizeCr, 0.01)
-        assertEquals(51, acmeMerged.lotSize)
-    }
-
-    @Test
-    fun `repository replaces stale seed catalog when live multi-source snapshot arrives with zero repeats`() = runTest {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val db = Room.inMemoryDatabaseBuilder(context, IpoDatabase::class.java)
-            .allowMainThreadQueries()
-            .build()
-        try {
-            val gmpRepo = LiveGmpRepository(enableNetworkFetch = false)
-            val repo = IpoRepository(ipoDao = db.ipoDao(), liveGmpRepository = gmpRepo)
-            repo.ensureSeeded()
-
-            val liveQuotes = gmpRepo.mergeQuotesWithoutDuplicates(
-                listOf(
-                    LiveGmpQuote(
-                        companyName = "Zinka Logistics Solution Ltd",
-                        normalizedKey = gmpRepo.normalizeCompanyKey("Zinka Logistics Solution Ltd"),
-                        gmpRupees = 44,
-                        priceLow = 259,
-                        priceHigh = 273,
-                        lotSize = 54,
-                        issueSizeCr = 1114.72,
-                        openDate = "13 Nov 2026",
-                        closeDate = "18 Nov 2026",
-                        listingDate = "21 Nov 2026",
-                        boardType = BoardType.MAINBOARD,
-                        status = IpoStatus.LIVE,
-                        sourceName = "InvestorGain",
-                        priorityRank = 1,
-                    ),
-                    LiveGmpQuote(
-                        companyName = "Zinka Logistics",
-                        normalizedKey = gmpRepo.normalizeCompanyKey("Zinka Logistics"),
-                        gmpRupees = 40,
-                        priceLow = 259,
-                        priceHigh = 273,
-                        boardType = BoardType.MAINBOARD,
-                        status = IpoStatus.LIVE,
-                        sourceName = "IPOWatch",
-                        priorityRank = 2,
-                    ),
-                    LiveGmpQuote(
-                        companyName = "Enviro Infra Engineers Ltd",
-                        normalizedKey = gmpRepo.normalizeCompanyKey("Enviro Infra Engineers Ltd"),
-                        gmpRupees = 52,
-                        priceLow = 140,
-                        priceHigh = 148,
-                        lotSize = 101,
-                        issueSizeCr = 650.43,
-                        openDate = "22 Nov 2026",
-                        closeDate = "26 Nov 2026",
-                        listingDate = "29 Nov 2026",
-                        boardType = BoardType.MAINBOARD,
-                        status = IpoStatus.PRE_APPLY,
-                        sourceName = "InvestorGain",
-                        priorityRank = 1,
-                    ),
-                    LiveGmpQuote(
-                        companyName = "Enviro Infra Engineers",
-                        normalizedKey = gmpRepo.normalizeCompanyKey("Enviro Infra Engineers"),
-                        gmpRupees = 50,
-                        priceLow = 140,
-                        priceHigh = 148,
-                        lotSize = 101,
-                        issueSizeCr = 650.43,
-                        openDate = "22 Nov 2026",
-                        closeDate = "26 Nov 2026",
-                        boardType = BoardType.MAINBOARD,
-                        status = IpoStatus.PRE_APPLY,
-                        sourceName = "Chittorgarh",
-                        priorityRank = 4,
-                    ),
-                    LiveGmpQuote(
-                        companyName = "C2C Advanced Systems Ltd",
-                        normalizedKey = gmpRepo.normalizeCompanyKey("C2C Advanced Systems Ltd"),
-                        gmpRupees = 245,
-                        priceLow = 214,
-                        priceHigh = 226,
-                        lotSize = 600,
-                        issueSizeCr = 99.07,
-                        openDate = "22 Nov 2026",
-                        closeDate = "26 Nov 2026",
-                        boardType = BoardType.SME,
-                        status = IpoStatus.PRE_APPLY,
-                        sourceName = "Chittorgarh",
-                        priorityRank = 4,
-                    ),
-                    LiveGmpQuote(
-                        companyName = "C2C Advanced Systems",
-                        normalizedKey = gmpRepo.normalizeCompanyKey("C2C Advanced Systems"),
-                        gmpRupees = 240,
-                        priceLow = 214,
-                        priceHigh = 226,
-                        lotSize = 600,
-                        issueSizeCr = 99.07,
-                        openDate = "22 Nov 2026",
-                        closeDate = "26 Nov 2026",
-                        boardType = BoardType.SME,
-                        status = IpoStatus.PRE_APPLY,
-                        sourceName = "IPOWatch",
-                        priorityRank = 2,
-                    ),
-                ),
-            )
-
-            repo.applySnapshotToDatabase(
-                existingById = db.ipoDao().getAllSnapshot().associateBy { it.id },
-                gmpSnapshot = LiveGmpSnapshot(
-                    quotesByKey = liveQuotes.associateBy { it.normalizedKey },
-                    allQuotes = liveQuotes,
-                    activeSources = listOf("InvestorGain", "IPOWatch", "Chittorgarh"),
-                    syncedAtTime = "10:15 AM",
-                ),
-            )
-
-            val saved = repo.observeAllIpos().first()
-            assertEquals(3, saved.size)
-            assertEquals(1, saved.count { it.companyName.contains("Zinka", ignoreCase = true) })
-            assertEquals(1114.72, saved.first { it.companyName.contains("Zinka", ignoreCase = true) }.issueSizeCr, 0.01)
-            assertFalse(saved.any { it.id == "crystal-crop-protection" })
-        } finally {
-            db.close()
-        }
-    }
-
-    @Test
-    fun `news repository parses live rss xml and links matching ipos`() = runTest {
+    fun `news repository parses live rss xml links matching ipos and filters out GMP headlines`() = runTest {
         val rssXml = """
             <?xml version="1.0" encoding="UTF-8"?>
             <rss version="2.0">
               <channel>
                 <item>
+                  <title>PhonePe IPO price band set ahead of Mainboard opening - Economic Times</title>
+                  <link>https://economictimes.indiatimes.com/markets/ipos/phonepe-price-band</link>
+                  <description>PhonePe Ltd sets official price band for Rs 12,500 Cr issue on NSE and BSE.</description>
+                  <pubDate>Mon, 17 Nov 2026 09:30:00 GMT</pubDate>
+                  <source>Google News India IPO</source>
+                </item>
+                <item>
                   <title>PhonePe IPO GMP jumps ahead of Mainboard opening - Economic Times</title>
                   <link>https://economictimes.indiatimes.com/markets/ipos/phonepe-gmp</link>
-                  <description>PhonePe Ltd sets price band for Rs 12,500 Cr issue with strong GMP.</description>
-                  <pubDate>Mon, 17 Nov 2026 09:30:00 GMT</pubDate>
+                  <description>Grey market premium buzz for PhonePe Ltd.</description>
+                  <pubDate>Mon, 17 Nov 2026 09:35:00 GMT</pubDate>
                   <source>Google News India IPO</source>
                 </item>
               </channel>
@@ -438,10 +202,10 @@ class ExampleRobolectricTest {
         )
         assertEquals(1, parsed.size)
         val article = parsed.first()
-        assertEquals("PhonePe IPO GMP jumps ahead of Mainboard opening", article.title)
+        assertEquals("PhonePe IPO price band set ahead of Mainboard opening", article.title)
         assertEquals("Economic Times", article.source)
         assertEquals("phonepe-india", article.linkedIpoId)
-        assertEquals("https://economictimes.indiatimes.com/markets/ipos/phonepe-gmp", article.articleUrl)
+        assertEquals("https://economictimes.indiatimes.com/markets/ipos/phonepe-price-band", article.articleUrl)
     }
 
     @Test
@@ -463,7 +227,7 @@ class ExampleRobolectricTest {
             testTag = "company_logo_${sample.shortCode}",
             useUnmergedTree = true,
         ).assertIsDisplayed()
-        composeTestRule.onNodeWithText("Listing: ${sample.listingDate}").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("card_primary_metric_${sample.id}", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithText("Issue Size").assertIsDisplayed()
         composeTestRule.onNodeWithText("OPEN").assertIsDisplayed()
         composeTestRule.onNodeWithTag("watchlist_btn_${sample.id}").assertDoesNotExist()
@@ -496,7 +260,6 @@ class ExampleRobolectricTest {
             .build()
         val repo = IpoRepository(
             ipoDao = db.ipoDao(),
-            liveGmpRepository = LiveGmpRepository(enableNetworkFetch = false),
         )
         val prefs = UserPreferencesRepository(context)
         val viewModel = IpoBoardViewModel(
@@ -522,7 +285,7 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("open_watchlist_button").assertDoesNotExist()
         composeTestRule.onNodeWithTag("share_board_button").assertIsDisplayed()
 
-        composeTestRule.onNodeWithTag("refresh_gmp_button").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("refresh_catalog_button").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("timeline_tab_upcoming").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
@@ -566,7 +329,6 @@ class ExampleRobolectricTest {
             .build()
         val repo = IpoRepository(
             ipoDao = db.ipoDao(),
-            liveGmpRepository = LiveGmpRepository(enableNetworkFetch = false),
         )
         val prefs = UserPreferencesRepository(context)
         val viewModel = IpoBoardViewModel(
@@ -628,7 +390,7 @@ class ExampleRobolectricTest {
         }
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText(sample.companyName).assertIsDisplayed()
-        composeTestRule.onNodeWithTag("detail_refresh_gmp_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("detail_refresh_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("detail_watchlist_button").assertDoesNotExist()
         composeTestRule.onNodeWithTag("company_banner_image").assertIsDisplayed()
         composeTestRule.onNodeWithTag("company_logo_${sample.shortCode}").assertIsDisplayed()
@@ -654,7 +416,6 @@ class ExampleRobolectricTest {
             .build()
         val repo = IpoRepository(
             ipoDao = db.ipoDao(),
-            liveGmpRepository = LiveGmpRepository(enableNetworkFetch = false),
         )
         val prefs = UserPreferencesRepository(context)
         val viewModel = IpoBoardViewModel(
@@ -741,7 +502,7 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `buildIpoShareMessage formats offer dates gmp and subscription details`() {
+    fun `buildIpoShareMessage formats official offer dates price band and subscription details without GMP`() {
         val sample = IpoSeedData.createInitialCatalog().first()
         val message = buildIpoShareMessage(sample)
         assertTrue(message.contains(sample.companyName))
@@ -749,8 +510,8 @@ class ExampleRobolectricTest {
         assertTrue(message.contains(sample.closeDate))
         assertTrue(message.contains(sample.listingDate))
         assertTrue(message.contains("₹${sample.priceLow}–₹${sample.priceHigh}"))
-        assertTrue(message.contains("Latest GMP:"))
-        assertTrue(message.contains("Est. Listing"))
+        assertFalse(message.contains("GMP", ignoreCase = true))
+        assertFalse(message.contains("Est. Listing", ignoreCase = true))
     }
 
     @Test
@@ -791,7 +552,6 @@ class ExampleRobolectricTest {
             .build()
         val repo = IpoRepository(
             ipoDao = db.ipoDao(),
-            liveGmpRepository = LiveGmpRepository(enableNetworkFetch = false),
         )
         val prefs = UserPreferencesRepository(context)
         val viewModel = IpoBoardViewModel(
@@ -990,7 +750,6 @@ class ExampleRobolectricTest {
             .build()
         val repo = IpoRepository(
             ipoDao = db.ipoDao(),
-            liveGmpRepository = LiveGmpRepository(enableNetworkFetch = false),
         )
         val prefs = UserPreferencesRepository(context)
         val viewModel = IpoBoardViewModel(
@@ -1134,7 +893,6 @@ class ExampleRobolectricTest {
             .build()
         val repo = IpoRepository(
             ipoDao = db.ipoDao(),
-            liveGmpRepository = LiveGmpRepository(enableNetworkFetch = false),
         )
         val prefs = UserPreferencesRepository(context)
         val viewModel = IpoBoardViewModel(
@@ -1166,15 +924,13 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("timeline_tab_listed").assertIsDisplayed()
         assertEquals(BoardTimelineTab.CURRENT, viewModel.uiState.value.timelineTab)
 
-        // Scroll the first card fully into view and verify highlighted Start/Close Date boxes, GMP & CTA
+        // Scroll the first card fully into view and verify highlighted Start/Close Date boxes, official metrics & CTA
         composeTestRule.onNodeWithTag("ipo_lazy_column")
             .performScrollToNode(hasTestTag("ipo_card_crystal-crop-protection"))
         composeTestRule.onNodeWithTag("start_date_box_crystal-crop-protection").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("close_date_box_crystal-crop-protection").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("gmp_value_crystal-crop-protection").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("Offer Price", useUnmergedTree = true).assertDoesNotExist()
-        composeTestRule.onNodeWithText("Lot Size", useUnmergedTree = true).assertDoesNotExist()
-        composeTestRule.onNodeWithText("Subs", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("card_primary_metric_crystal-crop-protection").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("card_secondary_metric_crystal-crop-protection").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Issue Size", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("card_cta_crystal-crop-protection")
             .performScrollTo()
@@ -1306,14 +1062,15 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithText("Allotment*").assertIsDisplayed()
         composeTestRule.onNodeWithText("Listing*").assertIsDisplayed()
 
-        // 2. Live Subscription & Expected Premium cards
+        // 2. Live Subscription & Public Data Notice
+        composeTestRule.onNodeWithTag("detail_lazy_column")
+            .performScrollToNode(hasTestTag("ipo_detail_public_data_note"))
+        composeTestRule.onNodeWithText("Data from public sources. Not investment advice.").assertIsDisplayed()
+
         composeTestRule.onNodeWithTag("detail_lazy_column")
             .performScrollToNode(hasTestTag("live_subscription_card"))
         composeTestRule.onNodeWithText("Live Subscription").assertIsDisplayed()
-
-        composeTestRule.onNodeWithTag("detail_lazy_column")
-            .performScrollToNode(hasTestTag("expected_premium_card"))
-        composeTestRule.onNodeWithText("Expected Premium").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("expected_premium_card").assertDoesNotExist()
 
         // 3. Applications Reserved + Middle Mobile Banner Ad (collapsed to 0px when no ad loaded)
         composeTestRule.onNodeWithTag("detail_lazy_column")
@@ -1350,7 +1107,6 @@ class ExampleRobolectricTest {
             .build()
         val repo = IpoRepository(
             ipoDao = db.ipoDao(),
-            liveGmpRepository = LiveGmpRepository(enableNetworkFetch = false),
         )
         val prefs = UserPreferencesRepository(context)
         val viewModel = IpoBoardViewModel(
@@ -1399,173 +1155,7 @@ class ExampleRobolectricTest {
         db.close()
     }
 
-    @Test
-    fun `listed ipos from live sources are parsed and preserved alongside active ipos for the Listed tab`() = runTest {
-        val gmpRepo = LiveGmpRepository(enableNetworkFetch = false)
 
-        // 1. InvestorGain Listed JSON with L@ listing badge, confirmed Lot Size, and blank/dash GMP
-        val listedJson = """
-            {
-              "reportTableData": [
-                {
-                  "Name": "<b>Swiggy Ltd</b> <span class='badge'>L@420</span>",
-                  "Price": "390",
-                  "GMP": "--",
-                  "Lot": "38",
-                  "Issue Size": "₹11,327 Cr",
-                  "Close": "08-Nov-2026",
-                  "Listing": "13-Nov-2026",
-                  "~IPO_Category": "Mainboard"
-                }
-              ]
-            }
-        """.trimIndent()
-        val parsedJsonListed = gmpRepo.parseInvestorGainJson(
-            rawJson = listedJson,
-            sourceName = "InvestorGain Listed",
-            priorityRank = 8,
-            defaultStatus = IpoStatus.CLOSED,
-        )
-        assertEquals(1, parsedJsonListed.size)
-        assertEquals(IpoStatus.CLOSED, parsedJsonListed[0].status)
-        assertEquals(390, parsedJsonListed[0].priceHigh)
-        assertEquals(30, parsedJsonListed[0].gmpRupees) // 420 - 390 listing gain
-
-        // 2. Chittorgarh Listed IPO Performance HTML table without GMP column (with confirmed Lot Size)
-        val chittorgarhListedHtml = """
-            <table>
-              <tr>
-                <th>Company Name</th>
-                <th>Listing Date</th>
-                <th>Issue Price</th>
-                <th>Listing Price</th>
-                <th>Lot Size</th>
-                <th>Issue Size (Cr)</th>
-              </tr>
-              <tr>
-                <td>Sagility India Ltd</td>
-                <td>12 Nov 2026</td>
-                <td>₹30</td>
-                <td>₹31.06</td>
-                <td>500</td>
-                <td>₹2,106.60 Cr</td>
-              </tr>
-              <tr>
-                <td>ACME Solar Holdings Ltd</td>
-                <td>13 Nov 2026</td>
-                <td>₹289</td>
-                <td>₹259</td>
-                <td>51</td>
-                <td>₹2,900.00 Cr</td>
-              </tr>
-            </table>
-        """.trimIndent()
-        val parsedHtmlListed = gmpRepo.parseHtmlGmpTables(
-            html = chittorgarhListedHtml,
-            sourceName = "Chittorgarh Listed",
-            priorityRank = 10,
-            defaultStatus = IpoStatus.CLOSED,
-        )
-        assertEquals(2, parsedHtmlListed.size)
-        assertTrue(parsedHtmlListed.all { it.status == IpoStatus.CLOSED })
-        assertEquals("12 Nov 2026", parsedHtmlListed[0].listingDate)
-
-        // Independent corroborating source records for Listed IPOs (multi-source verification)
-        val ipoWatchListedCorroboration = listOf(
-            LiveGmpQuote(
-                companyName = "Swiggy Ltd",
-                normalizedKey = gmpRepo.normalizeCompanyKey("Swiggy Ltd"),
-                gmpRupees = 30,
-                priceLow = 390,
-                priceHigh = 390,
-                lotSize = 38,
-                issueSizeCr = 11327.0,
-                listingDate = "13 Nov 2026",
-                boardType = BoardType.MAINBOARD,
-                status = IpoStatus.CLOSED,
-                sourceName = "IPOWatch Listed",
-                priorityRank = 12,
-            ),
-            LiveGmpQuote(
-                companyName = "Sagility India Ltd",
-                normalizedKey = gmpRepo.normalizeCompanyKey("Sagility India Ltd"),
-                gmpRupees = 1,
-                priceLow = 30,
-                priceHigh = 30,
-                lotSize = 500,
-                issueSizeCr = 2106.60,
-                listingDate = "12 Nov 2026",
-                boardType = BoardType.MAINBOARD,
-                status = IpoStatus.CLOSED,
-                sourceName = "IPOWatch Listed",
-                priorityRank = 12,
-            ),
-            LiveGmpQuote(
-                companyName = "ACME Solar Holdings Ltd",
-                normalizedKey = gmpRepo.normalizeCompanyKey("ACME Solar Holdings Ltd"),
-                gmpRupees = -30,
-                priceLow = 289,
-                priceHigh = 289,
-                lotSize = 51,
-                issueSizeCr = 2900.0,
-                listingDate = "13 Nov 2026",
-                boardType = BoardType.MAINBOARD,
-                status = IpoStatus.CLOSED,
-                sourceName = "IPOWatch Listed",
-                priorityRank = 12,
-            ),
-        )
-
-        // 3. Even when 30 verified active IPOs arrive simultaneously, Listed IPOs are never truncated out
-        val manyActiveQuotes = (1..30).map { i ->
-            LiveGmpQuote(
-                companyName = "Active Alpha Company $i Ltd",
-                normalizedKey = "activealphacompany$i",
-                gmpRupees = 20 + i,
-                priceLow = 100,
-                priceHigh = 110,
-                lotSize = 120,
-                issueSizeCr = 500.0,
-                openDate = "19 Nov 2026",
-                closeDate = "24 Nov 2026",
-                listingDate = "29 Nov 2026",
-                boardType = BoardType.MAINBOARD,
-                status = IpoStatus.LIVE,
-                sourceName = "InvestorGain • Chittorgarh",
-                priorityRank = 1,
-            )
-        }
-        val combinedQuotes = gmpRepo.mergeQuotesWithoutDuplicates(
-            manyActiveQuotes + parsedJsonListed + parsedHtmlListed + ipoWatchListedCorroboration,
-        )
-
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val db = Room.inMemoryDatabaseBuilder(context, IpoDatabase::class.java)
-            .allowMainThreadQueries()
-            .build()
-        try {
-            val repo = IpoRepository(ipoDao = db.ipoDao(), liveGmpRepository = gmpRepo)
-            repo.applySnapshotToDatabase(
-                existingById = emptyMap(),
-                gmpSnapshot = LiveGmpSnapshot(
-                    quotesByKey = combinedQuotes.associateBy { it.normalizedKey },
-                    allQuotes = combinedQuotes,
-                    activeSources = listOf("InvestorGain", "InvestorGain Listed", "Chittorgarh Listed"),
-                    syncedAtTime = "10:30 AM",
-                ),
-            )
-            val persisted = repo.observeAllIpos().first()
-            val persistedListed = persisted.filter {
-                IpoDateUtils.isCloseDatePassed(it.closeDate, it.status, listingDate = it.listingDate)
-            }
-            assertEquals(3, persistedListed.size)
-            assertTrue(persistedListed.any { it.companyName.contains("Swiggy", ignoreCase = true) })
-            assertTrue(persistedListed.any { it.companyName.contains("Sagility", ignoreCase = true) })
-            assertTrue(persistedListed.any { it.companyName.contains("ACME Solar", ignoreCase = true) })
-        } finally {
-            db.close()
-        }
-    }
 
     @Test
     fun `settings bottom sheet hides admob revenue setup box`() {
@@ -1589,8 +1179,9 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `listed tab ipo card shows Listed label instead of Listing`() {
+    fun `listed tab ipo card shows Listed On footer and Issue Price plus Listing Price`() {
         val listedIpo = IpoSeedData.createInitialCatalog().first { it.status == IpoStatus.CLOSED }
+            .copy(listingPrice = 152.0)
         composeTestRule.setContent {
             IpoPulseTheme {
                 IpoCard(
@@ -1602,8 +1193,9 @@ class ExampleRobolectricTest {
             }
         }
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("Listed: ${listedIpo.listingDate}").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Listing: ${listedIpo.listingDate}").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Listed On", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Issue Price", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Listing Price", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test
@@ -1615,7 +1207,6 @@ class ExampleRobolectricTest {
         try {
             val repo = IpoRepository(
                 ipoDao = db.ipoDao(),
-                liveGmpRepository = LiveGmpRepository(enableNetworkFetch = false),
             )
             val prefs = UserPreferencesRepository(context)
             val viewModel = IpoBoardViewModel(
@@ -1768,7 +1359,6 @@ class ExampleRobolectricTest {
         try {
             val repo = IpoRepository(
                 ipoDao = db.ipoDao(),
-                liveGmpRepository = LiveGmpRepository(enableNetworkFetch = false),
             )
             val allotmentRepo = AllotmentRepository(
                 allotmentDao = db.allotmentDao(),
@@ -1889,7 +1479,6 @@ class ExampleRobolectricTest {
         try {
             val repo = IpoRepository(
                 ipoDao = db.ipoDao(),
-                liveGmpRepository = LiveGmpRepository(enableNetworkFetch = false),
             )
             val allotmentRepo = AllotmentRepository(
                 allotmentDao = db.allotmentDao(),
@@ -1946,311 +1535,7 @@ class ExampleRobolectricTest {
         }
     }
 
-    @Test
-    fun `multi-source verifier excludes single-source and unconfirmed ipos and keeps only confirmed filings`() = runTest {
-        val gmpRepo = LiveGmpRepository(enableNetworkFetch = false)
-        val refMs = IpoDateUtils.parseFlexibleDateMs("19 Nov 2026")!!
 
-        // 1. Official NSE JSON parses equity IPO filing and skips Debt/NCD issues
-        val nseJson = """
-            [
-              {
-                "symbol": "CRYSTALCROP",
-                "companyName": "Crystal Crop Protection Limited",
-                "series": "EQ",
-                "issueStartDate": "18-Nov-2026",
-                "issueEndDate": "20-Nov-2026",
-                "issuePrice": "259-272",
-                "minBidQuantity": "55",
-                "issueSize": "801.43 Cr",
-                "status": "Active"
-              },
-              {
-                "symbol": "NCD2026",
-                "companyName": "Sample Finance NCD Bond",
-                "series": "DEBT",
-                "issueStartDate": "18-Nov-2026",
-                "issueEndDate": "22-Nov-2026",
-                "issuePrice": "1000",
-                "minBidQuantity": "10",
-                "issueSize": "500 Cr"
-              }
-            ]
-        """.trimIndent()
-        val nseQuotes = gmpRepo.parseNseIpoJson(nseJson)
-        assertEquals(1, nseQuotes.size)
-        assertEquals("Crystal Crop Protection Limited", nseQuotes[0].companyName)
-        assertEquals(55, nseQuotes[0].lotSize)
-        assertEquals(801.43, nseQuotes[0].issueSizeCr, 0.01)
-        assertEquals(setOf("NSE India"), nseQuotes[0].verifiedProviders)
-
-        // 2. Build a mix of valid multi-source confirmed filings AND invalid/unconfirmed candidates:
-        val rawQuotes = listOf(
-            // VALID #1: Cross-verified across NSE India + InvestorGain (confirmed lot, issue size, price, dates)
-            nseQuotes[0],
-            LiveGmpQuote(
-                companyName = "Crystal Crop Protection Ltd",
-                normalizedKey = gmpRepo.normalizeCompanyKey("Crystal Crop Protection Ltd"),
-                gmpRupees = 52,
-                priceLow = 259,
-                priceHigh = 272,
-                lotSize = 55,
-                issueSizeCr = 801.43,
-                openDate = "18 Nov 2026",
-                closeDate = "20 Nov 2026",
-                boardType = BoardType.MAINBOARD,
-                status = IpoStatus.LIVE,
-                sourceName = "InvestorGain",
-                priorityRank = 1,
-            ),
-            // VALID #2: Cross-verified across IPOWatch + Chittorgarh (each contributing verified fields)
-            LiveGmpQuote(
-                companyName = "Apex Precision Systems Ltd",
-                normalizedKey = gmpRepo.normalizeCompanyKey("Apex Precision Systems Ltd"),
-                gmpRupees = 45,
-                priceLow = 190,
-                priceHigh = 200,
-                lotSize = 75,
-                issueSizeCr = 0.0, // IPOWatch missing size; Chittorgarh confirms it below
-                openDate = "20 Nov 2026",
-                closeDate = "24 Nov 2026",
-                boardType = BoardType.MAINBOARD,
-                status = IpoStatus.PRE_APPLY,
-                sourceName = "IPOWatch",
-                priorityRank = 2,
-            ),
-            LiveGmpQuote(
-                companyName = "Apex Precision Systems",
-                normalizedKey = gmpRepo.normalizeCompanyKey("Apex Precision Systems"),
-                gmpRupees = 40,
-                priceLow = 190,
-                priceHigh = 200,
-                lotSize = 75,
-                issueSizeCr = 620.5,
-                openDate = "20 Nov 2026",
-                closeDate = "24 Nov 2026",
-                boardType = BoardType.MAINBOARD,
-                status = IpoStatus.PRE_APPLY,
-                sourceName = "Chittorgarh",
-                priorityRank = 4,
-            ),
-            // VALID #3: Cross-verified SME across InvestorGain + IPO Central
-            LiveGmpQuote(
-                companyName = "Kaveri Micro Circuits Ltd",
-                normalizedKey = gmpRepo.normalizeCompanyKey("Kaveri Micro Circuits Ltd"),
-                gmpRupees = 30,
-                priceLow = 110,
-                priceHigh = 118,
-                lotSize = 1200,
-                issueSizeCr = 54.2,
-                openDate = "21 Nov 2026",
-                closeDate = "25 Nov 2026",
-                boardType = BoardType.SME,
-                status = IpoStatus.PRE_APPLY,
-                sourceName = "InvestorGain",
-                priorityRank = 1,
-            ),
-            LiveGmpQuote(
-                companyName = "Kaveri Micro Circuits",
-                normalizedKey = gmpRepo.normalizeCompanyKey("Kaveri Micro Circuits"),
-                gmpRupees = 28,
-                priceLow = 110,
-                priceHigh = 118,
-                lotSize = 1200,
-                issueSizeCr = 54.2,
-                openDate = "21 Nov 2026",
-                closeDate = "25 Nov 2026",
-                boardType = BoardType.SME,
-                status = IpoStatus.PRE_APPLY,
-                sourceName = "IPO Central",
-                priorityRank = 3,
-            ),
-            // REJECTED #1: Single source only (even with all details)
-            LiveGmpQuote(
-                companyName = "Solo Source Ventures Ltd",
-                normalizedKey = gmpRepo.normalizeCompanyKey("Solo Source Ventures Ltd"),
-                gmpRupees = 80,
-                priceLow = 300,
-                priceHigh = 320,
-                lotSize = 46,
-                issueSizeCr = 900.0,
-                openDate = "20 Nov 2026",
-                closeDate = "24 Nov 2026",
-                boardType = BoardType.MAINBOARD,
-                status = IpoStatus.LIVE,
-                sourceName = "IPOWatch",
-                priorityRank = 2,
-            ),
-            // REJECTED #2: Two pages on the SAME provider (InvestorGain + InvestorGain Web = still 1 provider)
-            LiveGmpQuote(
-                companyName = "Same Site Duplicate Corp",
-                normalizedKey = gmpRepo.normalizeCompanyKey("Same Site Duplicate Corp"),
-                gmpRupees = 25,
-                priceLow = 100,
-                priceHigh = 105,
-                lotSize = 140,
-                issueSizeCr = 410.0,
-                openDate = "20 Nov 2026",
-                closeDate = "24 Nov 2026",
-                boardType = BoardType.MAINBOARD,
-                status = IpoStatus.LIVE,
-                sourceName = "InvestorGain",
-                priorityRank = 1,
-            ),
-            LiveGmpQuote(
-                companyName = "Same Site Duplicate Corp",
-                normalizedKey = gmpRepo.normalizeCompanyKey("Same Site Duplicate Corp"),
-                gmpRupees = 25,
-                priceLow = 100,
-                priceHigh = 105,
-                lotSize = 140,
-                issueSizeCr = 410.0,
-                openDate = "20 Nov 2026",
-                closeDate = "24 Nov 2026",
-                boardType = BoardType.MAINBOARD,
-                status = IpoStatus.LIVE,
-                sourceName = "InvestorGain Web",
-                priorityRank = 7,
-            ),
-            // REJECTED #3: Multi-source BUT Lot Size not confirmed (0)
-            LiveGmpQuote(
-                companyName = "No Lot Size Holdings Ltd",
-                normalizedKey = gmpRepo.normalizeCompanyKey("No Lot Size Holdings Ltd"),
-                gmpRupees = 15,
-                priceLow = 200,
-                priceHigh = 210,
-                lotSize = 0,
-                issueSizeCr = 750.0,
-                openDate = "21 Nov 2026",
-                closeDate = "25 Nov 2026",
-                boardType = BoardType.MAINBOARD,
-                status = IpoStatus.PRE_APPLY,
-                sourceName = "InvestorGain • Chittorgarh",
-                priorityRank = 1,
-            ),
-            // REJECTED #4: Multi-source BUT Issue Size not confirmed (0.0)
-            LiveGmpQuote(
-                companyName = "No Issue Size Tech Ltd",
-                normalizedKey = gmpRepo.normalizeCompanyKey("No Issue Size Tech Ltd"),
-                gmpRupees = 22,
-                priceLow = 180,
-                priceHigh = 190,
-                lotSize = 78,
-                issueSizeCr = 0.0,
-                openDate = "21 Nov 2026",
-                closeDate = "25 Nov 2026",
-                boardType = BoardType.MAINBOARD,
-                status = IpoStatus.PRE_APPLY,
-                sourceName = "InvestorGain • IPOWatch",
-                priorityRank = 1,
-            ),
-            // REJECTED #5: Multi-source BUT Schedule dates TBA / unconfirmed (unfiled RHP)
-            LiveGmpQuote(
-                companyName = "Unconfirmed Dates Infra Ltd",
-                normalizedKey = gmpRepo.normalizeCompanyKey("Unconfirmed Dates Infra Ltd"),
-                gmpRupees = 18,
-                priceLow = 150,
-                priceHigh = 160,
-                lotSize = 90,
-                issueSizeCr = 500.0,
-                openDate = "TBA",
-                closeDate = "TBA",
-                boardType = BoardType.MAINBOARD,
-                status = IpoStatus.UPCOMING,
-                sourceName = "InvestorGain • Chittorgarh",
-                priorityRank = 1,
-            ),
-            // REJECTED #6: Rumored / DRHP-only unfiled IPO
-            LiveGmpQuote(
-                companyName = "Speculated Draft Only Co",
-                normalizedKey = gmpRepo.normalizeCompanyKey("Speculated Draft Only Co"),
-                gmpRupees = 10,
-                priceLow = 100,
-                priceHigh = 110,
-                lotSize = 100,
-                issueSizeCr = 300.0,
-                openDate = "21 Nov 2026",
-                closeDate = "25 Nov 2026",
-                boardType = BoardType.MAINBOARD,
-                status = IpoStatus.UPCOMING,
-                sourceName = "InvestorGain • IPOWatch",
-                priorityRank = 1,
-                isUnconfirmedOrRumored = true,
-            ),
-        )
-
-        val merged = gmpRepo.mergeQuotesWithoutDuplicates(rawQuotes)
-        val singleSourceCheck = IpoFilingVerifier.verifyQuote(
-            merged.first { it.companyName.contains("Solo Source") },
-            referenceTimeMs = refMs,
-        )
-        assertFalse(singleSourceCheck.isVerified)
-        assertTrue(FilingRejectionReason.SINGLE_SOURCE_ONLY in singleSourceCheck.rejectionReasons)
-
-        val sameSiteCheck = IpoFilingVerifier.verifyQuote(
-            merged.first { it.companyName.contains("Same Site Duplicate") },
-            referenceTimeMs = refMs,
-        )
-        assertFalse(sameSiteCheck.isVerified)
-        assertEquals(setOf("InvestorGain"), sameSiteCheck.verifiedProviders)
-
-        val noLotCheck = IpoFilingVerifier.verifyQuote(
-            merged.first { it.companyName.contains("No Lot Size") },
-            referenceTimeMs = refMs,
-        )
-        assertFalse(noLotCheck.isVerified)
-        assertTrue(FilingRejectionReason.UNCONFIRMED_LOT_SIZE in noLotCheck.rejectionReasons)
-
-        val noSizeCheck = IpoFilingVerifier.verifyQuote(
-            merged.first { it.companyName.contains("No Issue Size") },
-            referenceTimeMs = refMs,
-        )
-        assertFalse(noSizeCheck.isVerified)
-        assertTrue(FilingRejectionReason.UNCONFIRMED_ISSUE_SIZE in noSizeCheck.rejectionReasons)
-
-        val noDatesCheck = IpoFilingVerifier.verifyQuote(
-            merged.first { it.companyName.contains("Unconfirmed Dates") },
-            referenceTimeMs = refMs,
-        )
-        assertFalse(noDatesCheck.isVerified)
-        assertTrue(FilingRejectionReason.UNCONFIRMED_SCHEDULE in noDatesCheck.rejectionReasons)
-
-        // Persist through IpoRepository and assert ONLY the 3 multi-source confirmed filings are stored
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val db = Room.inMemoryDatabaseBuilder(context, IpoDatabase::class.java)
-            .allowMainThreadQueries()
-            .build()
-        try {
-            val repo = IpoRepository(ipoDao = db.ipoDao(), liveGmpRepository = gmpRepo)
-            val summary = repo.applySnapshotToDatabase(
-                existingById = emptyMap(),
-                gmpSnapshot = LiveGmpSnapshot(
-                    quotesByKey = merged.associateBy { it.normalizedKey },
-                    allQuotes = merged,
-                    activeSources = listOf("NSE India", "InvestorGain", "IPOWatch", "Chittorgarh", "IPO Central"),
-                    syncedAtTime = "08:15 PM",
-                ),
-            )
-            assertEquals(5, summary.excludedUnconfirmedCount)
-
-            val saved = repo.observeAllIpos().first()
-            assertEquals(4, saved.size)
-            assertTrue(saved.any { it.companyName.contains("Crystal Crop") })
-            assertTrue(saved.any { it.companyName.contains("Apex Precision") })
-            assertTrue(saved.any { it.companyName.contains("Kaveri Micro") })
-            assertTrue(saved.any { it.companyName.contains("Unconfirmed Dates") })
-            assertFalse(saved.any { it.companyName.contains("Solo Source") })
-            assertFalse(saved.any { it.companyName.contains("Same Site Duplicate") })
-            assertFalse(saved.any { it.companyName.contains("No Lot Size") })
-            assertFalse(saved.any { it.companyName.contains("No Issue Size") })
-            assertFalse(saved.any { it.companyName.contains("Speculated Draft") })
-            val currentSaved = saved.filter { it.status != IpoStatus.UPCOMING }
-            assertTrue(currentSaved.all { it.lotSize > 0 && it.issueSizeCr > 0.0 && it.priceHigh > 0 })
-            assertTrue(currentSaved.all { it.gmpSourceLabel.startsWith("Verified •") })
-        } finally {
-            db.close()
-        }
-    }
 
     @Test
     fun `dark material minimalistic theme uses canonical charcoal canvas tonal surfaces and crisp off-white text`() {
@@ -2400,7 +1685,6 @@ class ExampleRobolectricTest {
         try {
             val repo = IpoRepository(
                 ipoDao = db.ipoDao(),
-                liveGmpRepository = LiveGmpRepository(enableNetworkFetch = false),
             )
             val seedIpo = IpoSeedData.createInitialCatalog().first()
 
@@ -2540,12 +1824,12 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `market radar gmp report filters by board and displays 2x3 metric grid`() {
+    fun `market radar report filters by board and displays official subscription metric grid`() {
         val catalog = IpoSeedData.createInitialCatalog()
         val radarState = IpoBoardUiState(
             allIpos = catalog,
-            radarIpos = catalog.sortedByDescending { it.gmpPercent },
-            radarSortMode = RadarSortMode.GMP_PERCENT,
+            radarIpos = catalog.sortedByDescending { it.totalSubX },
+            radarSortMode = RadarSortMode.SUBSCRIPTION_X,
         )
         composeTestRule.setContent {
             IpoPulseTheme(themePreference = ThemePreference.IOS_GLASS) {
@@ -2565,7 +1849,7 @@ class ExampleRobolectricTest {
 
         val topMainboard = catalog
             .filter { it.boardType == BoardType.MAINBOARD }
-            .maxBy { it.gmpPercent }
+            .maxBy { it.totalSubX }
         composeTestRule.onNodeWithTag("radar_lazy_column")
             .performScrollToNode(hasTestTag("radar_card_${topMainboard.id}"))
         composeTestRule.onNodeWithTag("radar_card_${topMainboard.id}").assertIsDisplayed()
@@ -2582,17 +1866,17 @@ class ExampleRobolectricTest {
             unreadNewsIds = emptySet(),
             hasNewsBaseline = false,
             notifyNewsAlertsEnabled = true,
-            enabledCategories = setOf(NewsCategory.GMP_LISTING, NewsCategory.UPCOMING),
+            enabledCategories = setOf(NewsCategory.LISTING_ALLOTMENT, NewsCategory.UPCOMING),
         )
         assertTrue(baseline.newArticlesToAlert.isEmpty())
         assertTrue(baseline.updatedUnreadNewsIds.isEmpty())
         assertEquals(baseArticles.map { it.id }.toSet(), baseline.updatedKnownNewsIds)
 
-        // Two new articles arrive: one matching GMP_LISTING (enabled) and one SME_BUZZ (disabled)
+        // Two new articles arrive: one matching LISTING_ALLOTMENT (enabled) and one SME_BUZZ (disabled)
         val matchingArticle = baseArticles.first().copy(
-            id = "breaking-gmp-alert-1",
-            title = "Mainboard IPO GMP Jumps 28% Ahead of Listing",
-            category = NewsCategory.GMP_LISTING,
+            id = "breaking-listing-alert-1",
+            title = "Mainboard IPO Allotment Finalized Ahead of NSE Listing",
+            category = NewsCategory.LISTING_ALLOTMENT,
         )
         val mutedCategoryArticle = baseArticles.first().copy(
             id = "breaking-sme-muted-2",
@@ -2607,10 +1891,10 @@ class ExampleRobolectricTest {
             unreadNewsIds = baseline.updatedUnreadNewsIds,
             hasNewsBaseline = true,
             notifyNewsAlertsEnabled = true,
-            enabledCategories = setOf(NewsCategory.GMP_LISTING, NewsCategory.UPCOMING),
+            enabledCategories = setOf(NewsCategory.LISTING_ALLOTMENT, NewsCategory.UPCOMING),
         )
-        assertEquals(listOf("breaking-gmp-alert-1"), evaluation.newArticlesToAlert.map { it.id })
-        assertEquals(setOf("breaking-gmp-alert-1"), evaluation.updatedUnreadNewsIds)
+        assertEquals(listOf("breaking-listing-alert-1"), evaluation.newArticlesToAlert.map { it.id })
+        assertEquals(setOf("breaking-listing-alert-1"), evaluation.updatedUnreadNewsIds)
 
         // Post real Android news notification when permission is granted
         val context = ApplicationProvider.getApplicationContext<Application>()
@@ -2626,8 +1910,8 @@ class ExampleRobolectricTest {
         val posted = shadowNotificationManager.allNotifications
         assertEquals(2, posted.size)
         val titles = posted.map { it.extras.getString("android.title").orEmpty() }
-        assertTrue(titles.any { it.contains("GMP & Listing: Mainboard IPO GMP Jumps 28%") })
-        assertTrue(titles.any { it.contains("IPO News Alert: Mainboard IPO GMP Jumps 28%") })
+        assertTrue(titles.any { it.contains("Listing & Allotment: Mainboard IPO Allotment Finalized Ahead of NSE Listing") })
+        assertTrue(titles.any { it.contains("IPO News Alert: Mainboard IPO Allotment Finalized Ahead of NSE Listing") })
     }
 
     @Test
@@ -2644,7 +1928,7 @@ class ExampleRobolectricTest {
                     notifyNewsAlertsEnabled = alertsEnabled,
                     newsAlertCategories = setOf(
                         NewsCategory.UPCOMING,
-                        NewsCategory.GMP_LISTING,
+                        NewsCategory.LISTING_ALLOTMENT,
                         NewsCategory.SME_BUZZ,
                         NewsCategory.SEBI_FILINGS,
                     ),
@@ -2747,13 +2031,12 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `smart ipo alerts evaluate Day-3 2 PM IST closing reminder and GMP threshold rules without duplicates`() {
+    fun `smart ipo alerts evaluate Day-3 2 PM IST closing reminder without duplicates`() {
         val sample = IpoSeedData.createInitialCatalog().first().copy(
             id = "smart-ipo-1",
             status = IpoStatus.LIVE,
             closeDate = "20 Nov 2026",
             priceHigh = 100,
-            gmpRupees = 35, // +35% GMP
         )
         val ist = TimeZone.getTimeZone("Asia/Kolkata")
         val before2PmMs = Calendar.getInstance(ist).apply {
@@ -2765,57 +2048,46 @@ class ExampleRobolectricTest {
             set(Calendar.MILLISECOND, 0)
         }.timeInMillis
 
-        val rules = mapOf(
-            sample.id to GmpWatchRule(ipoId = sample.id, minGmpPercent = 5, maxGmpPercent = 30),
-        )
-
-        // At 11:30 AM IST: Day-3 reminder does NOT fire yet, but GMP >= +30% fires
+        // At 11:30 AM IST: Day-3 reminder does NOT fire yet
         val morningEval = IpoNotificationManager.evaluateSmartIpoAlerts(
             ipos = listOf(sample),
             day3ReminderIpoIds = setOf(sample.id),
             notifiedDay3Ids = emptySet(),
-            gmpWatchRules = rules,
             nowEpochMs = before2PmMs,
         )
         assertTrue(morningEval.day3RemindersToAlert.isEmpty())
-        assertEquals(1, morningEval.gmpAlertsToFire.size)
-        assertEquals("HIGH:30", morningEval.gmpAlertsToFire.first().signature)
 
-        // At 2:15 PM IST with updated rules: Day-3 reminder fires, GMP high alert does NOT re-fire
+        // At 2:15 PM IST: Day-3 reminder fires
         val afternoonEval = IpoNotificationManager.evaluateSmartIpoAlerts(
             ipos = listOf(sample),
             day3ReminderIpoIds = setOf(sample.id),
             notifiedDay3Ids = morningEval.updatedNotifiedDay3Ids,
-            gmpWatchRules = morningEval.updatedGmpWatchRules,
             nowEpochMs = after2PmMs,
         )
         assertEquals(1, afternoonEval.day3RemindersToAlert.size)
-        assertTrue(afternoonEval.gmpAlertsToFire.isEmpty())
 
         // Subsequent evaluation at 2:15 PM does not duplicate Day-3 reminder
         val repeatEval = IpoNotificationManager.evaluateSmartIpoAlerts(
             ipos = listOf(sample),
             day3ReminderIpoIds = setOf(sample.id),
             notifiedDay3Ids = afternoonEval.updatedNotifiedDay3Ids,
-            gmpWatchRules = afternoonEval.updatedGmpWatchRules,
             nowEpochMs = after2PmMs,
         )
         assertTrue(repeatEval.day3RemindersToAlert.isEmpty())
     }
 
     @Test
-    fun `private portfolio pnl calculator computes blocked UPI capital allotted cost listing gain and win rate`() {
+    fun `private portfolio pnl calculator computes blocked UPI capital allotted cost actual listing value and win rate`() {
         val ipoA = IpoSeedData.createInitialCatalog()[0].copy(
             id = "pf-ipo-a",
             priceHigh = 100,
             lotSize = 150,
-            gmpRupees = 40, // est listing 140
+            listingPrice = 140.0,
         )
         val ipoB = IpoSeedData.createInitialCatalog()[1].copy(
             id = "pf-ipo-b",
             priceHigh = 200,
             lotSize = 75,
-            gmpRupees = 20,
         )
 
         val watches = listOf(
@@ -2873,7 +2145,7 @@ class ExampleRobolectricTest {
         )
         assertEquals(30_000L, summary.blockedUpiCapital) // 2 lots * 75 * 200
         assertEquals(15_000L, summary.allottedCostCapital) // 150 * 100
-        assertEquals(21_000L, summary.estimatedListingValue) // 150 * 140
+        assertEquals(21_000L, summary.actualListingValue) // 150 * 140
         assertEquals(6_000L, summary.netProfitLossRupees)
         assertEquals(40.0, summary.netProfitLossPercent, 0.01)
         assertEquals(50, summary.winRatePercent) // 1 allotted / 2 settled
@@ -2900,7 +2172,8 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("compare_slot_0").assertIsDisplayed()
         composeTestRule.onNodeWithTag("compare_slot_1").assertIsDisplayed()
         composeTestRule.onNodeWithTag("compare_matrix_card").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("compare_row_gmp_pct").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("compare_row_price_band").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("compare_row_gmp_pct").assertDoesNotExist()
         composeTestRule.onNodeWithTag("compare_row_fresh_pct").assertExists()
 
         // Add 3rd IPO via bottom sheet picker
@@ -2921,7 +2194,6 @@ class ExampleRobolectricTest {
             .build()
         val repo = IpoRepository(
             ipoDao = db.ipoDao(),
-            liveGmpRepository = LiveGmpRepository(enableNetworkFetch = false),
         )
         val prefs = UserPreferencesRepository(context)
         val viewModel = IpoBoardViewModel(
@@ -2970,7 +2242,6 @@ class ExampleRobolectricTest {
         val liveIpo = catalog.first { it.status == IpoStatus.LIVE }
         val listedIpo = catalog.first { it.status == IpoStatus.CLOSED }
         var day3Enabled = false
-        var ruleSet: Pair<Int?, Int?>? = null
         var compareClicked = false
 
         composeTestRule.setContent {
@@ -2984,7 +2255,6 @@ class ExampleRobolectricTest {
                     onAdImpression = {},
                     isDay3ReminderEnabled = day3Enabled,
                     onToggleDay3Reminder = { day3Enabled = it },
-                    onSetGmpWatchRule = { minP, maxP -> ruleSet = minP to maxP },
                     onCompareIpo = { compareClicked = true },
                 )
             }
@@ -2994,7 +2264,7 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("detail_lazy_column")
             .performScrollToNode(hasTestTag("smart_ipo_alerts_card"))
         composeTestRule.onNodeWithTag("day3_reminder_switch").performClick()
-        composeTestRule.onNodeWithTag("gmp_high_chip_25").performClick()
+        composeTestRule.onNodeWithTag("gmp_high_chip_25").assertDoesNotExist()
         composeTestRule.onNodeWithTag("detail_lazy_column").performTouchInput {
             swipeUp(startY = bottom * 0.72f, endY = bottom * 0.35f)
         }
@@ -3004,7 +2274,6 @@ class ExampleRobolectricTest {
         composeTestRule.waitForIdle()
 
         assertTrue(day3Enabled)
-        assertEquals(null to 25, ruleSet)
         assertTrue(compareClicked)
 
         composeTestRule.onNodeWithTag("detail_lazy_column")
@@ -3016,12 +2285,11 @@ class ExampleRobolectricTest {
             .performScrollToNode(hasTestTag("fresh_ofs_visual_card"))
         composeTestRule.onNodeWithTag("fresh_ofs_visual_card").assertIsDisplayed()
 
-        // Verify Listed card shows Issue -> Listed price vs Pre-GMP strip
         assertTrue(listedIpo.priceHigh > 0)
     }
 
     @Test
-    fun `home screen widget builds remote views and listed card shows issue to listing price`() {
+    fun `home screen widget builds remote views and listed card shows official issue to actual listing price`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val catalog = IpoSeedData.createInitialCatalog()
         val topWidgetIpos = IpoLiveWidgetProvider.selectTopWidgetIpos(catalog)
@@ -3031,7 +2299,7 @@ class ExampleRobolectricTest {
         val remoteViews = IpoLiveWidgetProvider.buildRemoteViews(context, catalog)
         assertEquals(R.layout.widget_ipo_live, remoteViews.layoutId)
 
-        val listedIpo = catalog.first { it.status == IpoStatus.CLOSED }
+        val listedIpo = catalog.first { it.status == IpoStatus.CLOSED }.copy(listingPrice = 152.0)
         composeTestRule.setContent {
             IpoPulseTheme {
                 IpoCard(
@@ -3044,7 +2312,7 @@ class ExampleRobolectricTest {
         }
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("listed_price_strip_${listedIpo.id}", useUnmergedTree = true).assertIsDisplayed()
-        composeTestRule.onNodeWithText("Issue ₹${listedIpo.priceHigh} → Listed ₹${listedIpo.estimatedListingPrice}", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Issue ₹${listedIpo.priceHigh} → Listed ₹152", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test
@@ -3311,7 +2579,6 @@ class ExampleRobolectricTest {
         try {
             val repo = IpoRepository(
                 ipoDao = db.ipoDao(),
-                liveGmpRepository = LiveGmpRepository(enableNetworkFetch = false),
                 liveSubscriptionRepository = subRepo,
             )
             db.ipoDao().insertAll(listOf(sampleIpo))

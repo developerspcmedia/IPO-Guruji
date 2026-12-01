@@ -79,7 +79,6 @@ import com.example.ads.BannerAdPlacement
 import com.example.data.model.BoardType
 import com.example.data.model.IpoDateUtils
 import com.example.data.model.IpoEntity
-import com.example.data.preferences.GmpWatchRule
 import com.example.ui.components.FinancialBarChart
 import com.example.ui.components.GlassCircleIconButton
 import com.example.ui.components.ShareIpoBottomSheet
@@ -88,7 +87,6 @@ import com.example.ui.components.formatCompactApps
 import com.example.ui.components.formatCount
 import com.example.ui.components.formatCrores
 import com.example.ui.components.formatRupees
-import com.example.ui.components.formatRupeesSigned
 import com.example.ui.components.formatSubX
 import com.example.ui.components.glassBorderStroke
 import com.example.ui.theme.LocalGlassStyle
@@ -111,13 +109,9 @@ fun IpoDetailScreen(
     modifier: Modifier = Modifier,
     isRefreshing: Boolean = false,
     onRefresh: () -> Unit = {},
-    isRefreshingGmp: Boolean = isRefreshing,
-    onRefreshGmp: () -> Unit = onRefresh,
     onTrackAllotment: (String) -> Unit = {},
     isDay3ReminderEnabled: Boolean = false,
-    gmpWatchRule: GmpWatchRule? = null,
     onToggleDay3Reminder: (Boolean) -> Unit = {},
-    onSetGmpWatchRule: (minPercent: Int?, maxPercent: Int?) -> Unit = { _, _ -> },
     onCompareIpo: (String) -> Unit = {},
     isLoading: Boolean = false,
     subscriptionSyncState: SubscriptionSyncUiState = SubscriptionSyncUiState(),
@@ -138,12 +132,13 @@ fun IpoDetailScreen(
         }
     }
 
-    val openVerifyGmpWeb: () -> Unit = {
-        val intent = Intent(
-            Intent.ACTION_VIEW,
-            Uri.parse("https://www.investorgain.com/report/live-ipo-gmp/331/"),
-        )
-        runCatching { context.startActivity(intent) }
+    val openVerifyExchangeWeb: () -> Unit = {
+        val url = if (ipo?.boardType == BoardType.SME) {
+            "https://www.chittorgarh.com/report/sme-ipo-subscription-status-live-bidding-bse-nse/22/"
+        } else {
+            "https://www.nseindia.com/market-data/all-upcoming-issues-ipo"
+        }
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     }
 
     val openVerifySubscriptionWeb: () -> Unit = {
@@ -365,16 +360,21 @@ fun IpoDetailScreen(
                 item(key = "hero_card") {
                     DetailHeroSummaryCard(
                         ipo = ipo,
-                        isRefreshingGmp = isRefreshingGmp,
-                        onRefreshGmp = onRefreshGmp,
+                        isRefreshing = isRefreshing,
+                        onRefresh = onRefresh,
                         onShareIpo = { showShareSheet = true },
-                        onVerifyOnline = openVerifyGmpWeb,
+                        onVerifyOnline = openVerifyExchangeWeb,
                     )
                 }
 
-                // 1b. Actual Listing Price vs Pre-Listing GMP (shown for Listed IPOs)
-                item(key = "listed_vs_gmp_top") {
-                    ListedPerformanceVsGmpStrip(ipo = ipo)
+                // 1a. Required public-data note on the IPO detail screen
+                item(key = "public_data_note") {
+                    PublicDataNoticeBanner()
+                }
+
+                // 1b. Official Issue & Listing Price Summary (shown for Listed IPOs)
+                item(key = "official_listing_summary_top") {
+                    OfficialListingSummaryStrip(ipo = ipo)
                 }
 
                 // 2. IPO Schedule Dates right at the beginning (Open -> Close -> Allotment -> Listing)
@@ -455,9 +455,7 @@ fun IpoDetailScreen(
                             SmartIpoAlertsCard(
                                 ipo = ipo,
                                 isDay3ReminderEnabled = isDay3ReminderEnabled,
-                                gmpWatchRule = gmpWatchRule,
                                 onToggleDay3Reminder = onToggleDay3Reminder,
-                                onSetGmpWatchRule = onSetGmpWatchRule,
                                 onCompareIpo = { onCompareIpo(ipo.id) },
                             )
                         }
@@ -475,9 +473,6 @@ fun IpoDetailScreen(
                         }
                         item(key = "allotment_odds") {
                             AllotmentProbabilityCard(ipo = ipo)
-                        }
-                        item(key = "expected_premium") {
-                            ExpectedPremiumCard(ipo = ipo)
                         }
                         item(key = "fresh_vs_ofs") {
                             FreshVsOfsVisualBarCard(ipo = ipo)
@@ -559,14 +554,9 @@ fun IpoDetailScreen(
                             SmartIpoAlertsCard(
                                 ipo = ipo,
                                 isDay3ReminderEnabled = isDay3ReminderEnabled,
-                                gmpWatchRule = gmpWatchRule,
                                 onToggleDay3Reminder = onToggleDay3Reminder,
-                                onSetGmpWatchRule = onSetGmpWatchRule,
                                 onCompareIpo = { onCompareIpo(ipo.id) },
                             )
-                        }
-                        item(key = "expected_premium") {
-                            ExpectedPremiumCard(ipo = ipo)
                         }
                         item(key = "fresh_vs_ofs") {
                             FreshVsOfsVisualBarCard(ipo = ipo)
@@ -1094,8 +1084,6 @@ private fun LotCalculatorCard(
     val marketColors = LocalMarketColors.current
     val totalShares = ipo.lotSize * ipo.userLots
     val totalCapital = ipo.minInvestment * ipo.userLots
-    val estProfit = ipo.expectedLotProfit * ipo.userLots
-    val isBullish = estProfit >= 0
     val activeCategory = when {
         totalCapital <= 200_000 -> "Retail (RII)"
         totalCapital <= 1_000_000 -> "Small HNI (S-HNI)"
@@ -1108,7 +1096,7 @@ private fun LotCalculatorCard(
         "Big HNI" to ipo.bHniMinLots,
     )
 
-    SectionCard(title = "Lot & Est. GMP Profit Calculator") {
+    SectionCard(title = "Lot & Investment Calculator") {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1226,17 +1214,17 @@ private fun LotCalculatorCard(
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    text = "Est. Listing Gain",
+                    text = "Cut-Off Price",
                     style = MaterialTheme.typography.bodySmall,
                     color = marketColors.mutedText,
                 )
                 Text(
-                    text = formatRupeesSigned(estProfit),
+                    text = if (ipo.priceHigh > 0) formatRupees(ipo.priceHigh) else "TBA",
                     style = MonoNumericStyle.copy(
                         fontSize = MaterialTheme.typography.titleLarge.fontSize,
                         fontWeight = FontWeight.Bold,
                     ),
-                    color = if (isBullish) marketColors.bullish else marketColors.bearish,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
             }
         }

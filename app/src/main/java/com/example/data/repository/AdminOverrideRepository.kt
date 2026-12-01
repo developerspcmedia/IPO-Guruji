@@ -367,10 +367,6 @@ class AdminOverrideRepository(
             if (issueCr < 0.0 || issueCr > 10_000_000.0) {
                 return "Issue size must be 0 Cr or greater."
             }
-            val gmp = override.gmpRupees ?: 0
-            if (gmp < -100_000 || gmp > 1_000_000) {
-                return "GMP must be within -₹1,00,000 to ₹10,00,000."
-            }
             val regUrl = override.registrarUrl?.trim().orEmpty()
             if (regUrl.isNotEmpty() && (regUrl.length > 300 || !VALID_URL_REGEX.matches(regUrl))) {
                 return "Registrar URL must start with https:// or http:// (max 300 chars)."

@@ -37,7 +37,6 @@ data class AdminIpoRowItem(
     val isCustom: Boolean get() = overrideDoc?.customIpo == true || baseLiveIpo == null
     val isHidden: Boolean get() = overrideDoc?.hidden == true
     val manualFieldCount: Int get() = overrideDoc?.overriddenFieldCount(baseLiveIpo) ?: 0
-    val hasManualGmp: Boolean get() = overrideDoc?.gmpRupees != null
 }
 
 data class AdminDashboardUiState(

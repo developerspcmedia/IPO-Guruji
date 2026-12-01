@@ -5,7 +5,7 @@ enum class NewsCategory(val label: String) {
     USA_IPOS("USA IPOs"),
     UPCOMING("Upcoming IPOs"),
     SEBI_FILINGS("DRHP & SEBI"),
-    GMP_LISTING("GMP & Listing"),
+    LISTING_ALLOTMENT("Listing & Allotment"),
     SME_BUZZ("SME Buzz"),
 }
 
@@ -33,11 +33,11 @@ object IpoNewsCatalog {
         IpoNewsArticle(
             id = "news-phonepe-drhp",
             title = "PhonePe Sets ₹910–₹955 Price Band Ahead of Mega ₹12,500 Cr Mainboard IPO",
-            summary = "India's top UPI platform opens Nov 24 with strong institutional appetite and +₹215 GMP (+22.5%) in the grey market.",
+            summary = "India's top UPI platform opens Nov 24 with a ₹5,500 Cr fresh issue and a minimum retail lot of 15 shares.",
             fullBody = listOf(
                 "PhonePe Ltd has finalized its price band at ₹910 to ₹955 per equity share ahead of its Mainboard IPO opening on November 24, 2026. Retail investors can bid for a minimum lot of 15 shares requiring ₹14,325 at the upper band.",
                 "The ₹12,500 Cr offering comprises a ₹5,500 Cr fresh issue and a ₹7,000 Cr Offer for Sale. Proceeds from the fresh issue will expand merchant lending, insurance distribution, and UPI cloud switch resilience.",
-                "In the unofficial grey market, PhonePe shares are quoting at a premium of ₹215 (+22.5%), reflecting institutional conviction after the fintech posted ₹895 Cr PAT in FY26.",
+                "According to the Red Herring Prospectus, the fintech reported ₹895 Cr PAT in FY26 alongside expanding merchant services revenue.",
             ),
             category = NewsCategory.UPCOMING,
             source = "Economic Times IPO",
@@ -55,11 +55,11 @@ object IpoNewsCatalog {
         IpoNewsArticle(
             id = "news-watrana-rentals-sme",
             title = "Watrana Rentals SME IPO Opens for ₹120.10 Cr Issue at ₹232–₹245 Band",
-            summary = "NSE Emerge fleet & equipment rental player draws strong NII demand with +₹25 GMP ahead of Nov 23 closing.",
+            summary = "NSE Emerge fleet & equipment rental player draws strong NII demand ahead of its Nov 23 bidding close.",
             fullBody = listOf(
                 "Watrana Rentals Ltd is tapping the NSE Emerge SME platform with a ₹120.10 Cr IPO priced between ₹232 and ₹245 per equity share (lot size 600 shares).",
                 "Fresh issue proceeds of ₹74 Cr will expand electric scissor lifts and modular crane fleets, alongside ₹19.5 Cr toward term debt reduction.",
-                "With 34.2% EBITDA margins and 86% fleet utilization, grey market quotes currently hover around +₹25 (+10.2%).",
+                "The company reported 34.2% EBITDA margins and 86% fleet utilization across 180+ active infrastructure sites in its offer document.",
             ),
             category = NewsCategory.SME_BUZZ,
             source = "Chittorgarh SME",
@@ -76,11 +76,11 @@ object IpoNewsCatalog {
         IpoNewsArticle(
             id = "news-tata-capital-rbi",
             title = "Tata Capital Files RHP for ₹15,200 Cr Issue Opening Nov 28 at ₹540–₹568",
-            summary = "AAA-rated Tata Group NBFC commands +₹132 GMP ahead of anchor allocation to meet RBI's upper-layer listing mandate.",
+            summary = "AAA-rated Tata Group NBFC prepares anchor allocation to meet RBI's upper-layer listing mandate.",
             fullBody = listOf(
                 "Tata Capital Ltd will open its ₹15,200 Cr public issue on November 28, 2026, comprising ₹8,200 Cr in fresh equity to bolster Tier-I capital and a ₹7,000 Cr OFS.",
                 "Management highlighted consistent 24% AUM compounding with Gross NPA contained below 1.6% across retail housing, MSME, and clean-tech lending verticals.",
-                "Grey market trackers report steady demand at ₹132 GMP (+23.2%), supported by Tata Group's borrowing cost advantage.",
+                "Retail bids start at 26 shares per lot, with allotment scheduled for December 3 and NSE/BSE listing on December 5.",
             ),
             category = NewsCategory.UPCOMING,
             source = "LiveMint Markets",
@@ -97,13 +97,13 @@ object IpoNewsCatalog {
         IpoNewsArticle(
             id = "news-mahanadi-coalfields-day1",
             title = "Mahanadi Coalfields Subscribed 13.84x on Day 1 as QIBs Bid 18.90x",
-            summary = "Coal India's Miniratna subsidiary sees strong value buying at 12.1x P/E with GMP rising to +₹34 (+25%).",
+            summary = "Coal India's Miniratna subsidiary sees strong institutional bidding at 12.1x P/E on Day 1.",
             fullBody = listOf(
-                "Mahanadi Coalfields Ltd's ₹8,981 Cr Mainboard disinvestment issue received overwhelming Day 1 institutional bids, lifting overall subscription to 13.84x.",
+                "Mahanadi Coalfields Ltd's ₹8,981 Cr Mainboard disinvestment issue received strong Day 1 institutional bids, lifting overall subscription to 13.84x.",
                 "Qualified Institutional Buyers (QIBs) subscribed 18.90x their quota, drawn by a debt-free balance sheet and 35.9% return on net worth.",
-                "Grey market premium ticked up to ₹34 over the ₹136 upper band, signaling an estimated listing near ₹170.",
+                "The price band is set at ₹129–₹136 per equity share with a minimum retail lot of 110 shares.",
             ),
-            category = NewsCategory.GMP_LISTING,
+            category = NewsCategory.LISTING_ALLOTMENT,
             source = "Moneycontrol IPO",
             publishedAgo = "3h ago",
             readTimeMinutes = 2,
@@ -143,7 +143,7 @@ object IpoNewsCatalog {
             fullBody = listOf(
                 "Kiranakart Technologies (Zepto) has filed its Red Herring Prospectus for a ₹6,400 Cr Mainboard IPO opening November 27 at ₹370–₹390 per share.",
                 "Revenue jumped more than 3x from FY24 to ₹14,280 Cr in FY26 as higher-margin electronics, beauty, and private-label categories lifted average order values.",
-                "Grey market quotes currently stand at +₹78 (+20%) ahead of next week's institutional anchor book.",
+                "Bidding opens November 27 with a 38-share retail lot and scheduled NSE/BSE listing on December 4.",
             ),
             category = NewsCategory.SEBI_FILINGS,
             source = "SEBI DRHP Tracker",
@@ -160,11 +160,11 @@ object IpoNewsCatalog {
         IpoNewsArticle(
             id = "news-razorpay-sebi-nod",
             title = "SEBI Clears Razorpay Software ₹4,600 Cr IPO; RazorpayX SaaS Fuels Profit Surge",
-            summary = "B2B payments unicorn prepares Nov 25 launch at ₹685–₹720 with +₹148 GMP and ₹415 Cr FY26 net profit.",
+            summary = "B2B payments platform prepares Nov 25 launch at ₹685–₹720 after reporting ₹415 Cr FY26 net profit.",
             fullBody = listOf(
                 "Market regulator SEBI has issued final observations clearing Razorpay Software Ltd's ₹4,600 Cr Mainboard IPO following its cross-border PA license win.",
                 "Razorpay plans to invest ₹1,150 Cr from fresh issue proceeds into RazorpayX corporate neobanking and international settlement rails.",
-                "Grey market premium sits at ₹148 over the ₹720 upper band as institutional funds favor profitable fintech SaaS listings.",
+                "The issue consists of a ₹2,400 Cr fresh equity raise and a ₹2,200 Cr Offer for Sale with a minimum lot of 20 shares.",
             ),
             category = NewsCategory.SEBI_FILINGS,
             source = "Business Standard",
@@ -181,13 +181,13 @@ object IpoNewsCatalog {
         IpoNewsArticle(
             id = "news-ntpc-green-listing",
             title = "NTPC Green Energy Set for Tomorrow's Debut After ₹10,000 Cr Mega Issue",
-            summary = "Allotment finalized via KFinTech; grey market indicates a +22.2% listing pop near ₹132 on NSE and BSE.",
+            summary = "Allotment finalized via KFinTech ahead of NSE and BSE listing at an issue price of ₹108 per share.",
             fullBody = listOf(
                 "NTPC Green Energy Ltd will debut on NSE and BSE tomorrow, November 18, following its ₹10,000 Cr 100% fresh issue IPO.",
                 "Retail investors subscribed 3.44x and QIBs bid 3.32x as long-term ESG funds accumulated exposure to NTPC's 16 GW renewable pipeline.",
-                "With GMP steady at +₹24 over the ₹108 issue price, investors are watching for steady institutional follow-through on listing day.",
+                "Allotment status is live on KFin Technologies ahead of the official exchange listing at 10:00 AM IST.",
             ),
-            category = NewsCategory.GMP_LISTING,
+            category = NewsCategory.LISTING_ALLOTMENT,
             source = "NSE Listing Radar",
             publishedAgo = "14h ago",
             readTimeMinutes = 2,

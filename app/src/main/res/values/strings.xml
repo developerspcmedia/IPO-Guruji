@@ -8,5 +8,14 @@
     <string name="admob_native_unit_id">ca-app-pub-3318993523524673/6776318332</string>
     <string name="admob_native_unit_id_2">ca-app-pub-3318993523524673/2610267649</string>
     <string name="admob_app_open_unit_id">ca-app-pub-3318993523524673/8827766602</string>
-    <string name="widget_ipo_live_description">Live open IPOs, subscription status, and top GMP % at a glance.</string>
+    <string name="widget_ipo_live_description">Live open IPOs, subscription status, and key issue dates at a glance.</string>
+    <string name="ipo_detail_public_data_note">Data from public sources. Not investment advice.</string>
+    <string name="ipo_card_price_band">Price Band</string>
+    <string name="ipo_card_lot_size">Lot Size</string>
+    <string name="ipo_card_subscription">Subscription</string>
+    <string name="ipo_card_closes">Closes</string>
+    <string name="ipo_card_allotment">Allotment</string>
+    <string name="ipo_card_listing">Listing</string>
+    <string name="ipo_card_issue_price">Issue Price</string>
+    <string name="ipo_card_listing_price">Listing Price</string>
 </resources>

@@ -56,9 +56,6 @@ import com.example.ui.components.CompanyLogo
 import com.example.ui.components.GlassCircleIconButton
 import com.example.ui.components.StatusPill
 import com.example.ui.components.formatCrores
-import com.example.ui.components.formatPercentSigned
-import com.example.ui.components.formatRupees
-import com.example.ui.components.formatRupeesSigned
 import com.example.ui.components.formatSubX
 import com.example.ui.components.glassBorderStroke
 import com.example.ui.theme.LocalGlassStyle
@@ -75,7 +72,7 @@ fun MarketRadarScreen(
     onIpoClick: (String) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    onRefreshGmp: () -> Unit = {},
+    onRefreshCatalog: () -> Unit = {},
 ) {
     val marketColors = LocalMarketColors.current
     val glass = LocalGlassStyle.current
@@ -120,13 +117,13 @@ fun MarketRadarScreen(
                     Spacer(modifier = Modifier.width(8.dp))
                     Column {
                         Text(
-                            text = "GMP & Sub Radar",
+                            text = "Subscription Radar",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onBackground,
                         )
                         Text(
-                            text = uiState.gmpStatusMessage ?: uiState.liveGmpSourcesLabel,
+                            text = uiState.syncStatusMessage ?: uiState.liveSourcesLabel,
                             style = MaterialTheme.typography.bodySmall,
                             color = marketColors.mutedText,
                             maxLines = 1,
@@ -135,12 +132,12 @@ fun MarketRadarScreen(
                     }
                 }
 
-                if (uiState.isRefreshingGmp) {
+                if (uiState.isRefreshingCatalog || uiState.isRefreshing) {
                     IconButton(
-                        onClick = onRefreshGmp,
+                        onClick = onRefreshCatalog,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .testTag("radar_refresh_gmp_button"),
+                            .testTag("radar_refresh_button"),
                     ) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(18.dp),
@@ -149,10 +146,10 @@ fun MarketRadarScreen(
                     }
                 } else {
                     GlassCircleIconButton(
-                        onClick = onRefreshGmp,
+                        onClick = onRefreshCatalog,
                         icon = Icons.Rounded.Refresh,
-                        contentDescription = "Refresh latest GMP",
-                        modifier = Modifier.testTag("radar_refresh_gmp_button"),
+                        contentDescription = "Refresh IPO subscription data",
+                        modifier = Modifier.testTag("radar_refresh_button"),
                     )
                 }
             }
@@ -253,7 +250,7 @@ fun MarketRadarScreen(
                                     textAlign = TextAlign.Center,
                                 )
                                 Text(
-                                    text = "Switch back to All boards or tap Refresh to fetch the latest verified GMP & subscription rankings.",
+                                    text = "Switch back to All boards or tap Refresh to fetch the latest verified subscription rankings.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = marketColors.mutedText,
                                     textAlign = TextAlign.Center,
@@ -289,9 +286,14 @@ private fun RadarRowCard(
 ) {
     val marketColors = LocalMarketColors.current
     val glass = LocalGlassStyle.current
-    val isBullish = ipo.gmpRupees >= 0
-    val gmpColor = if (isBullish) marketColors.bullish else marketColors.bearish
-    val gmpBg = if (isBullish) marketColors.bullishContainer else marketColors.bearishContainer
+    val isOversubscribed = ipo.totalSubX >= 1.0
+    val subColor = if (isOversubscribed) marketColors.bullish else MaterialTheme.colorScheme.onSurfaceVariant
+    val subBg = if (isOversubscribed) marketColors.bullishContainer else MaterialTheme.colorScheme.surfaceVariant
+    val priceBandText = when {
+        ipo.priceHigh <= 0 -> "TBA"
+        ipo.priceLow > 0 && ipo.priceLow != ipo.priceHigh -> "₹${ipo.priceLow}–₹${ipo.priceHigh}"
+        else -> "₹${ipo.priceHigh}"
+    }
 
     Card(
         modifier = Modifier
@@ -366,24 +368,22 @@ private fun RadarRowCard(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
-                        .background(gmpBg)
+                        .background(subBg)
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                 ) {
                     Column(horizontalAlignment = Alignment.End) {
                         Text(
-                            text = formatPercentSigned(ipo.gmpPercent),
+                            text = if (ipo.totalSubX > 0.0) formatSubX(ipo.totalSubX) else "—",
                             style = MonoNumericStyle.copy(
                                 fontSize = MaterialTheme.typography.titleSmall.fontSize,
                                 fontWeight = FontWeight.Bold,
                             ),
-                            color = gmpColor,
+                            color = subColor,
                         )
                         Text(
-                            text = formatRupeesSigned(ipo.gmpRupees),
-                            style = MonoNumericStyle.copy(
-                                fontSize = MaterialTheme.typography.labelSmall.fontSize,
-                            ),
-                            color = gmpColor,
+                            text = "Total Sub",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = subColor,
                         )
                     }
                 }
@@ -393,14 +393,14 @@ private fun RadarRowCard(
             HorizontalDivider(color = marketColors.border.copy(alpha = 0.7f), thickness = 0.8.dp)
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Clean 2-row x 3-column metrics layout so nothing crowds or clips on compact screens
+            // Clean 2-row x 3-column official metrics layout
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 RadarStat(
-                    label = "Est. List",
-                    value = if (ipo.priceHigh > 0) formatRupees(ipo.estimatedListingPrice) else "TBA",
+                    label = "Price Band",
+                    value = priceBandText,
                     modifier = Modifier.weight(1f),
                 )
                 RadarStat(
@@ -409,9 +409,8 @@ private fun RadarRowCard(
                     modifier = Modifier.weight(1f),
                 )
                 RadarStat(
-                    label = "Total Sub",
-                    value = if (ipo.totalSubX > 0.0) formatSubX(ipo.totalSubX) else "—",
-                    highlight = ipo.totalSubX >= 10.0,
+                    label = "Lot Size",
+                    value = if (ipo.lotSize > 0) "${ipo.lotSize}" else "TBA",
                     modifier = Modifier.weight(1f),
                 )
             }

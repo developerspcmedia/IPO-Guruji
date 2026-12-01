@@ -123,7 +123,6 @@ import com.example.ui.viewmodel.BoardTimelineTab
 import com.example.ui.viewmodel.IpoBoardUiState
 import com.example.ui.viewmodel.IpoBoardViewModel
 import com.example.ui.viewmodel.IpoDetailViewModel
-import com.example.ui.viewmodel.RadarSortMode
 import com.example.ui.viewmodel.StatusFilter
 import com.example.ui.viewmodel.UsIpoViewModel
 import androidx.credentials.CredentialManager
@@ -515,7 +514,6 @@ fun AppNavigation(
         showContactDialog -> DrawerMenuItemId.CONTACT_US
         isUsBoardScreen || isUsDetailScreen -> DrawerMenuItemId.USA_IPOS
         isNewsScreen -> DrawerMenuItemId.IPO_NEWS
-        isMarketRadarScreen -> DrawerMenuItemId.IPO_GMP
         isCompareIposScreen -> DrawerMenuItemId.COMPARE_IPOS
         isYearWiseListScreen -> DrawerMenuItemId.IPO_LIST_YEARWISE
         isYearWiseSubScreen -> DrawerMenuItemId.SUBSCRIPTION_YEARWISE
@@ -712,11 +710,6 @@ fun AppNavigation(
                 handleBottomBarClick(BottomBarAction.News)
             }
 
-            DrawerMenuItemId.IPO_GMP -> {
-                boardViewModel.setRadarSortMode(RadarSortMode.GMP_PERCENT)
-                navController.navigate(MarketRadarRoute) { launchSingleTop = true }
-            }
-
             DrawerMenuItemId.COMPARE_IPOS -> {
                 navController.navigate(CompareIposRoute()) { launchSingleTop = true }
             }
@@ -743,15 +736,15 @@ fun AppNavigation(
 
             DrawerMenuItemId.SHARE_FRIENDS -> {
                 val shareText = buildString {
-                    appendLine("Track Live Mainboard & SME IPOs, GMP, Subscription Demand & Allotment Dates with IPO Guruji!")
+                    appendLine("Track Live Mainboard & SME IPOs, Subscription Demand & Allotment Dates with IPO Guruji!")
                     if (uiState.marketPulse.liveCount > 0) {
-                        appendLine("Currently tracking ${uiState.marketPulse.liveCount} Open IPOs and live GMP updates.")
+                        appendLine("Currently tracking ${uiState.marketPulse.liveCount} Open IPOs with live subscription updates.")
                     }
                     append("Check out IPO Guruji on Android.")
                 }
                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(Intent.EXTRA_SUBJECT, "IPO Guruji • Live IPO & GMP Tracker")
+                    putExtra(Intent.EXTRA_SUBJECT, "IPO Guruji • Live IPO Tracker")
                     putExtra(Intent.EXTRA_TEXT, shareText)
                 }
                 runCatching {
@@ -791,9 +784,9 @@ fun AppNavigation(
                     lastSyncedLabel = uiState.lastSyncedLabel,
                     drawerWidth = drawerWidth,
                     onSelectItem = ::handleDrawerSelection,
-                    onQuickSyncGmp = {
+                    onQuickSyncCatalog = {
                         scope.launch { drawerState.close() }
-                        boardViewModel.refreshGmpNow()
+                        boardViewModel.refreshCatalogNow()
                     },
                     adminSession = authSession,
                     userDisplayName = signedInUserProfile?.displayName.orEmpty(),
@@ -1028,7 +1021,7 @@ fun AppNavigation(
                                     onSearchQueryChange = boardViewModel::setSearchQuery,
                                     onToggleSearch = boardViewModel::setSearchActive,
                                     onRefresh = { boardViewModel.refreshMarketPulse(isManual = true) },
-                                    onRefreshGmp = boardViewModel::refreshGmpNow,
+                                    onRefreshCatalog = boardViewModel::refreshCatalogNow,
                                     onOpenRadar = { navController.navigate(MarketRadarRoute) },
                                     onOpenSettings = { showSettingsSheet = true },
                                     onIpoClick = ::openIpoDetail,
@@ -1182,7 +1175,7 @@ fun AppNavigation(
                                     onSelectSortMode = boardViewModel::setRadarSortMode,
                                     onIpoClick = ::openIpoDetail,
                                     onBack = { navController.popBackStack() },
-                                    onRefreshGmp = boardViewModel::refreshGmpNow,
+                                    onRefreshCatalog = boardViewModel::refreshCatalogNow,
                                 )
                             }
 
@@ -1386,22 +1379,15 @@ fun AppNavigation(
                                         boardViewModel.refreshMarketPulse()
                                         detailViewModel.refreshLiveSubscription(force = true)
                                     },
-                                    isRefreshingGmp = uiState.isRefreshingGmp,
-                                    onRefreshGmp = boardViewModel::refreshGmpNow,
                                     onTrackAllotment = { targetIpoId ->
                                         navController.navigate(AllotmentAlertsRoute(preselectedIpoId = targetIpoId)) {
                                             launchSingleTop = true
                                         }
                                     },
                                     isDay3ReminderEnabled = args.ipoId in uiState.day3ReminderIpoIds,
-                                    gmpWatchRule = uiState.gmpWatchRules[args.ipoId],
                                     onToggleDay3Reminder = { enabled ->
                                         boardViewModel.setDay3Reminder(args.ipoId, enabled)
                                         if (enabled) requestNotificationsIfNeeded()
-                                    },
-                                    onSetGmpWatchRule = { minPct, maxPct ->
-                                        boardViewModel.setGmpWatchRule(args.ipoId, minPct, maxPct)
-                                        if (minPct != null || maxPct != null) requestNotificationsIfNeeded()
                                     },
                                     onCompareIpo = { targetIpoId ->
                                         navController.navigate(CompareIposRoute(initialIpoId = targetIpoId)) {

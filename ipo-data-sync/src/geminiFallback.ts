@@ -20,7 +20,6 @@ const GeminiIpoRowSchema = z.object({
   priceHigh: z.number().nullable().optional(),
   lotSize: z.number().nullable().optional(),
   issueSizeCr: z.number().nullable().optional(),
-  gmpRupees: z.number().nullable().optional(),
   registrarName: z.string().nullable().optional()
 });
 
@@ -141,7 +140,7 @@ export class GeminiFallbackExtractor {
       "- Return ONLY real company IPO rows. Omit headers, totals, TBA, NA, or summary rows.",
       "- Format dates as 'dd MMM yyyy' (e.g. '25 Nov 2026'). Omit unknown dates.",
       "- Use boardType 'SME' only if clearly SME/NSE Emerge/BSE SME; otherwise 'MAINBOARD'.",
-      "- Omit unknown numeric fields (do not invent 0 for missing prices, lot sizes, or GMP).",
+      "- Omit unknown numeric fields (do not invent 0 for missing prices or lot sizes). Ignore any GMP column.",
       "",
       trimmed
     ].join("\n");
@@ -164,7 +163,6 @@ export class GeminiFallbackExtractor {
               priceHigh: { type: "NUMBER", nullable: true },
               lotSize: { type: "INTEGER", nullable: true },
               issueSizeCr: { type: "NUMBER", nullable: true },
-              gmpRupees: { type: "NUMBER", nullable: true },
               registrarName: { type: "STRING", nullable: true }
             },
             required: ["companyName"]
@@ -183,23 +181,28 @@ export class GeminiFallbackExtractor {
       return [];
     }
 
-    const candidates: RawIpoRecord[] = parsed.data.items.map((item) => ({
-      companyName: cleanCompanyName(item.companyName),
-      boardType: item.boardType ?? detectBoardType(item.companyName, "", defaultBoardType),
-      source: `${sourceName}:gemini`,
-      isAuthoritative: false,
-      openDate: normalizeDateString(item.openDate ?? undefined, nowMs),
-      closeDate: normalizeDateString(item.closeDate ?? undefined, nowMs),
-      allotmentDate: normalizeDateString(item.allotmentDate ?? undefined, nowMs),
-      listingDate: normalizeDateString(item.listingDate ?? undefined, nowMs),
-      priceLow: item.priceLow ?? undefined,
-      priceHigh: item.priceHigh ?? undefined,
-      lotSize: item.lotSize ?? undefined,
-      issueSizeCr: item.issueSizeCr ?? undefined,
-      gmpRupees: item.gmpRupees ?? undefined,
-      gmpUpdatedAtMs: item.gmpRupees !== null && item.gmpRupees !== undefined ? nowMs : undefined,
-      registrarName: item.registrarName?.trim() || undefined
-    }));
+    const candidates: RawIpoRecord[] = parsed.data.items.map((item) => {
+      const rawLow = item.priceLow ?? undefined;
+      const rawHigh = item.priceHigh ?? undefined;
+      const priceLow =
+        rawLow !== undefined && rawHigh !== undefined && rawLow === rawHigh ? undefined : rawLow;
+      return {
+        companyName: cleanCompanyName(item.companyName),
+        boardType: item.boardType ?? detectBoardType(item.companyName, "", defaultBoardType),
+        boardTypeConfidence: "weak_hint",
+        source: `${sourceName}:gemini`,
+        isAuthoritative: false,
+        openDate: normalizeDateString(item.openDate ?? undefined, nowMs),
+        closeDate: normalizeDateString(item.closeDate ?? undefined, nowMs),
+        allotmentDate: normalizeDateString(item.allotmentDate ?? undefined, nowMs),
+        listingDate: normalizeDateString(item.listingDate ?? undefined, nowMs),
+        priceLow,
+        priceHigh: rawHigh,
+        lotSize: item.lotSize ?? undefined,
+        issueSizeCr: item.issueSizeCr ?? undefined,
+        registrarName: item.registrarName?.trim() || undefined
+      };
+    });
 
     return filterValidIpoRecords(candidates, nowMs).valid;
   }

@@ -1,8 +1,10 @@
 export type BoardType = "MAINBOARD" | "SME";
 
+export type BoardTypeConfidence = "explicit" | "badge" | "min_app" | "weak_hint";
+
 export type IpoStatus = "LIVE" | "PRE_APPLY" | "UPCOMING" | "CLOSED";
 
-export type RunMode = "all" | "catalog" | "gmp" | "subscription";
+export type RunMode = "all" | "catalog" | "subscription";
 
 export interface IpoBundleItem {
   id: string;
@@ -16,10 +18,9 @@ export interface IpoBundleItem {
   listingDate: string;
   priceLow: number;
   priceHigh: number;
+  listingPrice?: number;
   lotSize: number;
   issueSizeCr: number;
-  gmpRupees: number;
-  gmpUpdatedAtMs: number;
   qibSubX: number;
   bNiiSubX: number;
   sNiiSubX: number;
@@ -33,6 +34,7 @@ export interface IpoBundleItem {
   sources: string[];
   nseSymbol?: string;
   lastSeenAtMs?: number;
+  priceBandIncomplete?: boolean;
 }
 
 export interface DroppedByReason {
@@ -42,6 +44,7 @@ export interface DroppedByReason {
   placeholder: number;
   withdrawn: number;
   overCap: number;
+  overUndatedCap: number;
   noCatalogMatch: number;
 }
 
@@ -53,7 +56,6 @@ export interface ItemSourceCounts {
 }
 
 export interface FieldCoverageCounts {
-  gmpRupees: number;
   openDate: number;
   closeDate: number;
   allotmentDate: number;
@@ -121,6 +123,8 @@ export interface IpoLiveMetaDoc {
 export interface RawIpoRecord {
   companyName: string;
   boardType: BoardType;
+  /** Trust level of the boardType signal: explicit (a) > badge (b) > min_app (c) > weak_hint (d). */
+  boardTypeConfidence?: BoardTypeConfidence;
   source: string;
   /** True when the source is an exchange authority (NSE/BSE). */
   isAuthoritative?: boolean;
@@ -136,10 +140,9 @@ export interface RawIpoRecord {
   listingDate?: string;
   priceLow?: number;
   priceHigh?: number;
+  listingPrice?: number;
   lotSize?: number;
   issueSizeCr?: number;
-  gmpRupees?: number;
-  gmpUpdatedAtMs?: number;
   registrarName?: string;
   registrarUrl?: string;
 }
@@ -172,12 +175,14 @@ export interface MergeConflict {
   id: string;
   companyName: string;
   field:
+    | "boardType"
     | "openDate"
     | "closeDate"
     | "allotmentDate"
     | "listingDate"
     | "priceBand"
     | "lotSize"
+    | "issueSizeCr"
     | "totalSubX"
     | "qibSubX"
     | "sNiiSubX"
@@ -190,13 +195,54 @@ export interface MergeConflict {
   candidates: Array<{ source: string; value: string }>;
 }
 
+export interface BoardTypeConflict {
+  id: string;
+  companyName: string;
+  chosen: BoardType;
+  chosenSource: string;
+  candidates: Array<{ source: string; boardType: BoardType }>;
+}
+
+export interface PriceBandIncompleteNotice {
+  id: string;
+  companyName: string;
+  priceHigh: number;
+  sources: string[];
+}
+
+export interface SubscriptionDebugRow {
+  companyName: string;
+  normalizedKey: string;
+  boardType: BoardType;
+  rawCells: string[];
+  parsed: {
+    totalSubX?: number;
+    qibSubX?: number;
+    sNiiSubX?: number;
+    bNiiSubX?: number;
+    niiSubX?: number;
+    retailSubX?: number;
+    issueSizeCr?: number;
+    priceHigh?: number;
+    closeDate?: string;
+  };
+}
+
+export interface SubscriptionColumnsDebugInfo {
+  source: string;
+  normalizedHeaders: string[];
+  missingHeaders: string[];
+  rows: SubscriptionDebugRow[];
+}
+
 export interface SourceFetchResult {
   sourceName: string;
-  kind: "catalog" | "gmp" | "subscription";
+  kind: "catalog" | "subscription";
   ok: boolean;
   httpStatus?: number;
   ipoRecords: RawIpoRecord[];
   subscriptionRecords: RawSubscriptionRecord[];
   error?: string;
   usedGeminiFallback?: boolean;
+  subscriptionDebug?: SubscriptionColumnsDebugInfo;
 }

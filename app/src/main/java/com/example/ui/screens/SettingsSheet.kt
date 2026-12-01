@@ -417,7 +417,7 @@ fun SettingsBottomSheet(
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "Notify when breaking IPO news, GMP buzz, or SEBI updates arrive",
+                                text = "Notify when breaking IPO news, subscription updates, or SEBI filings arrive",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = marketColors.mutedText,
                             )
@@ -507,7 +507,7 @@ fun SettingsBottomSheet(
 
             // Disclaimer
             Text(
-                text = "Disclaimer: IPO Guruji provides educational IPO market tracking, Grey Market Premium estimates, and restated RHP financial summaries. GMP figures are unofficial market indicators. Always consult a SEBI-registered advisor before investing.",
+                text = "Disclaimer: Data from public sources. Not investment advice. IPO Guruji provides informational IPO schedules, official subscription figures, and restated RHP financial summaries. Always consult a SEBI-registered advisor before investing.",
                 style = MaterialTheme.typography.bodySmall,
                 color = marketColors.mutedText,
             )

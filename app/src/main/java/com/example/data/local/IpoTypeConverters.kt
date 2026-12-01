@@ -5,7 +5,6 @@ import com.example.data.model.AllotmentWatchStatus
 import com.example.data.model.BoardType
 import com.example.data.model.DaySubscription
 import com.example.data.model.FinancialYearReport
-import com.example.data.model.GmpPoint
 import com.example.data.model.IpoStatus
 import com.example.data.model.LiveApplicationCount
 import com.example.data.model.UsIpoStatus
@@ -43,12 +42,6 @@ class IpoTypeConverters {
 
     @TypeConverter
     fun toFinancialYears(raw: String): List<FinancialYearReport> = json.decodeFromString(raw)
-
-    @TypeConverter
-    fun fromGmpPoints(list: List<GmpPoint>): String = json.encodeToString(list)
-
-    @TypeConverter
-    fun toGmpPoints(raw: String): List<GmpPoint> = json.decodeFromString(raw)
 
     @TypeConverter
     fun fromDailySubscriptions(list: List<DaySubscription>): String = json.encodeToString(list)

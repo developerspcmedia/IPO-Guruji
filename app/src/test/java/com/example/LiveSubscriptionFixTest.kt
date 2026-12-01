@@ -11,10 +11,8 @@ import com.example.data.model.DaySubscription
 import com.example.data.model.IpoStatus
 import com.example.data.model.LiveApplicationCount
 import com.example.data.preferences.UserPreferencesRepository
-import com.example.data.repository.GmpSyncSummary
+import com.example.data.repository.CatalogSyncSummary
 import com.example.data.repository.IpoRepository
-import com.example.data.repository.LiveGmpRepository
-import com.example.data.repository.LiveGmpSnapshot
 import com.example.data.repository.LiveSubscriptionQuote
 import com.example.data.repository.LiveSubscriptionRepository
 import com.example.data.repository.LiveSubscriptionSnapshot
@@ -49,7 +47,7 @@ class LiveSubscriptionFixTest {
     }.timeInMillis
 
     @Test
-    fun `a - subscription snapshot is saved to Room even when all GMP sources fail`() = runBlocking {
+    fun `a - subscription snapshot is saved to Room directly without any GMP dependency`() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val db = Room.inMemoryDatabaseBuilder(context, IpoDatabase::class.java)
             .allowMainThreadQueries()
@@ -71,16 +69,9 @@ class LiveSubscriptionFixTest {
             val subRepo = LiveSubscriptionRepository(enableNetworkFetch = false)
             val repo = IpoRepository(
                 ipoDao = dao,
-                liveGmpRepository = LiveGmpRepository(enableNetworkFetch = false),
                 liveSubscriptionRepository = subRepo,
             )
 
-            val failedGmpSnapshot = LiveGmpSnapshot(
-                quotesByKey = emptyMap(),
-                allQuotes = emptyList(),
-                activeSources = emptyList(),
-                syncedAtTime = "27 Nov, 01:30 PM",
-            )
             val fetchedAtMs = istTimeMs(2026, Calendar.NOVEMBER, 27, 13, 30)
             val subQuote = LiveSubscriptionQuote(
                 companyName = "Acme Solar Systems Ltd",
@@ -109,16 +100,8 @@ class LiveSubscriptionFixTest {
                 ),
             )
 
-            val existingById = dao.getAllSnapshot().associateBy { it.id }
-            val summary = repo.applySnapshotToDatabase(
-                existingById = existingById,
-                gmpSnapshot = failedGmpSnapshot,
-                subscriptionSnapshot = subSnapshot,
-            )
-
-            assertTrue(summary.isLiveFromNetwork)
-            assertEquals(listOf("NSE India"), summary.activeSources)
-            assertEquals(2, summary.subscriptionSourceStatuses.size)
+            val updatedCount = repo.applySubscriptionSnapshotToDatabase(subSnapshot)
+            assertEquals(1, updatedCount)
 
             val savedRow = dao.getAllSnapshot().first { it.id == seedRow.id }
             assertEquals(4.10, savedRow.qibSubX, 0.001)
@@ -201,7 +184,6 @@ class LiveSubscriptionFixTest {
         try {
             val ipoRepo = IpoRepository(
                 ipoDao = db.ipoDao(),
-                liveGmpRepository = LiveGmpRepository(enableNetworkFetch = false),
                 liveSubscriptionRepository = LiveSubscriptionRepository(enableNetworkFetch = false),
             )
             val prefsRepo = UserPreferencesRepository(context)
@@ -210,8 +192,8 @@ class LiveSubscriptionFixTest {
                 preferencesRepository = prefsRepo,
             )
 
-            vm.applyGmpSummary(
-                gmpSummary = GmpSyncSummary(
+            vm.applyCatalogSyncSummary(
+                syncSummary = CatalogSyncSummary(
                     syncedAtTime = "27 Nov, 10:30 AM",
                     updatedExistingCount = 2,
                     discoveredLiveCount = 0,
@@ -222,8 +204,8 @@ class LiveSubscriptionFixTest {
             )
             assertEquals("27 Nov, 10:30 AM", vm.currentLastSyncedLabelForTest())
 
-            vm.applyGmpSummary(
-                gmpSummary = GmpSyncSummary(
+            vm.applyCatalogSyncSummary(
+                syncSummary = CatalogSyncSummary(
                     syncedAtTime = "27 Nov, 11:15 AM",
                     updatedExistingCount = 0,
                     discoveredLiveCount = 0,

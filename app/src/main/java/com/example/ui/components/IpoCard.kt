@@ -55,7 +55,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.BoardType
-import com.example.data.model.GmpPoint
 import com.example.data.model.IpoDateUtils
 import com.example.data.model.IpoEntity
 import com.example.data.model.IpoStatus
@@ -63,6 +62,8 @@ import com.example.ui.theme.InterSans
 import com.example.ui.theme.LocalGlassStyle
 import com.example.ui.theme.LocalMarketColors
 import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
 
 @Composable
 fun IpoCard(
@@ -94,23 +95,57 @@ fun IpoCard(
         listingDate = ipo.listingDate,
         status = ipo.status,
     )
-    val isBullishGmp = ipo.gmpRupees > 0
-    val isBearishGmp = ipo.gmpRupees < 0
-    val gmpTint = when {
-        isBullishGmp -> marketColors.bullish
-        isBearishGmp -> marketColors.bearish
-        else -> MaterialTheme.colorScheme.onSurface
-    }
+    val isClosedPreListing = !isListed && (isAllotmentPhase || (!isBiddingOpen && ipo.status == IpoStatus.CLOSED))
+    val isLiveNow = !isListed && !isClosedPreListing && (isBiddingOpen || ipo.status == IpoStatus.LIVE)
 
     val startDateDisplay = formatSingleCardDate(ipo.openDate)
     val closeDateDisplay = formatSingleCardDate(ipo.closeDate)
-    val subscriptionLabel = if (ipo.totalSubX > 0.0) formatSubX(ipo.totalSubX) else "—"
+    val allotmentDateDisplay = formatSingleCardDate(ipo.allotmentDate)
+    val listingDateDisplay = formatSingleCardDate(ipo.listingDate)
+    val priceBandDisplay = formatOfficialPriceBand(ipo.priceLow, ipo.priceHigh)
+    val lotSizeDisplay = if (ipo.lotSize > 0) "${ipo.lotSize} Shares" else "TBA"
+    val subscriptionLabel = if (ipo.totalSubX > 0.0) formatSubX(ipo.totalSubX) else "Open"
     val issueSizeLabel = if (ipo.issueSizeCr > 0.0) formatCrores(ipo.issueSizeCr) else "TBA"
-    val gmpValueLabel = if (ipo.priceHigh == 0 && ipo.gmpRupees == 0) {
-        "TBA"
-    } else {
-        "${formatRupeesSigned(ipo.gmpRupees)} (${formatPercentSigned(ipo.gmpPercent)})"
+    val issuePriceDisplay = if (ipo.priceHigh > 0) formatRupees(ipo.priceHigh) else "TBA"
+    val actualListingDisplay = ipo.listingPrice?.takeIf { it > 0.0 }?.let { formatOfficialRupees(it) } ?: "TBA"
+
+    val primaryMetricLabel: String
+    val primaryMetricValue: String
+    val primaryMetricTint: Color
+    val secondaryMetricLabel: String
+    val secondaryMetricValue: String
+
+    when {
+        isListed -> {
+            primaryMetricLabel = "Issue Price"
+            primaryMetricValue = issuePriceDisplay
+            primaryMetricTint = MaterialTheme.colorScheme.onSurface
+            secondaryMetricLabel = "Listing Price"
+            secondaryMetricValue = actualListingDisplay
+        }
+        isClosedPreListing -> {
+            primaryMetricLabel = "Allotment Date"
+            primaryMetricValue = allotmentDateDisplay
+            primaryMetricTint = MaterialTheme.colorScheme.onSurface
+            secondaryMetricLabel = "Listing Date"
+            secondaryMetricValue = listingDateDisplay
+        }
+        isLiveNow -> {
+            primaryMetricLabel = "Total Subscription"
+            primaryMetricValue = subscriptionLabel
+            primaryMetricTint = if (ipo.totalSubX >= 1.0) marketColors.bullish else MaterialTheme.colorScheme.onSurface
+            secondaryMetricLabel = "Close Date"
+            secondaryMetricValue = closeDateDisplay
+        }
+        else -> {
+            primaryMetricLabel = "Price Band"
+            primaryMetricValue = priceBandDisplay
+            primaryMetricTint = MaterialTheme.colorScheme.onSurface
+            secondaryMetricLabel = "Lot Size"
+            secondaryMetricValue = lotSizeDisplay
+        }
     }
+
     val urgencyBadgeLabel = remember(ipo.closeDate, isBiddingOpen) {
         if (isBiddingOpen) computeClosingUrgencyLabel(ipo.closeDate) else null
     }
@@ -143,8 +178,9 @@ fun IpoCard(
                 ipo = ipo,
                 startDateLabel = startDateDisplay,
                 closeDateLabel = closeDateDisplay,
-                gmpValueLabel = gmpValueLabel,
-                gmpTint = gmpTint,
+                primaryMetricLabel = primaryMetricLabel,
+                primaryMetricValue = primaryMetricValue,
+                primaryMetricTint = primaryMetricTint,
                 urgencyBadgeLabel = urgencyBadgeLabel,
                 isBookmarked = isBookmarked,
                 onToggleBookmark = onToggleBookmark,
@@ -300,7 +336,7 @@ fun IpoCard(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Row 3: Prominent GMP Highlight + Calm Neutral Secondary Metrics (Subs & Issue Size)
+                // Row 3: Official Phase-Specific Metrics (Price Band/Lot, Total Sub/Close, Allotment/Listing, Issue/Listing Price)
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = neutralSubtleSurface,
@@ -315,46 +351,32 @@ fun IpoCard(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(
-                            modifier = Modifier.weight(1.35f),
+                            modifier = Modifier.weight(1.15f),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Text(
-                                text = if (isListed) "Listing Gain" else "GMP",
+                                text = primaryMetricLabel,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = InterSans,
                                     fontWeight = FontWeight.Medium,
                                 ),
                                 color = marketColors.mutedText,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    text = gmpValueLabel,
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontFamily = InterSans,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFeatureSettings = "tnum",
-                                    ),
-                                    color = gmpTint,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.testTag("gmp_value_${ipo.id}"),
-                                )
-                                if (ipo.gmpHistory.size >= 2) {
-                                    GmpMiniSparkline(
-                                        history = ipo.gmpHistory,
-                                        lineColor = gmpTint,
-                                        modifier = Modifier
-                                            .width(32.dp)
-                                            .height(15.dp)
-                                            .testTag("gmp_sparkline_${ipo.id}"),
-                                    )
-                                }
-                            }
+                            Text(
+                                text = primaryMetricValue,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontFamily = InterSans,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = primaryMetricTint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("card_primary_metric_${ipo.id}"),
+                            )
                         }
 
                         Box(
@@ -366,19 +388,16 @@ fun IpoCard(
                         )
 
                         Row(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1.25f),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             NeutralMetricCell(
-                                label = "Subs",
-                                value = subscriptionLabel,
-                                valueColor = if (ipo.totalSubX > 0.0) {
-                                    MaterialTheme.colorScheme.onSurface
-                                } else {
-                                    marketColors.mutedText
-                                },
+                                label = secondaryMetricLabel,
+                                value = secondaryMetricValue,
+                                valueColor = MaterialTheme.colorScheme.onSurface,
                                 horizontalAlignment = Alignment.Start,
+                                modifier = Modifier.testTag("card_secondary_metric_${ipo.id}"),
                             )
                             NeutralMetricCell(
                                 label = "Issue Size",
@@ -389,12 +408,11 @@ fun IpoCard(
                     }
                 }
 
-                if (isListed && ipo.priceHigh > 0) {
-                    val preListingGmp = ipo.gmpHistory.lastOrNull()?.gmpRupees ?: ipo.gmpRupees
-                    val preListingPct = if (ipo.priceHigh > 0) {
-                        (preListingGmp.toDouble() / ipo.priceHigh.toDouble()) * 100.0
+                if (isListed && ipo.priceHigh > 0 && ipo.listingPrice != null && ipo.listingPrice > 0.0) {
+                    val listingDeltaTint = if (ipo.listingPrice >= ipo.priceHigh.toDouble()) {
+                        marketColors.bullish
                     } else {
-                        0.0
+                        marketColors.bearish
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(
@@ -404,30 +422,20 @@ fun IpoCard(
                             .background(neutralSubtleSurface)
                             .padding(horizontal = 10.dp, vertical = 7.dp)
                             .testTag("listed_price_strip_${ipo.id}"),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Issue ₹${ipo.priceHigh} → Listed ₹${ipo.estimatedListingPrice}",
+                            text = "Issue ₹${ipo.priceHigh} → Listed $actualListingDisplay",
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontFamily = InterSans,
                                 fontWeight = FontWeight.SemiBold,
                                 fontFeatureSettings = "tnum",
                             ),
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = listingDeltaTint,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = "Pre-GMP ${formatPercentSigned(preListingPct)}",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = InterSans,
-                                fontWeight = FontWeight.Bold,
-                                fontFeatureSettings = "tnum",
-                            ),
-                            color = gmpTint,
-                            maxLines = 1,
                         )
                     }
                 }
@@ -435,7 +443,7 @@ fun IpoCard(
 
             HorizontalDivider(thickness = 0.6.dp, color = glass.hairline)
 
-            // Calm Monochrome Card Footer Strip: Expected Listing Price + Compare + View Details
+            // Calm Monochrome Card Footer Strip: Official Summary + Compare + View Details
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -448,74 +456,56 @@ fun IpoCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (isListed) {
+                val footerTitle: String
+                val footerValue: String
+                when {
+                    isListed -> {
+                        footerTitle = "Listed On"
+                        footerValue = listingDateDisplay
+                    }
+                    isClosedPreListing -> {
+                        footerTitle = "Price Band"
+                        footerValue = priceBandDisplay
+                    }
+                    isLiveNow -> {
+                        footerTitle = "Price Band • Lot"
+                        footerValue = if (ipo.lotSize > 0) "$priceBandDisplay • ${ipo.lotSize} sh" else priceBandDisplay
+                    }
+                    else -> {
+                        footerTitle = "Min Investment"
+                        footerValue = if (ipo.minInvestment > 0) formatRupees(ipo.minInvestment) else "TBA"
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                        .testTag("card_official_footer_${ipo.id}"),
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                ) {
                     Text(
-                        text = "Listed: ${ipo.listingDate}",
-                        style = MaterialTheme.typography.labelMedium.copy(
+                        text = footerTitle,
+                        style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = InterSans,
+                            fontSize = 10.5.sp,
                             fontWeight = FontWeight.Medium,
-                            fontFeatureSettings = "tnum",
                         ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = marketColors.mutedText,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
                     )
-                } else {
-                    val expectedPriceText = if (ipo.priceHigh > 0) {
-                        formatRupees(ipo.estimatedListingPrice)
-                    } else {
-                        "TBA"
-                    }
-                    val listingDateShort = formatSingleCardDate(ipo.listingDate)
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 8.dp)
-                            .testTag("expected_listing_price_${ipo.id}"),
-                        verticalArrangement = Arrangement.spacedBy(1.dp),
-                    ) {
-                        Text(
-                            text = "Expected Listing Price",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = InterSans,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Medium,
-                            ),
-                            color = marketColors.mutedText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Text(
-                                text = expectedPriceText,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontFamily = InterSans,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFeatureSettings = "tnum",
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                            )
-                            if (listingDateShort != "TBA") {
-                                Text(
-                                    text = "• $listingDateShort",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = InterSans,
-                                        fontWeight = FontWeight.Medium,
-                                        fontFeatureSettings = "tnum",
-                                    ),
-                                    color = marketColors.mutedText,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
+                    Text(
+                        text = footerValue,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = InterSans,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
 
                 Row(
@@ -706,7 +696,7 @@ internal fun computeClosingUrgencyLabel(
     nowMs: Long = System.currentTimeMillis(),
 ): String? {
     val closeMs = IpoDateUtils.parseFlexibleDateMs(closeDate) ?: return null
-    val todayStart = Calendar.getInstance().apply {
+    val todayStart = Calendar.getInstance(TimeZone.getTimeZone("Asia/Kolkata")).apply {
         timeInMillis = nowMs
         set(Calendar.HOUR_OF_DAY, 0)
         set(Calendar.MINUTE, 0)
@@ -721,13 +711,28 @@ internal fun computeClosingUrgencyLabel(
     }
 }
 
+private fun formatOfficialPriceBand(priceLow: Int, priceHigh: Int): String = when {
+    priceHigh <= 0 -> "TBA"
+    priceLow <= 0 || priceLow == priceHigh -> "₹$priceHigh"
+    else -> "₹$priceLow–₹$priceHigh"
+}
+
+private fun formatOfficialRupees(amount: Double): String {
+    return if (amount % 1.0 == 0.0) {
+        "₹${amount.toInt()}"
+    } else {
+        "₹${String.format(Locale.US, "%.2f", amount)}"
+    }
+}
+
 @Composable
 private fun CompactIpoCardBody(
     ipo: IpoEntity,
     startDateLabel: String,
     closeDateLabel: String,
-    gmpValueLabel: String,
-    gmpTint: Color,
+    primaryMetricLabel: String,
+    primaryMetricValue: String,
+    primaryMetricTint: Color,
     urgencyBadgeLabel: String?,
     isBookmarked: Boolean,
     onToggleBookmark: (() -> Unit)?,
@@ -827,105 +832,44 @@ private fun CompactIpoCardBody(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
-                text = gmpValueLabel,
+                text = primaryMetricLabel,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = InterSans,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                color = marketColors.mutedText,
+                maxLines = 1,
+            )
+            Text(
+                text = primaryMetricValue,
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontFamily = InterSans,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     fontFeatureSettings = "tnum",
                 ),
-                color = gmpTint,
+                color = primaryMetricTint,
                 maxLines = 1,
             )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                if (ipo.gmpHistory.size >= 2) {
-                    GmpMiniSparkline(
-                        history = ipo.gmpHistory,
-                        lineColor = gmpTint,
-                        modifier = Modifier
-                            .width(34.dp)
-                            .height(14.dp),
-                    )
-                }
-                if (onToggleBookmark != null) {
-                    Surface(
-                        onClick = onToggleBookmark,
-                        shape = CircleShape,
-                        color = if (isBookmarked) MaterialTheme.colorScheme.onSurface else glass.pillFill,
-                        modifier = Modifier.testTag("bookmark_btn_${ipo.id}"),
-                    ) {
-                        Box(modifier = Modifier.padding(4.dp)) {
-                            Icon(
-                                imageVector = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
-                                contentDescription = "Toggle bookmark",
-                                tint = if (isBookmarked) MaterialTheme.colorScheme.surface else marketColors.mutedText,
-                                modifier = Modifier.size(14.dp),
-                            )
-                        }
+            if (onToggleBookmark != null) {
+                Surface(
+                    onClick = onToggleBookmark,
+                    shape = CircleShape,
+                    color = if (isBookmarked) MaterialTheme.colorScheme.onSurface else glass.pillFill,
+                    modifier = Modifier.testTag("bookmark_btn_${ipo.id}"),
+                ) {
+                    Box(modifier = Modifier.padding(4.dp)) {
+                        Icon(
+                            imageVector = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
+                            contentDescription = "Toggle bookmark",
+                            tint = if (isBookmarked) MaterialTheme.colorScheme.surface else marketColors.mutedText,
+                            modifier = Modifier.size(14.dp),
+                        )
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-fun GmpMiniSparkline(
-    history: List<GmpPoint>,
-    lineColor: Color,
-    modifier: Modifier = Modifier,
-) {
-    val values = remember(history) { history.takeLast(7).map { it.gmpRupees.toFloat() } }
-    if (values.size < 2) return
-
-    Canvas(modifier = modifier) {
-        val minV = values.minOrNull() ?: 0f
-        val maxV = values.maxOrNull() ?: 0f
-        val range = (maxV - minV).coerceAtLeast(1f)
-        val padY = 2.dp.toPx()
-        val usableH = (size.height - padY * 2f).coerceAtLeast(1f)
-        val stepX = size.width / (values.size - 1).coerceAtLeast(1)
-
-        val linePath = Path()
-        val fillPath = Path()
-        var lastPoint = Offset.Zero
-
-        values.forEachIndexed { index, v ->
-            val x = index * stepX
-            val norm = (v - minV) / range
-            val y = size.height - padY - (norm * usableH)
-            if (index == 0) {
-                linePath.moveTo(x, y)
-                fillPath.moveTo(x, size.height)
-                fillPath.lineTo(x, y)
-            } else {
-                linePath.lineTo(x, y)
-                fillPath.lineTo(x, y)
-            }
-            lastPoint = Offset(x, y)
-        }
-        fillPath.lineTo(lastPoint.x, size.height)
-        fillPath.close()
-
-        drawPath(
-            path = fillPath,
-            brush = Brush.verticalGradient(
-                colors = listOf(lineColor.copy(alpha = 0.25f), Color.Transparent),
-            ),
-        )
-        drawPath(
-            path = linePath,
-            color = lineColor,
-            style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
-        drawCircle(
-            color = lineColor,
-            radius = 2.dp.toPx(),
-            center = lastPoint,
-        )
     }
 }
 

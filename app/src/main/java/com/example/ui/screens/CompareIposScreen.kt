@@ -52,9 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.IpoEntity
 import com.example.ui.components.formatCrores
-import com.example.ui.components.formatPercentSigned
 import com.example.ui.components.formatRupees
-import com.example.ui.components.formatRupeesSigned
 import com.example.ui.components.formatSubX
 import com.example.ui.components.glassBorderStroke
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -131,7 +129,7 @@ fun CompareIposScreen(
         ) {
             DrawerSubScreenTopBar(
                 title = "Compare IPOs",
-                subtitle = "Side-by-side GMP, Valuation, Fresh vs OFS & Demand",
+                subtitle = "Side-by-side Price Band, Valuation, Fresh vs OFS & Demand",
                 onBack = onBack,
                 backButtonTag = "compare_ipos_back_button",
             )
@@ -273,9 +271,13 @@ fun CompareIposScreen(
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                             Text(
-                                                text = "GMP ${formatPercentSigned(ipo.gmpPercent)}",
+                                                text = when {
+                                                    ipo.totalSubX > 0.0 -> "Sub ${formatSubX(ipo.totalSubX)}"
+                                                    ipo.priceHigh > 0 -> "₹${ipo.priceHigh}"
+                                                    else -> "TBA"
+                                                },
                                                 style = MonoNumericStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
-                                                color = if (ipo.gmpRupees >= 0) marketColors.bullish else marketColors.bearish,
+                                                color = MaterialTheme.colorScheme.primary,
                                                 maxLines = 1,
                                             )
                                         }
@@ -504,9 +506,13 @@ fun CompareIposScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Text(
-                                        text = formatPercentSigned(candidate.gmpPercent),
+                                        text = when {
+                                            candidate.totalSubX > 0.0 -> formatSubX(candidate.totalSubX)
+                                            candidate.priceHigh > 0 -> "₹${candidate.priceHigh}"
+                                            else -> "TBA"
+                                        },
                                         style = MonoNumericStyle.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Bold),
-                                        color = if (candidate.gmpRupees >= 0) marketColors.bullish else marketColors.bearish,
+                                        color = MaterialTheme.colorScheme.primary,
                                     )
                                     if (alreadyPicked) {
                                         Icon(
@@ -530,18 +536,22 @@ private fun buildComparisonRows(ipos: List<IpoEntity>): List<CompareMetricRow> {
     if (ipos.isEmpty()) return emptyList()
     return listOf(
         CompareMetricRow(
-            id = "gmp_pct",
-            label = "Live GMP %",
-            values = ipos.map { "${formatRupeesSigned(it.gmpRupees)} (${formatPercentSigned(it.gmpPercent)})" },
-            numericScores = ipos.map { it.gmpPercent },
-            rule = CompareWinnerRule.HIGHER_IS_BETTER,
-        ),
-        CompareMetricRow(
             id = "price_band",
             label = "Offer Price",
             values = ipos.map {
-                if (it.priceLow > 0 && it.priceLow != it.priceHigh) "₹${it.priceLow}–₹${it.priceHigh}" else "₹${it.priceHigh}"
+                when {
+                    it.priceHigh <= 0 -> "TBA"
+                    it.priceLow > 0 && it.priceLow != it.priceHigh -> "₹${it.priceLow}–₹${it.priceHigh}"
+                    else -> "₹${it.priceHigh}"
+                }
             },
+            numericScores = ipos.map { null },
+            rule = CompareWinnerRule.NONE,
+        ),
+        CompareMetricRow(
+            id = "lot_size",
+            label = "Lot Size",
+            values = ipos.map { if (it.lotSize > 0) "${it.lotSize}" else "TBA" },
             numericScores = ipos.map { null },
             rule = CompareWinnerRule.NONE,
         ),

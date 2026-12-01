@@ -22,14 +22,12 @@ import com.example.data.model.IpoEntity
 import com.example.data.model.IpoNewsArticle
 import com.example.data.model.IpoStatus
 import com.example.data.model.NewsCategory
-import com.example.data.preferences.GmpWatchRule
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.AllotmentCheckEvent
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 data class NotificationEvaluationResult(
     val newIposToAlert: List<IpoEntity>,
@@ -44,18 +42,9 @@ data class NewsNotificationEvaluationResult(
     val updatedUnreadNewsIds: Set<String>,
 )
 
-data class GmpThresholdAlert(
-    val ipo: IpoEntity,
-    val directionLabel: String,
-    val thresholdPercent: Int,
-    val signature: String,
-)
-
 data class SmartIpoAlertEvaluationResult(
     val day3RemindersToAlert: List<IpoEntity>,
-    val gmpAlertsToFire: List<GmpThresholdAlert>,
     val updatedNotifiedDay3Ids: Set<String>,
-    val updatedGmpWatchRules: Map<String, GmpWatchRule>,
 )
 
 object IpoNotificationManager {
@@ -125,16 +114,16 @@ object IpoNotificationManager {
             "Breaking IPO News Alerts",
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
-            description = "Instant alerts for breaking Mainboard & SME IPO news, GMP buzz, and SEBI filings."
+            description = "Instant alerts for breaking Mainboard & SME IPO news, listings, and SEBI filings."
             enableVibration(true)
         }
 
         val smartAlertsChannel = NotificationChannel(
             CHANNEL_SMART_ALERTS,
-            "Day-3 Closing & GMP Threshold Alerts",
+            "Day-3 Closing Reminders",
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
-            description = "Smart reminders on IPO Day-3 closing at 2:00 PM IST and custom GMP % breakout/drop alerts."
+            description = "Smart reminders on IPO Day-3 closing at 2:00 PM IST before the UPI bidding cutoff."
             enableVibration(true)
         }
 
@@ -303,7 +292,6 @@ object IpoNotificationManager {
         ipos: List<IpoEntity>,
         day3ReminderIpoIds: Set<String>,
         notifiedDay3Ids: Set<String>,
-        gmpWatchRules: Map<String, GmpWatchRule>,
         nowEpochMs: Long = System.currentTimeMillis(),
     ): SmartIpoAlertEvaluationResult {
         val ist = TimeZone.getTimeZone("Asia/Kolkata")
@@ -330,60 +318,9 @@ object IpoNotificationManager {
             }
         }
 
-        val gmpAlerts = mutableListOf<GmpThresholdAlert>()
-        val updatedRules = gmpWatchRules.toMutableMap()
-
-        ipos.forEach { ipo ->
-            val rule = gmpWatchRules[ipo.id] ?: return@forEach
-            if (!rule.isActive) return@forEach
-            val gmpPctRounded = ipo.gmpPercent.roundToInt()
-
-            val highTarget = rule.maxGmpPercent
-            val lowTarget = rule.minGmpPercent
-
-            val matchedAlert = when {
-                highTarget != null && gmpPctRounded >= highTarget -> {
-                    val sig = "HIGH:$highTarget"
-                    if (rule.lastAlertSignature != sig) {
-                        GmpThresholdAlert(
-                            ipo = ipo,
-                            directionLabel = "crossed above +$highTarget%",
-                            thresholdPercent = highTarget,
-                            signature = sig,
-                        )
-                    } else {
-                        null
-                    }
-                }
-
-                lowTarget != null && gmpPctRounded <= lowTarget -> {
-                    val sig = "LOW:$lowTarget"
-                    if (rule.lastAlertSignature != sig) {
-                        GmpThresholdAlert(
-                            ipo = ipo,
-                            directionLabel = "dropped to ${if (lowTarget > 0) "+$lowTarget%" else "$lowTarget%"} or below",
-                            thresholdPercent = lowTarget,
-                            signature = sig,
-                        )
-                    } else {
-                        null
-                    }
-                }
-
-                else -> null
-            }
-
-            if (matchedAlert != null) {
-                gmpAlerts.add(matchedAlert)
-                updatedRules[ipo.id] = rule.copy(lastAlertSignature = matchedAlert.signature)
-            }
-        }
-
         return SmartIpoAlertEvaluationResult(
             day3RemindersToAlert = day3ToFire,
-            gmpAlertsToFire = gmpAlerts,
             updatedNotifiedDay3Ids = updatedNotifiedDay3,
-            updatedGmpWatchRules = updatedRules,
         )
     }
 
@@ -394,34 +331,27 @@ object IpoNotificationManager {
         nowEpochMs: Long = System.currentTimeMillis(),
     ): SmartIpoAlertEvaluationResult {
         val snapshot = preferencesRepository.getSmartAlertSnapshot()
-        if (snapshot.day3ReminderIpoIds.isEmpty() && snapshot.gmpWatchRules.isEmpty()) {
+        if (snapshot.day3ReminderIpoIds.isEmpty()) {
             return SmartIpoAlertEvaluationResult(
                 day3RemindersToAlert = emptyList(),
-                gmpAlertsToFire = emptyList(),
                 updatedNotifiedDay3Ids = snapshot.notifiedDay3ReminderIds,
-                updatedGmpWatchRules = snapshot.gmpWatchRules,
             )
         }
         val result = evaluateSmartIpoAlerts(
             ipos = ipos,
             day3ReminderIpoIds = snapshot.day3ReminderIpoIds,
             notifiedDay3Ids = snapshot.notifiedDay3ReminderIds,
-            gmpWatchRules = snapshot.gmpWatchRules,
             nowEpochMs = nowEpochMs,
         )
 
-        if (result.day3RemindersToAlert.isNotEmpty() || result.gmpAlertsToFire.isNotEmpty()) {
+        if (result.day3RemindersToAlert.isNotEmpty()) {
             preferencesRepository.updateSmartAlertTracking(
                 notifiedDay3ReminderIds = result.updatedNotifiedDay3Ids,
-                updatedGmpWatchRules = result.updatedGmpWatchRules,
             )
             if (hasNotificationPermission(context)) {
                 ensureChannels(context)
                 result.day3RemindersToAlert.take(3).forEach { ipo ->
                     postDay3ClosingReminderNotification(context, ipo)
-                }
-                result.gmpAlertsToFire.take(3).forEach { alert ->
-                    postGmpThresholdNotification(context, alert)
                 }
             }
         }
@@ -435,33 +365,11 @@ object IpoNotificationManager {
         val notificationId = SMART_ALERT_NOTIFICATION_BASE_ID + abs(("day3_${ipo.id}").hashCode() % 4_000)
         val qibStr = String.format(Locale.US, "%.2fx", ipo.qibSubX)
         val totalStr = String.format(Locale.US, "%.2fx", ipo.totalSubX)
-        val body = "Closes today (${ipo.closeDate}) • QIB: $qibStr • Total: $totalStr • ${formatGmpBadge(ipo)}. Check Day-3 QIB demand before 4:30 PM UPI cutoff."
+        val body = "Closes today (${ipo.closeDate}) • QIB: $qibStr • Total: $totalStr. Check Day-3 QIB demand before 4:30 PM UPI cutoff."
 
         val builder = NotificationCompat.Builder(context, CHANNEL_SMART_ALERTS)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle("Closing Today (2 PM Check): ${ipo.companyName}")
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true)
-            .setContentIntent(createDetailPendingIntent(context, ipo.id, notificationId))
-
-        NotificationManagerCompat.from(context).notify(notificationId, builder.build())
-    }
-
-    fun postGmpThresholdNotification(context: Context, alert: GmpThresholdAlert) {
-        if (!hasNotificationPermission(context)) return
-        ensureChannels(context)
-
-        val ipo = alert.ipo
-        val notificationId = SMART_ALERT_NOTIFICATION_BASE_ID + 4_500 + abs(("gmp_${ipo.id}").hashCode() % 4_000)
-        val sign = if (ipo.gmpPercent >= 0) "+" else ""
-        val pctLabel = "$sign${String.format(Locale.US, "%.1f%%", ipo.gmpPercent)}"
-        val body = "Live GMP is ${formatGmpBadge(ipo)} ($pctLabel) — ${alert.directionLabel}. Est. Listing: ₹${ipo.estimatedListingPrice}."
-
-        val builder = NotificationCompat.Builder(context, CHANNEL_SMART_ALERTS)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("GMP Alert: ${ipo.companyName} ($pctLabel)")
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -476,9 +384,9 @@ object IpoNotificationManager {
         ensureChannels(context)
 
         val notificationId = NEW_IPO_NOTIFICATION_BASE_ID + abs(ipo.id.hashCode() % 9_000)
-        val gmpText = formatGmpBadge(ipo)
         val priceText = if (ipo.priceHigh > 0) "Band ₹${ipo.priceLow}–₹${ipo.priceHigh}" else "Price TBA"
-        val body = "${ipo.boardType.displayLabel} IPO • $priceText • $gmpText • Opens ${ipo.openDate}"
+        val lotText = if (ipo.lotSize > 0) "Lot ${ipo.lotSize}" else "Lot TBA"
+        val body = "${ipo.boardType.displayLabel} IPO • $priceText • $lotText • Opens ${ipo.openDate}"
 
         val builder = NotificationCompat.Builder(context, CHANNEL_NEW_IPO)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
@@ -497,9 +405,9 @@ object IpoNotificationManager {
         ensureChannels(context)
 
         val notificationId = OPEN_IPO_NOTIFICATION_BASE_ID + abs(ipo.id.hashCode() % 9_000)
-        val gmpText = formatGmpBadge(ipo)
         val priceText = if (ipo.priceHigh > 0) "₹${ipo.priceLow}–₹${ipo.priceHigh}" else "Price TBA"
-        val body = "Subscription open (${ipo.openDate} – ${ipo.closeDate}) • $priceText • $gmpText"
+        val lotText = if (ipo.lotSize > 0) "Lot ${ipo.lotSize}" else "Lot TBA"
+        val body = "Subscription open (${ipo.openDate} – ${ipo.closeDate}) • $priceText • $lotText"
 
         val builder = NotificationCompat.Builder(context, CHANNEL_INTERESTED_OPEN)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
@@ -746,10 +654,5 @@ object IpoNotificationManager {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-    }
-
-    private fun formatGmpBadge(ipo: IpoEntity): String {
-        val sign = if (ipo.gmpRupees >= 0) "+" else "-"
-        return "GMP ${sign}₹${abs(ipo.gmpRupees)}"
     }
 }

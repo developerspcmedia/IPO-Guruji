@@ -51,16 +51,21 @@ fun buildIpoShareMessage(ipo: IpoEntity): String = buildString {
     appendLine("Offer Dates: ${ipo.openDate} – ${ipo.closeDate}")
     appendLine("Allotment: ${ipo.allotmentDate} | Listing: ${ipo.listingDate}")
     val sizeText = if (ipo.issueSizeCr > 0.0) " | Issue Size: ${formatCrores(ipo.issueSizeCr)}" else ""
-    appendLine("Price Band: ₹${ipo.priceLow}–₹${ipo.priceHigh} | Lot: ${ipo.lotSize} shares (Min ${formatRupees(ipo.minInvestment)})$sizeText")
-    appendLine(
-        "Latest GMP: ${formatRupeesSigned(ipo.gmpRupees)} (${formatPercentSigned(ipo.gmpPercent)}) • Est. Listing ${formatRupees(ipo.estimatedListingPrice)}",
-    )
+    val priceBandText = when {
+        ipo.priceLow > 0 && ipo.priceHigh > 0 && ipo.priceLow != ipo.priceHigh -> "₹${ipo.priceLow}–₹${ipo.priceHigh}"
+        ipo.priceHigh > 0 -> "₹${ipo.priceHigh}"
+        else -> "TBA"
+    }
+    appendLine("Price Band: $priceBandText | Lot: ${ipo.lotSize} shares (Min ${formatRupees(ipo.minInvestment)})$sizeText")
+    ipo.listingPrice?.takeIf { it > 0.0 }?.let { listed ->
+        appendLine("Actual Listing Price: ₹${String.format(Locale.US, "%.2f", listed)}")
+    }
     if (ipo.totalSubX > 0.0) {
         appendLine(
             "Subscription: ${formatSubX(ipo.totalSubX)} Total (QIB ${formatSubX(ipo.qibSubX)} | NII ${formatSubX(ipo.niiCombinedSubX)} | Retail ${formatSubX(ipo.retailSubX)})",
         )
     }
-    append("Source: ${ipo.gmpSourceLabel} • Tracked on IPO Guruji")
+    append("Source: ${ipo.dataSourceLabel} • Data from public sources. Not investment advice.")
 }
 
 fun buildBoardShareMessage(ipos: List<IpoEntity>): String {
@@ -70,18 +75,20 @@ fun buildBoardShareMessage(ipos: List<IpoEntity>): String {
         .take(6)
 
     return buildString {
-        appendLine("IPO Guruji • Latest Indian IPOs & Live GMP")
+        appendLine("IPO Guruji • Indian IPO Schedule & Subscription")
         appendLine()
         active.forEachIndexed { idx, ipo ->
             val sizeLabel = if (ipo.issueSizeCr > 0.0) " | Size ${formatCrores(ipo.issueSizeCr)}" else ""
+            val priceBand = if (ipo.priceLow > 0 && ipo.priceHigh > 0) "₹${ipo.priceLow}–₹${ipo.priceHigh}" else if (ipo.priceHigh > 0) "₹${ipo.priceHigh}" else "TBA"
+            val subText = if (ipo.totalSubX > 0.0) " | Sub: ${formatSubX(ipo.totalSubX)}" else ""
             appendLine(
-                "${idx + 1}. ${ipo.companyName} [${ipo.status.displayLabel.uppercase(Locale.US)}] • ₹${ipo.priceLow}–₹${ipo.priceHigh}$sizeLabel",
+                "${idx + 1}. ${ipo.companyName} [${ipo.status.displayLabel.uppercase(Locale.US)}] • $priceBand$sizeLabel",
             )
             appendLine(
-                "   Dates: ${ipo.openDate} – ${ipo.closeDate} | GMP: ${formatRupeesSigned(ipo.gmpRupees)} (${formatPercentSigned(ipo.gmpPercent)})",
+                "   Dates: ${ipo.openDate} – ${ipo.closeDate}$subText",
             )
         }
-        append("Tracked live via IPO Guruji")
+        append("Data from public sources. Not investment advice.")
     }
 }
 
@@ -93,8 +100,8 @@ fun ShareIpoBottomSheet(
     val shareText = remember(ipo) { buildIpoShareMessage(ipo) }
     ShareSummaryBottomSheet(
         title = "Share IPO Summary",
-        subtitle = "Send live GMP, offer dates, price band, and issue details via your social apps.",
-        subject = "${ipo.companyName} IPO Dates & Live GMP",
+        subtitle = "Send official offer dates, price band, subscription, and issue details via your messaging apps.",
+        subject = "${ipo.companyName} IPO Dates & Details",
         shareText = shareText,
         onDismiss = onDismiss,
     )

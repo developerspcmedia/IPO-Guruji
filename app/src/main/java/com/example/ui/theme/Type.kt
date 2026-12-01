@@ -24,7 +24,7 @@ val InterSans = FontFamily(
     Font(R.font.inter, FontWeight.Bold),
 )
 
-/** Tabular monospace for aligned ₹ prices, GMP %, lot multiples, and calendar dates. */
+/** Tabular monospace for aligned ₹ prices, subscription multiples, lot sizes, and calendar dates. */
 val JetBrainsMono = FontFamily(
     Font(R.font.jetbrains_mono, FontWeight.Normal),
     Font(R.font.jetbrains_mono, FontWeight.Medium),

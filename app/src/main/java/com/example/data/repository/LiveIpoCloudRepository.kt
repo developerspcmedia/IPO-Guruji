@@ -6,7 +6,6 @@ import com.example.R
 import com.example.data.firebase.OperationType
 import com.example.data.firebase.handleFirestoreError
 import com.example.data.model.BoardType
-import com.example.data.model.GmpPoint
 import com.example.data.model.IpoEntity
 import com.example.data.model.IpoStatus
 import com.example.data.model.ValuationMetrics
@@ -138,9 +137,6 @@ class LiveIpoCloudRepository(
             val sourcesOk = asStringList(data["sourcesOk"])
             val sourcesFailed = asStringList(data["sourcesFailed"])
             val updatedAgoLabel = formatUpdatedAgoLabel(lastSuccessAtMs, nowMs)
-            val todayShortLabel = SimpleDateFormat("dd MMM", Locale.US).apply {
-                timeZone = TimeZone.getTimeZone("Asia/Kolkata")
-            }.format(Date(if (lastSuccessAtMs > 0L) lastSuccessAtMs else nowMs))
 
             val rawIpos = data["ipos"] as? List<*> ?: emptyList<Any?>()
             val mapped = mutableListOf<IpoEntity>()
@@ -152,7 +148,6 @@ class LiveIpoCloudRepository(
                     item = map,
                     index = index,
                     updatedAgoLabel = updatedAgoLabel,
-                    todayShortLabel = todayShortLabel,
                     fallbackSources = sourcesOk,
                 ) ?: return@forEachIndexed
                 if (seenIds.add(entity.id)) {
@@ -174,7 +169,6 @@ class LiveIpoCloudRepository(
             item: Map<*, *>,
             index: Int,
             updatedAgoLabel: String,
-            todayShortLabel: String,
             fallbackSources: List<String>,
         ): IpoEntity? {
             val id = asCleanString(item["id"])
@@ -198,7 +192,7 @@ class LiveIpoCloudRepository(
             val priceHigh = if (rawPriceHigh >= priceLow) rawPriceHigh else priceLow
             val lotSize = asSafeInt(item["lotSize"]).coerceAtLeast(0)
             val issueSizeCr = asSafeDouble(item["issueSizeCr"]).coerceAtLeast(0.0)
-            val gmpRupees = asSafeInt(item["gmpRupees"])
+            val listingPrice = asSafeDouble(item["listingPrice"]).coerceAtLeast(0.0)
 
             val qibSubX = asSafeDouble(item["qibSubX"]).coerceAtLeast(0.0)
             val bNiiSubX = asSafeDouble(item["bNiiSubX"]).coerceAtLeast(0.0)
@@ -229,7 +223,7 @@ class LiveIpoCloudRepository(
                 sNiiSubX > 0.0 || retailSubX > 0.0 || employeeSubX > 0.0
 
             val overview = if (priceHigh > 0 && lotSize > 0) {
-                "$companyName filing, lot size, issue size, GMP, and subscription tracked via $formattedSources."
+                "$companyName filing, lot size, issue size, and subscription tracked via $formattedSources."
             } else {
                 "$companyName upcoming IPO tracked via $formattedSources. Official dates, price band, and lot size will update once announced."
             }
@@ -253,8 +247,6 @@ class LiveIpoCloudRepository(
                 issueSizeCr = issueSizeCr,
                 freshIssueCr = issueSizeCr,
                 ofsCr = 0.0,
-                gmpRupees = gmpRupees,
-                kostakRupees = 0,
                 qibSubX = qibSubX,
                 bNiiSubX = bNiiSubX,
                 sNiiSubX = sNiiSubX,
@@ -269,22 +261,19 @@ class LiveIpoCloudRepository(
                 strengths = emptyList(),
                 risks = emptyList(),
                 financialYears = emptyList(),
-                gmpHistory = listOf(
-                    GmpPoint("Prev", gmpRupees),
-                    GmpPoint(todayShortLabel, gmpRupees),
-                ),
                 dailySubscriptions = emptyList(),
                 valuation = ValuationMetrics(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
                 isWatchlisted = false,
                 userLots = 1,
                 updatedAgoLabel = updatedAgoLabel,
-                gmpSourceLabel = "Verified • $formattedSources",
+                dataSourceLabel = "Verified • $formattedSources",
                 sortOrder = index + 1,
                 logoUrl = DEFAULT_LOGO_URL,
                 bannerImageUrl = DEFAULT_BANNER_URL,
                 liveApplicationCounts = emptyList(),
                 subscriptionSourceLabel = if (hasSub) formattedSources else "",
                 subscriptionUpdatedAtMs = subUpdatedAtMs,
+                listingPrice = listingPrice,
             )
         }
 

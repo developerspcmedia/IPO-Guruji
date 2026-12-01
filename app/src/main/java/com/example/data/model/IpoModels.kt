@@ -30,12 +30,6 @@ data class FinancialYearReport(
 )
 
 @Serializable
-data class GmpPoint(
-    val dayLabel: String,
-    val gmpRupees: Int,
-)
-
-@Serializable
 data class DaySubscription(
     val dayLabel: String,
     val qibX: Double,
@@ -88,8 +82,6 @@ data class IpoEntity(
     val issueSizeCr: Double,
     val freshIssueCr: Double,
     val ofsCr: Double,
-    val gmpRupees: Int,
-    val kostakRupees: Int,
     val qibSubX: Double,
     val bNiiSubX: Double,
     val sNiiSubX: Double,
@@ -104,31 +96,22 @@ data class IpoEntity(
     val strengths: List<String>,
     val risks: List<String>,
     val financialYears: List<FinancialYearReport>,
-    val gmpHistory: List<GmpPoint>,
     val dailySubscriptions: List<DaySubscription>,
     val valuation: ValuationMetrics,
     val isWatchlisted: Boolean = false,
     val userLots: Int = 1,
     val updatedAgoLabel: String = "Updated 12m ago",
-    val gmpSourceLabel: String = "InvestorGain • IPOWatch",
+    val dataSourceLabel: String = "NSE • BSE • SEBI",
     val sortOrder: Int = 0,
     val logoUrl: String = "",
     val bannerImageUrl: String = "",
     val liveApplicationCounts: List<LiveApplicationCount> = emptyList(),
     val subscriptionSourceLabel: String = "",
     val subscriptionUpdatedAtMs: Long = 0L,
+    val listingPrice: Double = 0.0,
 ) {
     val minInvestment: Int
         get() = priceHigh * lotSize
-
-    val estimatedListingPrice: Int
-        get() = priceHigh + gmpRupees
-
-    val gmpPercent: Double
-        get() = if (priceHigh > 0) (gmpRupees.toDouble() / priceHigh.toDouble()) * 100.0 else 0.0
-
-    val expectedLotProfit: Int
-        get() = gmpRupees * lotSize
 
     val niiCombinedSubX: Double
         get() = dailySubscriptions.lastOrNull()?.niiX?.takeIf { it > 0.0 }

@@ -12,10 +12,9 @@ import com.example.data.model.IpoOverrideDocument
 import com.example.data.model.IpoOverrideMerger
 import com.example.data.model.IpoStatus
 import com.example.data.preferences.UserPreferencesRepository
+import com.example.data.repository.CatalogSyncSummary
 import com.example.data.repository.CloudIpoBundleSnapshot
-import com.example.data.repository.GmpSyncSummary
 import com.example.data.repository.IpoRepository
-import com.example.data.repository.LiveGmpRepository
 import com.example.data.repository.LiveIpoCloudRepository
 import com.example.ui.screens.IpoBoardScreen
 import com.example.ui.theme.IpoPulseTheme
@@ -43,7 +42,7 @@ class LiveIpoCloudSyncTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun `document mapping maps ipo_live_bundle fields manually and builds updatedAgoLabel`() {
+    fun `document mapping maps ipo_live_bundle official fields and ignores legacy GMP fields`() {
         val lastSuccessMs = 1_764_225_000_000L // 2025-11-27T06:30:00Z
         val nowMs = lastSuccessMs + 15L * 60L * 1000L // 15 minutes later
 
@@ -67,7 +66,9 @@ class LiveIpoCloudSyncTest {
                     "priceHigh" to 255L,
                     "lotSize" to 58L,
                     "issueSizeCr" to 1250.5,
+                    // Legacy GMP fields present in older documents must be silently ignored
                     "gmpRupees" to 68L,
+                    "gmpPercent" to 26.7,
                     "gmpUpdatedAtMs" to lastSuccessMs,
                     "qibSubX" to 14.2,
                     "bNiiSubX" to 22.8,
@@ -94,7 +95,6 @@ class LiveIpoCloudSyncTest {
                     "priceHigh" to 116,
                     "lotSize" to 1200,
                     "issueSizeCr" to 42.0,
-                    "gmpRupees" to -5,
                     "qibSubX" to 0.0,
                     "bNiiSubX" to 0.0,
                     "sNiiSubX" to 0.0,
@@ -135,7 +135,6 @@ class LiveIpoCloudSyncTest {
         assertEquals(255, mainboard.priceHigh)
         assertEquals(58, mainboard.lotSize)
         assertEquals(1250.5, mainboard.issueSizeCr, 0.001)
-        assertEquals(68, mainboard.gmpRupees)
         assertEquals(14.2, mainboard.qibSubX, 0.001)
         assertEquals(22.8, mainboard.bNiiSubX, 0.001)
         assertEquals(16.4, mainboard.sNiiSubX, 0.001)
@@ -150,11 +149,7 @@ class LiveIpoCloudSyncTest {
         assertEquals(BoardType.SME, sme.boardType)
         assertEquals(IpoStatus.UPCOMING, sme.status)
         assertEquals("TBA", sme.allotmentDate)
-        assertEquals(-5, sme.gmpRupees)
         assertEquals("Data updated 15 min ago", sme.updatedAgoLabel)
-
-        // Direct device scraping must be disabled by default
-        assertFalse(LiveGmpRepository().enableNetworkFetch)
     }
 
     @Test
@@ -169,7 +164,6 @@ class LiveIpoCloudSyncTest {
                 id = "orion-semiconductors-mainboard",
                 companyName = "Orion Semiconductors Ltd",
                 boardType = BoardType.MAINBOARD,
-                gmpRupees = 20,
                 userLots = 7,
                 isWatchlisted = true,
             )
@@ -213,7 +207,7 @@ class LiveIpoCloudSyncTest {
             // 3. Valid cloud snapshot updates fields while preserving userLots and isWatchlisted
             val bundleTime = 1_764_225_000_000L
             val incomingEntity = existingRow.copy(
-                gmpRupees = 95,
+                priceHigh = 290,
                 totalSubX = 18.4,
                 userLots = 1, // default from cloud
                 isWatchlisted = false, // default from cloud
@@ -231,7 +225,7 @@ class LiveIpoCloudSyncTest {
             )
 
             val saved = dao.getAllSnapshot().single()
-            assertEquals(95, saved.gmpRupees)
+            assertEquals(290, saved.priceHigh)
             assertEquals(18.4, saved.totalSubX, 0.001)
             assertEquals(7, saved.userLots)
             assertTrue(saved.isWatchlisted)
@@ -242,11 +236,11 @@ class LiveIpoCloudSyncTest {
                 id = saved.id,
                 targetIpoId = saved.id,
                 companyName = saved.companyName,
-                gmpRupees = 140,
+                priceHigh = 310,
                 published = true,
             )
             val merged = IpoOverrideMerger.applyOverridesToCatalog(listOf(saved), listOf(override))
-            assertEquals(140, merged.single().gmpRupees)
+            assertEquals(310, merged.single().priceHigh)
         } finally {
             db.close()
         }
@@ -273,7 +267,7 @@ class LiveIpoCloudSyncTest {
                 fetchOverride = {
                     val count = fetchCount.incrementAndGet()
                     CloudIpoBundleSnapshot(
-                        ipos = listOf(sampleEntity.copy(gmpRupees = 50 + count)),
+                        ipos = listOf(sampleEntity.copy(totalSubX = 2.0 + count)),
                         lastSuccessAtMs = nowMs - 2L * 60L * 1000L,
                         sourcesOk = listOf("chittorgarh"),
                         sourcesFailed = emptyList(),
@@ -290,36 +284,36 @@ class LiveIpoCloudSyncTest {
             )
 
             // First app-open sync fetches from Firestore
-            val first = repo.syncWithLiveGmp(forceManual = false)
+            val first = repo.syncLiveCatalog(forceManual = false)
             assertFalse(first.skippedByRefreshGuard)
             assertEquals(1, fetchCount.get())
 
             // App-open sync 5 minutes later MUST be skipped (within 10-minute guard)
             nowMs += 5L * 60L * 1000L
-            val withinGuard = repo.syncWithLiveGmp(forceManual = false)
+            val withinGuard = repo.syncLiveCatalog(forceManual = false)
             assertTrue(withinGuard.skippedByRefreshGuard)
             assertEquals(1, fetchCount.get())
 
             // App-open sync after >10 minutes (at +11 min total) fetches again
             nowMs += 6L * 60L * 1000L
-            val afterTenMin = repo.syncWithLiveGmp(forceManual = false)
+            val afterTenMin = repo.syncLiveCatalog(forceManual = false)
             assertFalse(afterTenMin.skippedByRefreshGuard)
             assertEquals(2, fetchCount.get())
 
             // Manual refresh works immediately (first manual pull)
-            val firstManual = repo.syncWithLiveGmp(forceManual = true)
+            val firstManual = repo.syncLiveCatalog(forceManual = true)
             assertFalse(firstManual.skippedByRefreshGuard)
             assertEquals(3, fetchCount.get())
 
             // Second manual refresh 30 seconds later MUST be throttled (1-minute manual limit)
             nowMs += 30_000L
-            val throttledManual = repo.syncWithLiveGmp(forceManual = true)
+            val throttledManual = repo.syncLiveCatalog(forceManual = true)
             assertTrue(throttledManual.skippedByRefreshGuard)
             assertEquals(3, fetchCount.get())
 
             // Manual refresh after >1 minute succeeds
             nowMs += 35_000L
-            val allowedManual = repo.syncWithLiveGmp(forceManual = true)
+            val allowedManual = repo.syncLiveCatalog(forceManual = true)
             assertFalse(allowedManual.skippedByRefreshGuard)
             assertEquals(4, fetchCount.get())
         } finally {
@@ -340,7 +334,7 @@ class LiveIpoCloudSyncTest {
         assertTrue(LiveIpoCloudRepository.isDataDelayed(fourHoursAgo, baseNowMs))
         assertEquals("Data updated 4 hr ago", LiveIpoCloudRepository.formatUpdatedAgoLabel(fourHoursAgo, baseNowMs))
 
-        // Verify ViewModel sets delayed flag properly from GmpSyncSummary
+        // Verify ViewModel sets delayed flag properly from CatalogSyncSummary
         val context = RuntimeEnvironment.getApplication()
         val db = Room.inMemoryDatabaseBuilder(context, IpoDatabase::class.java)
             .allowMainThreadQueries()
@@ -360,8 +354,8 @@ class LiveIpoCloudSyncTest {
                     }
                 },
             )[IpoBoardViewModel::class.java]
-            vm.applyGmpSummary(
-                gmpSummary = GmpSyncSummary(
+            vm.applyCatalogSyncSummary(
+                syncSummary = CatalogSyncSummary(
                     syncedAtTime = "Data updated 15 min ago",
                     updatedExistingCount = 3,
                     discoveredLiveCount = 0,
@@ -374,8 +368,8 @@ class LiveIpoCloudSyncTest {
             assertEquals("Data updated 15 min ago", vm.currentLastSyncedLabelForTest())
             assertFalse(vm.currentIsDataDelayedForTest())
 
-            vm.applyGmpSummary(
-                gmpSummary = GmpSyncSummary(
+            vm.applyCatalogSyncSummary(
+                syncSummary = CatalogSyncSummary(
                     syncedAtTime = "Data updated 4 hr ago",
                     updatedExistingCount = 3,
                     discoveredLiveCount = 0,
@@ -416,7 +410,7 @@ class LiveIpoCloudSyncTest {
                     onSearchQueryChange = {},
                     onToggleSearch = {},
                     onRefresh = {},
-                    onRefreshGmp = {},
+                    onRefreshCatalog = {},
                     onOpenRadar = {},
                     onOpenSettings = {},
                     onIpoClick = {},

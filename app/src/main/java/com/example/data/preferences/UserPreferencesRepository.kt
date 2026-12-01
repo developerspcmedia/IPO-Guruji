@@ -14,25 +14,10 @@ import com.example.data.model.NewsCategory
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
-
-@Serializable
-data class GmpWatchRule(
-    val ipoId: String,
-    val minGmpPercent: Int? = null,
-    val maxGmpPercent: Int? = null,
-    val lastAlertSignature: String? = null,
-) {
-    val isActive: Boolean
-        get() = minGmpPercent != null || maxGmpPercent != null
-}
 
 data class SmartAlertPreferencesSnapshot(
     val day3ReminderIpoIds: Set<String> = emptySet(),
     val notifiedDay3ReminderIds: Set<String> = emptySet(),
-    val gmpWatchRules: Map<String, GmpWatchRule> = emptyMap(),
 )
 
 enum class ThemePreference(
@@ -74,7 +59,7 @@ data class NewsNotificationPreferencesSnapshot(
         val DEFAULT_NEWS_ALERT_CATEGORIES: Set<NewsCategory> = setOf(
             NewsCategory.UPCOMING,
             NewsCategory.USA_IPOS,
-            NewsCategory.GMP_LISTING,
+            NewsCategory.LISTING_ALLOTMENT,
             NewsCategory.SME_BUZZ,
             NewsCategory.SEBI_FILINGS,
         )
@@ -84,7 +69,6 @@ data class NewsNotificationPreferencesSnapshot(
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "ipo_pulse_prefs")
 
 class UserPreferencesRepository(private val context: Context) {
-    private val json = Json { ignoreUnknownKeys = true }
 
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
@@ -103,7 +87,6 @@ class UserPreferencesRepository(private val context: Context) {
         val UNREAD_NEWS_IDS = stringSetPreferencesKey("unread_news_ids")
         val DAY3_REMINDER_IPO_IDS = stringSetPreferencesKey("day3_reminder_ipo_ids")
         val NOTIFIED_DAY3_REMINDER_IDS = stringSetPreferencesKey("notified_day3_reminder_ids")
-        val GMP_WATCH_RULES_JSON = stringPreferencesKey("gmp_watch_rules_json")
         val BOOKMARKED_IPO_IDS = stringSetPreferencesKey("bookmarked_ipo_ids")
         val COMPACT_CARDS_ENABLED = booleanPreferencesKey("compact_cards_enabled")
         val BIOMETRIC_LOCK_ENABLED = booleanPreferencesKey("biometric_lock_enabled")
@@ -150,10 +133,6 @@ class UserPreferencesRepository(private val context: Context) {
 
     val day3ReminderIpoIds: Flow<Set<String>> = context.dataStore.data.map { prefs ->
         prefs[Keys.DAY3_REMINDER_IPO_IDS] ?: emptySet()
-    }
-
-    val gmpWatchRules: Flow<Map<String, GmpWatchRule>> = context.dataStore.data.map { prefs ->
-        parseGmpWatchRules(prefs[Keys.GMP_WATCH_RULES_JSON])
     }
 
     val bookmarkedIpoIds: Flow<Set<String>> = context.dataStore.data.map { prefs ->
@@ -228,7 +207,6 @@ class UserPreferencesRepository(private val context: Context) {
         return SmartAlertPreferencesSnapshot(
             day3ReminderIpoIds = prefs[Keys.DAY3_REMINDER_IPO_IDS] ?: emptySet(),
             notifiedDay3ReminderIds = prefs[Keys.NOTIFIED_DAY3_REMINDER_IDS] ?: emptySet(),
-            gmpWatchRules = parseGmpWatchRules(prefs[Keys.GMP_WATCH_RULES_JSON]),
         )
     }
 
@@ -285,34 +263,11 @@ class UserPreferencesRepository(private val context: Context) {
         }
     }
 
-    suspend fun setGmpWatchRule(
-        ipoId: String,
-        minGmpPercent: Int?,
-        maxGmpPercent: Int?,
-    ) {
-        context.dataStore.edit { prefs ->
-            val map = parseGmpWatchRules(prefs[Keys.GMP_WATCH_RULES_JSON]).toMutableMap()
-            if (minGmpPercent == null && maxGmpPercent == null) {
-                map.remove(ipoId)
-            } else {
-                map[ipoId] = GmpWatchRule(
-                    ipoId = ipoId,
-                    minGmpPercent = minGmpPercent,
-                    maxGmpPercent = maxGmpPercent,
-                    lastAlertSignature = null,
-                )
-            }
-            prefs[Keys.GMP_WATCH_RULES_JSON] = json.encodeToString(map.values.toList())
-        }
-    }
-
     suspend fun updateSmartAlertTracking(
         notifiedDay3ReminderIds: Set<String>,
-        updatedGmpWatchRules: Map<String, GmpWatchRule>,
     ) {
         context.dataStore.edit { prefs ->
             prefs[Keys.NOTIFIED_DAY3_REMINDER_IDS] = notifiedDay3ReminderIds
-            prefs[Keys.GMP_WATCH_RULES_JSON] = json.encodeToString(updatedGmpWatchRules.values.toList())
         }
     }
 
@@ -423,14 +378,5 @@ class UserPreferencesRepository(private val context: Context) {
             runCatching { NewsCategory.valueOf(name) }.getOrNull()
         }.filter { it != NewsCategory.ALL }.toSet()
         return parsed.ifEmpty { NewsNotificationPreferencesSnapshot.DEFAULT_NEWS_ALERT_CATEGORIES }
-    }
-
-    private fun parseGmpWatchRules(raw: String?): Map<String, GmpWatchRule> {
-        if (raw.isNullOrBlank()) return emptyMap()
-        return runCatching {
-            json.decodeFromString<List<GmpWatchRule>>(raw)
-                .filter { it.isActive }
-                .associateBy { it.ipoId }
-        }.getOrDefault(emptyMap())
     }
 }

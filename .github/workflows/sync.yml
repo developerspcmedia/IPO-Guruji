@@ -7,14 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       RUN_MODE:
-        description: "Sync mode (all | catalog | gmp | subscription)"
+        description: "Sync mode (all | catalog | subscription)"
         required: false
         default: "all"
         type: choice
         options:
           - all
           - catalog
-          - gmp
           - subscription
 
 permissions:

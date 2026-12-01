@@ -97,7 +97,6 @@ enum class DrawerMenuItemId {
     ALLOTMENT_ALERTS,
     ALLOTMENT_HUB,
     IPO_NEWS,
-    IPO_GMP,
     COMPARE_IPOS,
     IPO_LIST_YEARWISE,
     SUBSCRIPTION_YEARWISE,
@@ -117,7 +116,7 @@ fun AppNavigationDrawerSheet(
     lastSyncedLabel: String,
     drawerWidth: Dp,
     onSelectItem: (DrawerMenuItemId) -> Unit,
-    onQuickSyncGmp: () -> Unit,
+    onQuickSyncCatalog: () -> Unit,
     adminSession: AdminAuthSession = AdminAuthSession(),
     userDisplayName: String = "",
     investorCategory: InvestorCategory = InvestorCategory.RETAIL,
@@ -156,7 +155,7 @@ fun AppNavigationDrawerSheet(
             DrawerBrandHeader(
                 liveIpoCount = liveIpoCount,
                 lastSyncedLabel = lastSyncedLabel,
-                onQuickSyncGmp = onQuickSyncGmp,
+                onQuickSyncCatalog = onQuickSyncCatalog,
             )
 
             // Unified Investor Profile Card (Admin Dashboard button is strictly invisible to guests & normal users)
@@ -250,13 +249,6 @@ fun AppNavigationDrawerSheet(
             DrawerSectionHeader(title = "REPORTS")
 
             DrawerMenuRow(
-                icon = Icons.AutoMirrored.Outlined.ShowChart,
-                label = "IPO GMP",
-                selected = activeItem == DrawerMenuItemId.IPO_GMP,
-                testTag = "drawer_item_ipo_gmp",
-                onClick = { onSelectItem(DrawerMenuItemId.IPO_GMP) },
-            )
-            DrawerMenuRow(
                 icon = Icons.Outlined.Balance,
                 label = "Compare IPOs",
                 selected = activeItem == DrawerMenuItemId.COMPARE_IPOS,
@@ -349,7 +341,7 @@ fun AppNavigationDrawerSheet(
 private fun DrawerBrandHeader(
     liveIpoCount: Int,
     lastSyncedLabel: String,
-    onQuickSyncGmp: () -> Unit,
+    onQuickSyncCatalog: () -> Unit,
 ) {
     val marketColors = LocalMarketColors.current
     val avatarRingBrush = Brush.linearGradient(
@@ -407,7 +399,7 @@ private fun DrawerBrandHeader(
                 text = if (liveIpoCount > 0) {
                     "$liveIpoCount Live IPOs • $lastSyncedLabel"
                 } else {
-                    "Live IPO & GMP Desk"
+                    "Indian IPO Schedule & Filings"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = marketColors.mutedText,
@@ -422,14 +414,14 @@ private fun DrawerBrandHeader(
 
             // High-Contrast Pill Action mirroring reference header CTA pill
             Surface(
-                onClick = onQuickSyncGmp,
+                onClick = onQuickSyncCatalog,
                 shape = RoundedCornerShape(99.dp),
                 color = ctaBg,
                 contentColor = ctaFg,
                 border = BorderStroke(0.6.dp, marketColors.border.copy(alpha = 0.4f)),
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
-                    .testTag("drawer_sync_gmp_pill"),
+                    .testTag("drawer_sync_catalog_pill"),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
@@ -437,7 +429,7 @@ private fun DrawerBrandHeader(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        text = "Sync Live GMP",
+                        text = "Sync IPO Data",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = ctaFg,
