@@ -14,6 +14,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -83,7 +84,7 @@ class LiveIpoCloudRepository(
         const val COLLECTION_IPO_LIVE_BUNDLE = "ipo_live_bundle"
         const val COLLECTION_IPO_LIVE_META = "ipo_live_meta"
         const val DOC_CURRENT = "current"
-        const val DELAYED_DATA_THRESHOLD_MS = 3L * 60L * 60L * 1000L
+        const val DELAYED_DATA_THRESHOLD_MS = 90L * 60L * 1000L
 
         private const val DEFAULT_REGISTRAR_NAME = "Official Exchange & Registrar"
         private const val DEFAULT_REGISTRAR_URL =
@@ -266,7 +267,7 @@ class LiveIpoCloudRepository(
                 isWatchlisted = false,
                 userLots = 1,
                 updatedAgoLabel = updatedAgoLabel,
-                dataSourceLabel = "Verified • $formattedSources",
+                dataSourceLabel = "Updated • $formattedSources",
                 sortOrder = index + 1,
                 logoUrl = DEFAULT_LOGO_URL,
                 bannerImageUrl = DEFAULT_BANNER_URL,
@@ -311,16 +312,16 @@ class LiveIpoCloudRepository(
             lastSuccessAtMs: Long,
             nowMs: Long = System.currentTimeMillis(),
         ): String {
-            if (lastSuccessAtMs <= 0L) return "Data updated recently"
+            if (lastSuccessAtMs <= 0L) return "Last updated recently"
             val diffMs = (nowMs - lastSuccessAtMs).coerceAtLeast(0L)
             val diffMinutes = diffMs / 60_000L
             return when {
-                diffMinutes < 1L -> "Data updated just now"
-                diffMinutes < 60L -> "Data updated $diffMinutes min ago"
-                diffMinutes < 24L * 60L -> "Data updated ${diffMinutes / 60L} hr ago"
+                diffMinutes < 1L -> "Last updated just now"
+                diffMinutes < 60L -> "Last updated $diffMinutes min ago"
+                diffMinutes < 24L * 60L -> "Last updated ${diffMinutes / 60L} hr ago"
                 else -> {
                     val days = diffMinutes / (24L * 60L)
-                    if (days == 1L) "Data updated 1 day ago" else "Data updated $days days ago"
+                    if (days == 1L) "Last updated 1 day ago" else "Last updated $days days ago"
                 }
             }
         }
@@ -330,7 +331,13 @@ class LiveIpoCloudRepository(
             nowMs: Long = System.currentTimeMillis(),
         ): Boolean {
             if (lastSuccessAtMs <= 0L) return false
-            return (nowMs - lastSuccessAtMs) > DELAYED_DATA_THRESHOLD_MS
+            if ((nowMs - lastSuccessAtMs) <= DELAYED_DATA_THRESHOLD_MS) return false
+            val istCalendar = Calendar.getInstance(TimeZone.getTimeZone("Asia/Kolkata")).apply {
+                timeInMillis = nowMs
+            }
+            val minutesOfDay = istCalendar.get(Calendar.HOUR_OF_DAY) * 60 +
+                istCalendar.get(Calendar.MINUTE)
+            return minutesOfDay in (7 * 60 + 30)..(22 * 60 + 30)
         }
 
         private fun parseIpoStatus(raw: String): IpoStatus {

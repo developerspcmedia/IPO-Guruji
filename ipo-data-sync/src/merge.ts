@@ -665,6 +665,10 @@ function mergeSubscriptionsIntoItem(
     item.nseSymbol ||
     ordered.find((r) => r.nseSymbol && r.nseSymbol.trim().length > 0)?.nseSymbol;
 
+  const investorgainId =
+    item.investorgainId ||
+    ordered.find((r) => r.investorgainId && r.investorgainId.trim().length > 0)?.investorgainId;
+
   const mergedSources = Array.from(
     new Set([...item.sources, ...ordered.map((r) => r.source)])
   ).sort();
@@ -672,6 +676,7 @@ function mergeSubscriptionsIntoItem(
   return {
     ...item,
     ...(nseSymbol ? { nseSymbol } : {}),
+    ...(investorgainId ? { investorgainId } : {}),
     qibSubX,
     bNiiSubX,
     sNiiSubX,
@@ -682,6 +687,30 @@ function mergeSubscriptionsIntoItem(
     subUpdatedAtMs: latestSubTs,
     sources: mergedSources
   };
+}
+
+/**
+ * Matches a subscription row to a catalog item by `investorgainId` first,
+ * then falls back to canonical company name + `boardType`.
+ */
+function findMatchingCatalogIndex(
+  items: IpoBundleItem[],
+  sub: RawSubscriptionRecord,
+  cleanedName: string,
+  normalizedKey: string
+): number {
+  const subIgId = sub.investorgainId?.trim();
+  if (subIgId) {
+    const byIdIdx = items.findIndex((item) => item.investorgainId?.trim() === subIgId);
+    if (byIdIdx >= 0) return byIdIdx;
+  }
+  return items.findIndex((item) =>
+    areSameCompany(item, {
+      companyName: cleanedName,
+      normalizedKey,
+      boardType: sub.boardType
+    })
+  );
 }
 
 function getRecencyMs(item: IpoBundleItem, nowMs: number): number {
@@ -759,6 +788,9 @@ function mergeDuplicateBundleItems(a: IpoBundleItem, b: IpoBundleItem): IpoBundl
     ...(primary.nseSymbol || secondary.nseSymbol
       ? { nseSymbol: primary.nseSymbol || secondary.nseSymbol }
       : {}),
+    ...(primary.investorgainId || secondary.investorgainId
+      ? { investorgainId: primary.investorgainId || secondary.investorgainId }
+      : {}),
     sources: Array.from(new Set([...primary.sources, ...secondary.sources])).sort(),
     lastSeenAtMs: Math.max(primary.lastSeenAtMs ?? 0, secondary.lastSeenAtMs ?? 0) || undefined
   });
@@ -773,7 +805,16 @@ function mergeDuplicateBundleItems(a: IpoBundleItem, b: IpoBundleItem): IpoBundl
 function deduplicateBundleItems(items: IpoBundleItem[]): IpoBundleItem[] {
   const deduped: IpoBundleItem[] = [];
   for (const item of items) {
-    const idx = deduped.findIndex((existing) => areSameCompany(existing, item));
+    const idx = deduped.findIndex((existing) => {
+      if (
+        existing.investorgainId &&
+        item.investorgainId &&
+        existing.investorgainId.trim() === item.investorgainId.trim()
+      ) {
+        return true;
+      }
+      return areSameCompany(existing, item);
+    });
     if (idx >= 0) {
       deduped[idx] = mergeDuplicateBundleItems(deduped[idx], item);
     } else {
@@ -811,6 +852,7 @@ function canonicalItemPayload(item: IpoBundleItem): string {
     registrarName: item.registrarName,
     registrarUrl: item.registrarUrl,
     nseSymbol: item.nseSymbol ?? "",
+    investorgainId: item.investorgainId ?? "",
     sources: [...item.sources].sort()
   });
 }
@@ -1173,13 +1215,7 @@ export function patchCatalogWithIncrementalUpdates(
       continue;
     }
 
-    const idx = workingList.findIndex((item) =>
-      areSameCompany(item, {
-        companyName: cleanedName,
-        normalizedKey,
-        boardType: sub.boardType
-      })
-    );
+    const idx = findMatchingCatalogIndex(workingList, sub, cleanedName, normalizedKey);
     if (idx < 0) {
       droppedByReason.noCatalogMatch += 1;
       continue;
@@ -1342,6 +1378,7 @@ export function computeIposHash(ipos: IpoBundleItem[]): string {
       registrarName: item.registrarName,
       registrarUrl: item.registrarUrl,
       nseSymbol: item.nseSymbol ?? "",
+      investorgainId: item.investorgainId ?? "",
       sources: [...item.sources].sort()
     }));
 
@@ -1401,12 +1438,16 @@ export function mergeIpoCatalogWithStats(
 
     const withdrawn = Boolean(rec.isWithdrawn) || isWithdrawnOrCancelled(rec.companyName);
 
-    const existingGroup = groups.find((g) =>
-      areSameCompanyName(
+    const recIgId = rec.investorgainId?.trim();
+    const existingGroup = groups.find((g) => {
+      if (recIgId && g.records.some((r) => r.investorgainId?.trim() === recIgId)) {
+        return true;
+      }
+      return areSameCompanyName(
         { companyName: cleanedName, normalizedKey },
         { companyName: g.normalizedKey, normalizedKey: g.normalizedKey }
-      )
-    );
+      );
+    });
     if (existingGroup) {
       existingGroup.records.push({ ...rec, companyName: cleanedName });
       if (withdrawn) existingGroup.hasWithdrawn = true;
@@ -1587,8 +1628,14 @@ export function mergeIpoCatalogWithStats(
     );
     const resolvedBoardType = boardResolution.boardType;
 
-    // 3) Match existing stored item (prefer exact name+boardType, fallback to name-only so stale wrong boardType is corrected)
+    // 3) Match existing stored item (prefer investorgainId, then exact name+boardType, fallback to name-only)
+    const groupIgId = group.records
+      .find((r) => r.investorgainId && r.investorgainId.trim().length > 0)
+      ?.investorgainId?.trim();
     const matchedExisting =
+      (groupIgId
+        ? existingItems.find((item) => item.investorgainId?.trim() === groupIgId)
+        : undefined) ??
       existingItems.find((item) =>
         areSameCompany(item, {
           companyName: group.normalizedKey,
@@ -1770,6 +1817,14 @@ export function mergeIpoCatalogWithStats(
       target.nseSymbol = nseSymbolRec.nseSymbol.trim();
     }
 
+    // Preserve numeric InvestorGain ID when provided by InvestorGain catalog
+    const igIdRec = group.records.find(
+      (r) => r.investorgainId && r.investorgainId.trim().length > 0
+    );
+    if (igIdRec?.investorgainId) {
+      target.investorgainId = igIdRec.investorgainId.trim();
+    }
+
     // Official actual listing price (when listed)
     if (resolvedListingPrice !== undefined && resolvedListingPrice > 0) {
       target.listingPrice = resolvedListingPrice;
@@ -1803,13 +1858,7 @@ export function mergeIpoCatalogWithStats(
       continue;
     }
 
-    const idx = candidateItems.findIndex((item) =>
-      areSameCompany(item, {
-        companyName: cleanedName,
-        normalizedKey,
-        boardType: sub.boardType
-      })
-    );
+    const idx = findMatchingCatalogIndex(candidateItems, sub, cleanedName, normalizedKey);
     if (idx < 0) {
       preDropped.noCatalogMatch = (preDropped.noCatalogMatch ?? 0) + 1;
       continue;

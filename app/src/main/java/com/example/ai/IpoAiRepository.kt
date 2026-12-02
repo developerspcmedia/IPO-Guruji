@@ -1,9 +1,11 @@
 package com.example.ai
 
+import com.example.BuildConfig
 import com.example.data.model.IpoEntity
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.mapNotNull
 import java.util.Locale
 
@@ -16,6 +18,9 @@ class IpoAiRepository {
         ipo: IpoEntity,
         userQuestion: String? = null,
     ): Flow<String> {
+        if (!BuildConfig.AI_SUMMARY_ENABLED) {
+            return emptyFlow()
+        }
         val prompt = buildGroundedPrompt(ipo = ipo, userQuestion = userQuestion)
         return model.generateContentStream(prompt).mapNotNull { chunk ->
             chunk.text

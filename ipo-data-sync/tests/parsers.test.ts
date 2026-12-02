@@ -594,13 +594,8 @@ describe("C) InvestorGain page 331 catalog HTML layout parser (GMP column ignore
     expect(ipoRecords[0].priceLow).toBeUndefined();
     expect(ipoRecords[1].priceLow).toBeUndefined();
 
-    // Only Integris Medtech has a valid Sub ("--"" is omitted)
-    expect(subscriptionRecords).toHaveLength(1);
-    expect(subscriptionRecords[0]).toMatchObject({
-      companyName: "Integris Medtech",
-      boardType: "MAINBOARD",
-      totalSubX: 3.85
-    });
+    // Page B ignores GMP, Rating, and Sub columns completely
+    expect(subscriptionRecords).toEqual([]);
   });
 
   it("handles Dec -> Jan year rollover on yearless InvestorGain Open/Close/BoA/Listing columns", () => {
@@ -1342,5 +1337,277 @@ describe("InvestorGain live subscription HTML parser (report 333)", () => {
     });
   });
 });
+
+describe("InvestorGain data-label parsers (Page A subscription 333 & Page B catalog 331)", () => {
+  const NOV_30_2026_NOON_IST = istDateToUtcMs(2026, 11, 30)! + 12 * 60 * 60 * 1000;
+
+  it("maps Page A columns BY data-label, parses Foodlink & Airpro accurately, preserves 0.00 vs empty, and never parses/logs GMP", () => {
+    const html = `
+      <table>
+        <thead>
+          <tr>
+            <th>Col 1</th><th>Col 2</th><th>Col 3</th><th>Col 4</th>
+            <th>Col 5</th><th>Col 6</th><th>Col 7</th><th>Col 8</th>
+            <th>Col 9</th><th>Col 10</th><th>Col 11</th><th>Col 12</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td data-label="Name"><div class="mono-num"><a href="/subscription/foodlink-fb-ipo/1810/" title="Foodlink F&B Holdings">Foodlink F&B Holdings</a><br><span class="badge bg-secondary">IPO</span><small>GMP:&#8377;<b>3</b> (1.57%)</small><span class="badge bg-danger">CT</span></div></td>
+            <td data-label="Total"><div class="mono-num"><b>1.49</b><br><small><b>30th Nov 10:10</b></small></div></td>
+            <td data-label="QIB"><div class="mono-num">1.00</div></td>
+            <td data-label="SHNI"><div class="mono-num">1.00</div></td>
+            <td data-label="BHNI"><div class="mono-num">0.61</div></td>
+            <td data-label="NII"><div class="mono-num">0.74</div></td>
+            <td data-label="RII"><div class="mono-num">4.09</div></td>
+            <td data-label="Anchor"><span>&#9989;</span></td>
+            <td data-label="IPO Size"><div class="mono-num">&#8377;360.76 Cr</div></td>
+            <td data-label="IPO Price"><div class="mono-num">191</div></td>
+            <td data-label="P/E"><div class="mono-num">34.29</div></td>
+            <td data-label="Closing Date"><div class="mono-num">30-11-2026</div></td>
+          </tr>
+          <tr>
+            <td data-label="Name"><div class="mono-num"><a href="/subscription/airpro-technology-ipo/1815/" title="Airpro Technology">Airpro Technology</a><br><span class="badge bg-secondary">NSE SME</span><small>GMP:&#8377;<b>12</b> (12.12%)</small><span class="badge bg-success">O</span></div></td>
+            <td data-label="Total"><div class="mono-num"><b>0.8</b><br><small><b>27th Nov 17:55</b></small></div></td>
+            <td data-label="QIB"><div class="mono-num"></div></td>
+            <td data-label="SHNI"><div class="mono-num"></div></td>
+            <td data-label="BHNI"><div class="mono-num"></div></td>
+            <td data-label="NII"><div class="mono-num">0.59</div></td>
+            <td data-label="RII"><div class="mono-num">1.00</div></td>
+            <td data-label="Anchor"><span></span></td>
+            <td data-label="IPO Size"><div class="mono-num">&#8377;35.64 Cr</div></td>
+            <td data-label="IPO Price"><div class="mono-num">99</div></td>
+            <td data-label="P/E"><div class="mono-num">14.20</div></td>
+            <td data-label="Closing Date"><div class="mono-num">1-12-2026</div></td>
+          </tr>
+          <tr>
+            <td data-label="Name"><div class="mono-num"><a href="/subscription/zero-sub-tech-ipo/1820/" title="Zero Sub Tech">Zero Sub Tech</a><br><span class="badge bg-secondary">BSE SME</span><span class="badge bg-success">O</span></div></td>
+            <td data-label="Total"><div class="mono-num"><b>0.00</b><br><small><b>30th Nov 11:05</b></small></div></td>
+            <td data-label="QIB"><div class="mono-num">0.00</div></td>
+            <td data-label="SHNI"><div class="mono-num"></div></td>
+            <td data-label="BHNI"><div class="mono-num">0.00</div></td>
+            <td data-label="NII"><div class="mono-num">0.00</div></td>
+            <td data-label="RII"><div class="mono-num">0.00</div></td>
+            <td data-label="Anchor"><span></span></td>
+            <td data-label="IPO Size"><div class="mono-num">&#8377;25.00 Cr</div></td>
+            <td data-label="IPO Price"><div class="mono-num">80</div></td>
+            <td data-label="P/E"><div class="mono-num">11.00</div></td>
+            <td data-label="Closing Date"><div class="mono-num">02-12-2026</div></td>
+          </tr>
+        </tbody>
+      </table>
+    `;
+
+    const logs: string[] = [];
+    const { records, debug } = parseInvestorGainSubscriptionHtmlWithDebug(
+      html,
+      "investorgain_subscription",
+      NOV_30_2026_NOON_IST,
+      (line) => logs.push(line)
+    );
+
+    expect(debug?.mappingMode).toBe("data-label");
+    expect(records).toHaveLength(3);
+
+    // Foodlink (Mainboard)
+    expect(records[0]).toMatchObject({
+      investorgainId: "1810",
+      companyName: "Foodlink F&B Holdings",
+      boardType: "MAINBOARD",
+      totalSubX: 1.49,
+      qibSubX: 1.0,
+      sNiiSubX: 1.0,
+      bNiiSubX: 0.61,
+      niiSubX: 0.74,
+      retailSubX: 4.09,
+      issueSizeCr: 360.76,
+      priceHigh: 191,
+      closeDate: "30 Nov 2026"
+    });
+    expect("priceLow" in records[0]).toBe(false);
+    // 30th Nov 10:10 IST -> UTC 04:40 on 2026-11-30 (NOT run time NOV_30_2026_NOON_IST)
+    expect(records[0].subUpdatedAtMs).toBe(Date.UTC(2026, 10, 30, 4, 40, 0));
+    expect(records[0].subUpdatedAtMs).not.toBe(NOV_30_2026_NOON_IST);
+
+    // Airpro (SME): empty QIB/SHNI/BHNI cells MUST be undefined (never 0)
+    expect(records[1]).toMatchObject({
+      investorgainId: "1815",
+      companyName: "Airpro Technology",
+      boardType: "SME",
+      totalSubX: 0.8,
+      niiSubX: 0.59,
+      retailSubX: 1.0,
+      issueSizeCr: 35.64,
+      priceHigh: 99,
+      closeDate: "01 Dec 2026"
+    });
+    expect(records[1].qibSubX).toBeUndefined();
+    expect(records[1].sNiiSubX).toBeUndefined();
+    expect(records[1].bNiiSubX).toBeUndefined();
+    // 27th Nov 17:55 IST -> UTC 12:25 on 2026-11-27
+    expect(records[1].subUpdatedAtMs).toBe(Date.UTC(2026, 10, 27, 12, 25, 0));
+
+    // Zero Sub Tech: literal "0.00" is real 0 while empty SHNI is undefined
+    expect(records[2]).toMatchObject({
+      investorgainId: "1820",
+      companyName: "Zero Sub Tech",
+      boardType: "SME",
+      totalSubX: 0,
+      qibSubX: 0,
+      bNiiSubX: 0,
+      niiSubX: 0,
+      retailSubX: 0
+    });
+    expect(records[2].sNiiSubX).toBeUndefined();
+
+    // GMP text must never appear in parsed records, debug output, or logs
+    expect(JSON.stringify(records)).not.toMatch(/gmp/i);
+    expect(JSON.stringify(debug)).not.toMatch(/gmp/i);
+    expect(logs.join("\n")).not.toMatch(/gmp/i);
+  });
+
+  it("maps Page B catalog columns BY data-label, decodes listing price from data-cfemail, and completely ignores GMP/Rating/Sub", () => {
+    const html = `
+      <table>
+        <tbody>
+          <tr>
+            <td data-label="Name"><a href="/gmp/mahanadi-coalfields-ipo/2401/" title="Mahanadi Coalfields">Mahanadi Coalfields</a> <span class="badge bg-secondary">IPO</span><span class="text-danger"><small><b><a class="__cf_email__" data-cfemail="93dfd3a2a0a7bda3a3">[email&#160;protected]</a> (-1.47%)</b></small></span></td>
+            <td data-label="GMP">&#8377;-2 (-1.47%)</td>
+            <td data-label="Rating">3/5</td>
+            <td data-label="Sub">12.40x</td>
+            <td data-label="Price (&#8377;)">136</td>
+            <td data-label="IPO Size">&#8377;8981.12 Cr</td>
+            <td data-label="Lot">110</td>
+            <td data-label="Open">19-Nov<br><small>Thu</small></td>
+            <td data-label="Close">23-Nov<br><small>Mon</small></td>
+            <td data-label="BoA Dt">24-Nov<br><small>Tue</small></td>
+            <td data-label="Listing">26-Nov<br><small>Thu</small></td>
+            <td data-label="Updated-On">26-Nov 10:00</td>
+          </tr>
+          <tr>
+            <td data-label="Name"><a href="/gmp/foodlink-fb-ipo/1810/" title="Foodlink F&B Holdings">Foodlink F&B Holdings</a> <span class="badge bg-secondary">IPO</span> <span class="badge bg-danger">CT</span><small>GMP:&#8377;<b>3</b> (1.57%)</small></td>
+            <td data-label="GMP">&#8377;3 (1.57%)</td>
+            <td data-label="Rating">4/5</td>
+            <td data-label="Sub">1.49x</td>
+            <td data-label="Price (&#8377;)">191</td>
+            <td data-label="IPO Size">&#8377;360.76 Cr</td>
+            <td data-label="Lot">78</td>
+            <td data-label="Open">26-Nov<br><small>Thu</small></td>
+            <td data-label="Close">30-Nov<br><small>Mon</small></td>
+            <td data-label="BoA Dt">01-Dec<br><small>Tue</small></td>
+            <td data-label="Listing">03-Dec<br><small>Thu</small></td>
+            <td data-label="Updated-On">30-Nov 10:15</td>
+          </tr>
+        </tbody>
+      </table>
+    `;
+
+    const logs: string[] = [];
+    const { ipoRecords, subscriptionRecords } = parseInvestorGainCatalogHtml(
+      html,
+      "investorgain_catalog",
+      NOV_30_2026_NOON_IST,
+      (line) => logs.push(line)
+    );
+
+    // Sub column on Page B is completely ignored
+    expect(subscriptionRecords).toEqual([]);
+    expect(ipoRecords).toHaveLength(2);
+
+    expect(ipoRecords[0]).toMatchObject({
+      investorgainId: "2401",
+      companyName: "Mahanadi Coalfields",
+      boardType: "MAINBOARD",
+      listingPrice: 134,
+      priceHigh: 136,
+      issueSizeCr: 8981.12,
+      lotSize: 110,
+      openDate: "19 Nov 2026",
+      closeDate: "23 Nov 2026",
+      allotmentDate: "24 Nov 2026",
+      listingDate: "26 Nov 2026"
+    });
+    expect(ipoRecords[0].priceLow).toBeUndefined();
+
+    expect(ipoRecords[1]).toMatchObject({
+      investorgainId: "1810",
+      companyName: "Foodlink F&B Holdings",
+      boardType: "MAINBOARD",
+      statusHint: "LIVE",
+      priceHigh: 191,
+      issueSizeCr: 360.76,
+      lotSize: 78,
+      openDate: "26 Nov 2026",
+      closeDate: "30 Nov 2026",
+      allotmentDate: "01 Dec 2026",
+      listingDate: "03 Dec 2026"
+    });
+    expect(ipoRecords[1].listingPrice).toBeUndefined();
+
+    // No GMP keys or text anywhere
+    expect(JSON.stringify(ipoRecords)).not.toMatch(/gmp/i);
+    expect(logs.join("\n")).not.toMatch(/gmp/i);
+  });
+
+  it("falls back to header-text column matching when a subscription table has no data-label attributes", () => {
+    const html = `
+      <table>
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Total (x)</th>
+            <th>QIB (x)</th>
+            <th>SHNI (&lt;10L)</th>
+            <th>BHNI (&gt;10L)</th>
+            <th>NII (Total)</th>
+            <th>RII (Retail)</th>
+            <th>IPO Size (Cr)</th>
+            <th>IPO Price</th>
+            <th>Closing Date</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><a href="/subscription/fallback-corp-ipo/1905/" title="Fallback Corp">Fallback Corp</a> <span class="badge bg-secondary">IPO</span></td>
+            <td><b>2.35</b><br><small><b>30th Nov 12:30</b></small></td>
+            <td>1.80</td>
+            <td>2.10</td>
+            <td>3.25</td>
+            <td>2.88</td>
+            <td>1.95</td>
+            <td>&#8377;510.50 Cr</td>
+            <td>240</td>
+            <td>30-11-2026</td>
+          </tr>
+        </tbody>
+      </table>
+    `;
+
+    const { records, debug } = parseInvestorGainSubscriptionHtmlWithDebug(
+      html,
+      "investorgain_subscription",
+      NOV_30_2026_NOON_IST
+    );
+
+    expect(debug?.mappingMode).toBe("header-text");
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({
+      investorgainId: "1905",
+      companyName: "Fallback Corp",
+      boardType: "MAINBOARD",
+      totalSubX: 2.35,
+      qibSubX: 1.8,
+      sNiiSubX: 2.1,
+      bNiiSubX: 3.25,
+      niiSubX: 2.88,
+      retailSubX: 1.95,
+      issueSizeCr: 510.5,
+      priceHigh: 240,
+      closeDate: "30 Nov 2026"
+    });
+    expect(records[0].subUpdatedAtMs).toBe(Date.UTC(2026, 10, 30, 7, 0, 0));
+  });
+});
+
 
 

@@ -515,23 +515,32 @@ export async function runSyncPipeline(
   if (subDebug) {
     const liveItems = finalizedIpos.filter((item) => item.status === "LIVE");
     const matchedLiveRows = subDebug.rows.filter((row) =>
-      liveItems.some((liveItem) =>
-        areSameCompany(liveItem, {
+      liveItems.some((liveItem) => {
+        if (
+          row.investorgainId &&
+          liveItem.investorgainId &&
+          row.investorgainId.trim() === liveItem.investorgainId.trim()
+        ) {
+          return true;
+        }
+        return areSameCompany(liveItem, {
           companyName: row.companyName,
           normalizedKey: row.normalizedKey,
           boardType: row.boardType
-        })
-      )
+        });
+      })
     );
     log(
       JSON.stringify({
         event: "subscription_columns_debug",
         source: subDebug.source,
+        ...(subDebug.mappingMode ? { mappingMode: subDebug.mappingMode } : {}),
         normalizedHeaders: subDebug.normalizedHeaders,
         missingHeaders: subDebug.missingHeaders,
         matchedLiveIpos: matchedLiveRows.map((row) => ({
           companyName: row.companyName,
           boardType: row.boardType,
+          ...(row.investorgainId ? { investorgainId: row.investorgainId } : {}),
           rawCells: row.rawCells.map((c) => c.slice(0, 60)),
           parsed: row.parsed
         }))

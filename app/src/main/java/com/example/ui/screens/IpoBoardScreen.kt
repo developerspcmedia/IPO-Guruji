@@ -574,12 +574,12 @@ private fun MarketPulseBanner(
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.VerifiedUser,
-                                contentDescription = "Multi-source verified filings",
+                                contentDescription = "Updated filings",
                                 tint = Color(0xFF4ADE80),
                                 modifier = Modifier.size(11.dp),
                             )
                             Text(
-                                text = "Verified",
+                                text = "Updated",
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color(0xFF86EFAC),

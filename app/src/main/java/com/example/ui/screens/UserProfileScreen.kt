@@ -476,7 +476,7 @@ fun UserProfileScreen(
                             testTag = "user_profile_account_data_card",
                         ) {
                             Text(
-                                text = "Permanently delete your cloud Investor Profile, synced watchlist, and preferences from IPO Guruji servers. Saved PAN profiles stay strictly on your device and can be managed inside Allotment Alerts.",
+                                text = "Permanently delete your cloud Investor Profile, synced watchlist, and preferences from IPO Guruji servers. PAN profiles are saved only on your device (sent to the IPO registrar's website when you check allotment) and can be managed inside Allotment Alerts.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = marketColors.mutedText,
                             )

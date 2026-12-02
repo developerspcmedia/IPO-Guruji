@@ -24,7 +24,11 @@ import {
 } from "../src/merge.js";
 import { GeminiFallbackExtractor } from "../src/geminiFallback.js";
 import { areSameCompany, parseInvestorGainNameBadge, tokenizeCompanyName } from "../src/normalize.js";
-import { parseInvestorGainSubscriptionHtmlWithDebug } from "../src/parsers/htmlTables.js";
+import {
+  parseInvestorGainCatalogHtml,
+  parseInvestorGainSubscriptionHtmlWithDebug
+} from "../src/parsers/htmlTables.js";
+import { filterValidIpoRecords, filterValidSubscriptionRecords } from "../src/validation.js";
 import type { PoliteHttpClient } from "../src/http.js";
 import {
   DISABLED_SOURCES,
@@ -3206,5 +3210,206 @@ describe("Complete GMP removal & legacy field cleanup guarantees", () => {
     expect(stripLegacyGmpFields(legacyItemA)).not.toHaveProperty("gmpRupees");
   });
 });
+
+describe("InvestorGain Page A + Page B join via investorgainId and unknown-cell preservation", () => {
+  const NOV_30_2026_NOON_IST = istDateToUtcMs(2026, 11, 30)! + 12 * 60 * 60 * 1000;
+
+  it("joins Page A subscription and Page B catalog through investorgainId 1810 (even when names differ), routes unmatched rows to noCatalogMatch, and never overwrites good values with empty cells", () => {
+    const pageBHtml = `
+      <table>
+        <tbody>
+          <tr>
+            <td data-label="Name"><a href="/gmp/foodlink-fb-ipo/1810/" title="Foodlink Food and Beverages">Foodlink Food and Beverages</a> <span class="badge bg-secondary">IPO</span></td>
+            <td data-label="GMP">&#8377;3 (1.57%)</td>
+            <td data-label="Rating">4/5</td>
+            <td data-label="Sub">9.99x</td>
+            <td data-label="Price (&#8377;)">191</td>
+            <td data-label="IPO Size">&#8377;360.76 Cr</td>
+            <td data-label="Lot">78</td>
+            <td data-label="Open">26-Nov<br><small>Thu</small></td>
+            <td data-label="Close">30-Nov<br><small>Mon</small></td>
+            <td data-label="BoA Dt">01-Dec<br><small>Tue</small></td>
+            <td data-label="Listing">03-Dec<br><small>Thu</small></td>
+          </tr>
+          <tr>
+            <td data-label="Name"><a href="/gmp/airpro-technology-ipo/1815/" title="Airpro Technology">Airpro Technology</a> <span class="badge bg-secondary">NSE SME</span></td>
+            <td data-label="GMP">&#8377;12 (12.12%)</td>
+            <td data-label="Rating">3/5</td>
+            <td data-label="Sub">0.50x</td>
+            <td data-label="Price (&#8377;)">99</td>
+            <td data-label="IPO Size">&#8377;35.64 Cr</td>
+            <td data-label="Lot">1200</td>
+            <td data-label="Open">27-Nov<br><small>Fri</small></td>
+            <td data-label="Close">01-Dec<br><small>Tue</small></td>
+            <td data-label="BoA Dt">02-Dec<br><small>Wed</small></td>
+            <td data-label="Listing">04-Dec<br><small>Fri</small></td>
+          </tr>
+        </tbody>
+      </table>
+    `;
+
+    const pageAHtml = `
+      <table>
+        <tbody>
+          <tr>
+            <td data-label="Name"><div class="mono-num"><a href="/subscription/foodlink-fb-ipo/1810/" title="Foodlink F&B Holdings">Foodlink F&B Holdings</a><br><span class="badge bg-secondary">IPO</span><small>GMP:&#8377;<b>3</b> (1.57%)</small><span class="badge bg-danger">CT</span></div></td>
+            <td data-label="Total"><div class="mono-num"><b>1.49</b><br><small><b>30th Nov 10:10</b></small></div></td>
+            <td data-label="QIB"><div class="mono-num">1.00</div></td>
+            <td data-label="SHNI"><div class="mono-num">1.00</div></td>
+            <td data-label="BHNI"><div class="mono-num">0.61</div></td>
+            <td data-label="NII"><div class="mono-num">0.74</div></td>
+            <td data-label="RII"><div class="mono-num">4.09</div></td>
+            <td data-label="Anchor"><span>&#9989;</span></td>
+            <td data-label="IPO Size"><div class="mono-num">&#8377;360.76 Cr</div></td>
+            <td data-label="IPO Price"><div class="mono-num">191</div></td>
+            <td data-label="P/E"><div class="mono-num">34.29</div></td>
+            <td data-label="Closing Date"><div class="mono-num">30-11-2026</div></td>
+          </tr>
+          <tr>
+            <td data-label="Name"><div class="mono-num"><a href="/subscription/airpro-technology-ipo/1815/" title="Airpro Technology">Airpro Technology</a><br><span class="badge bg-secondary">NSE SME</span><span class="badge bg-success">O</span></div></td>
+            <td data-label="Total"><div class="mono-num"><b>0.8</b><br><small><b>27th Nov 17:55</b></small></div></td>
+            <td data-label="QIB"><div class="mono-num"></div></td>
+            <td data-label="SHNI"><div class="mono-num"></div></td>
+            <td data-label="BHNI"><div class="mono-num"></div></td>
+            <td data-label="NII"><div class="mono-num">0.59</div></td>
+            <td data-label="RII"><div class="mono-num">1.00</div></td>
+            <td data-label="Anchor"><span></span></td>
+            <td data-label="IPO Size"><div class="mono-num">&#8377;35.64 Cr</div></td>
+            <td data-label="IPO Price"><div class="mono-num">99</div></td>
+            <td data-label="P/E"><div class="mono-num">14.20</div></td>
+            <td data-label="Closing Date"><div class="mono-num">1-12-2026</div></td>
+          </tr>
+          <tr>
+            <td data-label="Name"><div class="mono-num"><a href="/subscription/orphan-ventures-ipo/9999/" title="Orphan Ventures">Orphan Ventures</a><br><span class="badge bg-secondary">IPO</span><span class="badge bg-success">O</span></div></td>
+            <td data-label="Total"><div class="mono-num"><b>2.10</b><br><small><b>30th Nov 10:15</b></small></div></td>
+            <td data-label="QIB"><div class="mono-num">1.50</div></td>
+            <td data-label="SHNI"><div class="mono-num">1.10</div></td>
+            <td data-label="BHNI"><div class="mono-num">1.20</div></td>
+            <td data-label="NII"><div class="mono-num">1.15</div></td>
+            <td data-label="RII"><div class="mono-num">3.10</div></td>
+            <td data-label="Anchor"><span></span></td>
+            <td data-label="IPO Size"><div class="mono-num">&#8377;120 Cr</div></td>
+            <td data-label="IPO Price"><div class="mono-num">150</div></td>
+            <td data-label="P/E"><div class="mono-num">20.00</div></td>
+            <td data-label="Closing Date"><div class="mono-num">30-11-2026</div></td>
+          </tr>
+        </tbody>
+      </table>
+    `;
+
+    const catalogParsed = parseInvestorGainCatalogHtml(
+      pageBHtml,
+      "investorgain_catalog",
+      NOV_30_2026_NOON_IST
+    );
+    expect(catalogParsed.subscriptionRecords).toEqual([]);
+
+    const subParsed = parseInvestorGainSubscriptionHtmlWithDebug(
+      pageAHtml,
+      "investorgain_subscription",
+      NOV_30_2026_NOON_IST
+    );
+
+    const validIpos = filterValidIpoRecords(catalogParsed.ipoRecords);
+    const validSubs = filterValidSubscriptionRecords(subParsed.records);
+    expect(validIpos.rejectedCount).toBe(0);
+    expect(validSubs.rejectedCount).toBe(0);
+
+    const merged = mergeIpoCatalogWithStats(
+      [],
+      validIpos.valid,
+      validSubs.valid,
+      NOV_30_2026_NOON_IST
+    );
+
+    // Orphan Ventures has no catalog match -> droppedByReason.noCatalogMatch
+    expect(merged.stats.droppedByReason.noCatalogMatch).toBe(1);
+    expect(merged.ipos).toHaveLength(2);
+
+    const foodlink = merged.ipos.find((i) => i.investorgainId === "1810");
+    expect(foodlink).toBeDefined();
+    expect(foodlink).toMatchObject({
+      investorgainId: "1810",
+      boardType: "MAINBOARD",
+      totalSubX: 1.49,
+      qibSubX: 1.0,
+      sNiiSubX: 1.0,
+      bNiiSubX: 0.61,
+      niiSubX: 0.74,
+      retailSubX: 4.09,
+      lotSize: 78,
+      priceHigh: 191,
+      issueSizeCr: 360.76
+    });
+    expect(foodlink!.subUpdatedAtMs).toBe(Date.UTC(2026, 10, 30, 4, 40, 0));
+
+    const airproParsedSub = subParsed.records.find((r) => r.investorgainId === "1815");
+    expect(airproParsedSub?.qibSubX).toBeUndefined();
+    expect(airproParsedSub?.sNiiSubX).toBeUndefined();
+    expect(airproParsedSub?.bNiiSubX).toBeUndefined();
+
+    const airpro = merged.ipos.find((i) => i.investorgainId === "1815");
+    expect(airpro).toBeDefined();
+    expect(airpro).toMatchObject({
+      investorgainId: "1815",
+      boardType: "SME",
+      totalSubX: 0.8,
+      niiSubX: 0.59,
+      retailSubX: 1.0,
+      qibSubX: 0,
+      sNiiSubX: 0,
+      bNiiSubX: 0
+    });
+    expect(merged.stats.fieldCoverage.qibSubX).toBe(1);
+    expect(merged.stats.fieldCoverage.sNiiSubX).toBe(1);
+    expect(merged.stats.fieldCoverage.bNiiSubX).toBe(1);
+
+    // Incremental patch via investorgainId 1810 where QIB/SHNI/BHNI cells become empty
+    // MUST NOT overwrite existing known category values with undefined/0
+    const sparseFollowUpHtml = `
+      <table>
+        <tbody>
+          <tr>
+            <td data-label="Name"><div class="mono-num"><a href="/subscription/foodlink-fb-ipo/1810/" title="Foodlink Holdings Ltd">Foodlink Holdings Ltd</a><br><span class="badge bg-secondary">IPO</span></div></td>
+            <td data-label="Total"><div class="mono-num"><b>1.62</b><br><small><b>30th Nov 11:30</b></small></div></td>
+            <td data-label="QIB"><div class="mono-num"></div></td>
+            <td data-label="SHNI"><div class="mono-num"></div></td>
+            <td data-label="BHNI"><div class="mono-num"></div></td>
+            <td data-label="NII"><div class="mono-num">0.88</div></td>
+            <td data-label="RII"><div class="mono-num">4.30</div></td>
+          </tr>
+        </tbody>
+      </table>
+    `;
+    const followUpSubs = filterValidSubscriptionRecords(
+      parseInvestorGainSubscriptionHtmlWithDebug(
+        sparseFollowUpHtml,
+        "investorgain_subscription",
+        NOV_30_2026_NOON_IST + 30 * 60_000
+      ).records
+    );
+    expect(followUpSubs.rejectedCount).toBe(0);
+
+    const patched = patchCatalogWithIncrementalUpdates(
+      merged.ipos,
+      followUpSubs.valid,
+      NOV_30_2026_NOON_IST + 30 * 60_000
+    );
+
+    const patchedFoodlink = patched.ipos.find((i) => i.investorgainId === "1810");
+    expect(patchedFoodlink).toBeDefined();
+    expect(patchedFoodlink).toMatchObject({
+      totalSubX: 1.62,
+      qibSubX: 1.0,
+      sNiiSubX: 1.0,
+      bNiiSubX: 0.61,
+      niiSubX: 0.88,
+      retailSubX: 4.3
+    });
+    expect(hasLegacyGmpFields(patched.ipos)).toBe(false);
+    expect(JSON.stringify(patched.ipos)).not.toMatch(/gmp/i);
+  });
+});
+
 
 

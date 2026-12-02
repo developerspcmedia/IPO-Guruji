@@ -190,11 +190,11 @@ fun PrivacyPolicyScreen(
         listOf(
             LegalSection(
                 heading = "1. Optional Google Sign-In, Investor Profile & Cloud Sync",
-                body = "You can browse IPO Guruji freely as a guest without creating an account. If you choose to sign in with Google (powered by Android Credential Manager and Firebase Authentication), we receive your Google display name, email address, unique account ID, and profile photo URL. Your optional Investor Profile—display name, investor category (Retail, S-HNI, B-HNI, or Shareholder), personal investor note, saved IPO watchlist, and theme/notification preferences—is stored in a private Google Cloud Firestore document isolated strictly to your account. When you sign in, any local watchlist bookmarks on your device are merged with your cloud profile. No other user can view, list, or edit your profile, and we never sell or share your personal account information with third-party data brokers.",
+                body = "You can browse IPO Guruji freely as a guest without creating an account. If you choose to sign in with Google (powered by Android Credential Manager and Firebase Authentication), we receive your Google display name, email address, unique account ID, and profile photo URL. Your optional Investor Profile—display name, investor category (Retail, S-HNI, B-HNI, or Shareholder), personal investor note, saved IPO watchlist, and theme/notification preferences—is stored in a private Google Cloud Firestore document isolated to your account. When you sign in, any local watchlist bookmarks on your device are merged with your cloud profile. No other user can view, list, or edit your profile, and we do not sell your personal account information to third-party data brokers.",
             ),
             LegalSection(
                 heading = "2. Private PAN Profiles & Allotment Checks",
-                body = "Saved PAN profiles inside Allotment Alerts are stored strictly on your device and excluded from Android cloud backup—they are NEVER uploaded to Firebase, Cloud Firestore, or IPO Guruji servers, even when you are signed in with Google. When you initiate an allotment status check, your PAN is transmitted over encrypted HTTPS directly to official SEBI-registered registrars (such as MUFG Intime, KFinTech, Bigshare, or Cameo) solely to retrieve your allotment result. You can mask, edit, or delete saved PAN profiles inside the app at any time.",
+                body = "PAN profiles are saved only on your device and excluded from Android cloud backup—they are not uploaded to Firebase, Cloud Firestore, or IPO Guruji servers, even when you are signed in with Google. When you check allotment, your PAN is sent over encrypted HTTPS to the IPO registrar's website (such as MUFG Intime, KFinTech, Bigshare, or Cameo) to fetch the result. You can mask, edit, or delete saved PAN profiles inside the app at any time.",
             ),
             LegalSection(
                 heading = "3. Biometric & Device Vault Lock",
@@ -218,7 +218,7 @@ fun PrivacyPolicyScreen(
             ),
             LegalSection(
                 heading = "8. Data Security, Retention & Children's Privacy",
-                body = "All network and cloud synchronization traffic is encrypted in transit over HTTPS/TLS, and Cloud Firestore security rules strictly enforce per-user authentication and account isolation. Cloud Investor Profile data is retained only while you keep an active profile; local data remains on your device until cleared or uninstalled. IPO Guruji is a financial market utility intended for adults (18+) and does not knowingly collect personal data from children under 13 (or the applicable age of digital consent in your jurisdiction).",
+                body = "All network and cloud synchronization traffic is encrypted in transit over HTTPS/TLS, and Cloud Firestore security rules enforce per-user authentication and account isolation. Cloud Investor Profile data is retained only while you keep an active profile; local data remains on your device until cleared or uninstalled. IPO Guruji is a financial market utility intended for adults (18+) and does not knowingly collect personal data from children under 13 (or the applicable age of digital consent in your jurisdiction).",
             ),
             LegalSection(
                 heading = "9. Your Controls, Data Deletion & Contact Us",
@@ -265,7 +265,7 @@ fun PrivacyPolicyScreen(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "• Guest browsing requires no sign-in.\n• Optional Google Sign-In syncs only your Investor Profile, watchlist & preferences privately.\n• PAN profiles stay 100% on-device and are never uploaded to the cloud.",
+                            text = "• Guest browsing requires no sign-in.\n• Optional Google Sign-In syncs only your Investor Profile, watchlist & preferences privately.\n• PAN profiles are saved only on your device. When you check allotment, your PAN is sent to the IPO registrar's website to fetch the result.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

@@ -60,6 +60,31 @@ export function normalizeSubscriptionHeader(text: string): string {
 }
 
 /**
+ * Extracts numeric InvestorGain report ID from an anchor href such as
+ * "/subscription/foodlink-fb-ipo/1810/" or "/gmp/mahanadi-coalfields-ipo/2401/".
+ */
+export function extractInvestorGainIdFromHref(href: string | undefined): string | undefined {
+  if (!href) return undefined;
+  const trimmed = href.trim();
+  if (!trimmed) return undefined;
+  const match = trimmed.match(/\/(\d+)\/?(?:[?#].*)?$/);
+  return match ? match[1] : undefined;
+}
+
+/**
+ * Strips any GMP text snippets (e.g. "GMP:₹3 (1.57%)") so GMP values are never parsed or logged.
+ * Uses word-boundary `\bgmp\b` so legacy InvestorGain status suffixes like "SMEGM"/"IPOGM" remain intact.
+ */
+function stripGmpText(raw: string): string {
+  return raw
+    .replace(/\bgmp\s*[:\-–—]?\s*(?:₹|Rs\.?)?\s*[+-]?\d*(?:\.\d+)?\s*(?:\([^)]*\))?/gi, " ")
+    .replace(/\bgrey\s*market(?:\s*premium)?[^|,\n]*/gi, " ")
+    .replace(/\bgray\s*market(?:\s*premium)?[^|,\n]*/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
  * Reads all nested text nodes inside a table cell while decoding any Cloudflare
  * `<a class="__cf_email__" data-cfemail="...">` elements into plaintext (e.g. "L@134").
  */
@@ -83,6 +108,49 @@ function extractCellTextWithCfEmail($: cheerio.CheerioAPI, cellEl: any): string 
   return $clone.text().replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
 }
 
+/**
+ * Extracts visible text from a table cell while removing any `<small>` or inline GMP text
+ * so GMP values are never parsed, logged, or stored.
+ */
+function extractCellTextWithoutGmp($: cheerio.CheerioAPI, cellEl: any): string {
+  const $clone = $(cellEl).clone();
+  $clone.find("small").each((_, el) => {
+    const text = $(el).text();
+    if (/\bgmp\b/i.test(text) || /grey\s*market|gray\s*market/i.test(text)) {
+      $(el).remove();
+    }
+  });
+  $clone.find("[data-cfemail]").each((_, el) => {
+    const hex = $(el).attr("data-cfemail");
+    const decoded = decodeCfEmail(hex);
+    if (decoded !== null) {
+      $(el).replaceWith(decoded);
+    }
+  });
+  $clone.find("br").replaceWith(" ");
+  return stripGmpText($clone.text().replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim());
+}
+
+/**
+ * Extracts a date token from an InvestorGain catalog date cell such as
+ * `<td data-label="Open">19-Nov<br><small>Thu</small></td>`, dropping non-year `<small>` notes.
+ */
+function extractDateCellText($: cheerio.CheerioAPI, cellEl: any): string {
+  const $clone = $(cellEl).clone();
+  $clone.find("small").each((_, el) => {
+    const text = $(el).text().replace(/\u00a0/g, " ").trim();
+    if (!/^20\d{2}$/.test(text)) {
+      $(el).remove();
+    }
+  });
+  $clone.find("br").replaceWith(" ");
+  const primary = $clone.text().replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
+  if (primary) return primary;
+  const $fallback = $(cellEl).clone();
+  $fallback.find("br").replaceWith(" ");
+  return $fallback.text().replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
+}
+
 function mapStatusHint(raw: string): IpoStatus | undefined {
   const s = raw.toLowerCase().trim();
   if (!s) return undefined;
@@ -93,25 +161,156 @@ function mapStatusHint(raw: string): IpoStatus | undefined {
   return undefined;
 }
 
-function parseUpdatedTimestampMs(raw: string, nowMs: number): number {
-  const trimmed = raw.replace(/\s+/g, " ").trim();
-  if (!trimmed) return nowMs;
-  const dateMs = parseFlexibleDateMs(trimmed, nowMs);
-  if (dateMs === null) return nowMs;
+function mapInvestorGainStatusCode(raw: string): IpoStatus | undefined {
+  const upper = raw.trim().toUpperCase();
+  if (!upper) return undefined;
+  if (upper === "O" || upper === "CT" || upper === "OPEN" || upper === "LIVE") return "LIVE";
+  if (upper === "U" || upper === "UPCOMING") return "UPCOMING";
+  if (
+    upper === "C" ||
+    upper === "L" ||
+    upper === "LT" ||
+    upper === "A" ||
+    upper === "CLOSED" ||
+    upper === "LISTED" ||
+    upper === "ALLOTMENT"
+  ) {
+    return "CLOSED";
+  }
+  return mapStatusHint(raw);
+}
 
-  const timeMatch = trimmed.match(/(\d{1,2}):(\d{2})(?:\s*(AM|PM))?/i);
-  if (timeMatch) {
-    let hours = Number(timeMatch[1]);
-    const minutes = Number(timeMatch[2]);
-    const ampm = timeMatch[3]?.toUpperCase();
-    if (ampm === "PM" && hours < 12) hours += 12;
-    if (ampm === "AM" && hours === 12) hours = 0;
-    return dateMs + (hours * 60 + minutes) * 60 * 1000;
+/**
+ * Extracts official listing price from Cloudflare-encoded `L@<price>` tokens (e.g. `data-cfemail`
+ * decoding to `L@134.00`) or plaintext `L@134` inside an InvestorGain Name cell.
+ */
+function extractListingPriceFromCell($: cheerio.CheerioAPI, cellEl: any): number | undefined {
+  let found: number | undefined;
+  $(cellEl)
+    .find("[data-cfemail]")
+    .each((_, el) => {
+      if (found !== undefined) return;
+      const decoded = decodeCfEmail($(el).attr("data-cfemail"));
+      if (!decoded) return;
+      const m = decoded.match(/L\s*@\s*(?:₹|Rs\.?\s*)?(\d+(?:,\d+)*(?:\.\d+)?)/i);
+      if (m) {
+        const val = Number.parseFloat(m[1].replace(/,/g, ""));
+        if (Number.isFinite(val) && val > 0) {
+          found = val;
+        }
+      }
+    });
+  if (found !== undefined) return found;
+
+  const textWithoutGmp = extractCellTextWithoutGmp($, cellEl);
+  const m = textWithoutGmp.match(/L\s*@\s*(?:₹|Rs\.?\s*)?(\d+(?:,\d+)*(?:\.\d+)?)/i);
+  if (m) {
+    const val = Number.parseFloat(m[1].replace(/,/g, ""));
+    if (Number.isFinite(val) && val > 0) {
+      return val;
+    }
+  }
+  return undefined;
+}
+
+interface ParsedInvestorGainNameCell {
+  companyName: string;
+  boardType?: BoardType;
+  statusHint?: IpoStatus;
+  investorgainId?: string;
+  listingPrice?: number;
+  rawNameForLog: string;
+}
+
+/**
+ * Parses an InvestorGain Name `<td>` cell:
+ * - Name = `title` attribute (or text) of the FIRST non-cfemail `<a>`, never full cell text
+ *   (which also contains GMP text).
+ * - `investorgainId` = numeric ID from the first `<a>` href (e.g. ".../1810/" -> "1810").
+ * - `boardType` = from first badge span: "IPO" -> MAINBOARD; any badge containing "SME" -> SME.
+ * - Other badge (O, U, CT, L, ...) = `statusHint` only.
+ * - Optional `listingPrice` decoded from Cloudflare `data-cfemail` (`L@<price>`) on catalog page.
+ * - Falls back to cleaned cell text (with GMP stripped) when no `<a>` exists.
+ */
+function parseInvestorGainNameCell(
+  $: cheerio.CheerioAPI,
+  cellEl: any,
+  options: { extractListingPrice: boolean }
+): ParsedInvestorGainNameCell {
+  const $cell = $(cellEl);
+  const $firstLink = $cell.find("a:not(.__cf_email__)").first();
+  const investorgainId = extractInvestorGainIdFromHref($firstLink.attr("href"));
+  const listingPrice = options.extractListingPrice
+    ? extractListingPriceFromCell($, cellEl)
+    : undefined;
+
+  // Read boardType from first badge span ("IPO" = MAINBOARD; contains "SME" = SME)
+  // and statusHint from other badge spans (O, U, CT, L, ...).
+  const badgeSpans = $cell.find("span.badge").toArray();
+  const fallbackSpans =
+    badgeSpans.length > 0
+      ? badgeSpans
+      : $cell
+          .find("span")
+          .filter(
+            (_, el) =>
+              $(el).closest("a").length === 0 &&
+              $(el).find("small, [data-cfemail]").length === 0
+          )
+          .toArray();
+
+  let badgeBoardType: BoardType | undefined;
+  let statusHint: IpoStatus | undefined;
+
+  for (const spanEl of fallbackSpans) {
+    const text = $(spanEl).text().replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
+    if (!text || /\bgmp\b/i.test(text)) continue;
+    const upper = text.toUpperCase();
+    if (badgeBoardType === undefined) {
+      if (upper.includes("SME")) {
+        badgeBoardType = "SME";
+        continue;
+      }
+      if (upper === "IPO" || upper === "MAINBOARD" || upper === "MAIN BOARD") {
+        badgeBoardType = "MAINBOARD";
+        continue;
+      }
+    }
+    if (statusHint === undefined) {
+      statusHint = mapInvestorGainStatusCode(text);
+    }
   }
 
-  // Date-only "Last Updated": if it is today in IST, keep current nowMs; otherwise use that date's IST start
-  const todayStart = startOfIstDayMs(nowMs);
-  return dateMs < todayStart ? dateMs : nowMs;
+  if ($firstLink.length > 0) {
+    const titleAttr = ($firstLink.attr("title") ?? "")
+      .replace(/\u00a0/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    const textAttr = $firstLink.text().replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
+    const rawAnchorName = titleAttr || textAttr;
+    const parsedAnchor = parseInvestorGainNameBadge(rawAnchorName);
+
+    return {
+      companyName: parsedAnchor.companyName,
+      boardType: badgeBoardType ?? parsedAnchor.boardType,
+      statusHint: statusHint ?? mapInvestorGainStatusCode(parsedAnchor.statusLetter ?? ""),
+      investorgainId,
+      listingPrice: listingPrice ?? (options.extractListingPrice ? parsedAnchor.listingPrice : undefined),
+      rawNameForLog: stripGmpText(rawAnchorName)
+    };
+  }
+
+  // Fallback when cell has no <a> link (plain text / legacy table rows)
+  const rawCellText = extractCellTextWithoutGmp($, cellEl);
+  const parsed = parseInvestorGainNameBadge(rawCellText);
+  return {
+    companyName: parsed.companyName,
+    boardType: badgeBoardType ?? parsed.boardType,
+    statusHint: statusHint ?? mapInvestorGainStatusCode(parsed.statusLetter ?? ""),
+    investorgainId,
+    listingPrice: listingPrice ?? (options.extractListingPrice ? parsed.listingPrice : undefined),
+    rawNameForLog: rawCellText
+  };
 }
 
 function extractTableStructure(
@@ -298,8 +497,10 @@ export function parseIpoWatchUpcomingHtml(
 /**
  * InvestorGain Catalog HTML table (report 331):
  *   https://www.investorgain.com/report/live-ipo-gmp/331/
- * Reads official catalog metadata ONLY (dates, lot, price, issue size, subscription, and actual
- * listing price decoded from Cloudflare L@<price> when listed). Completely ignores any GMP column.
+ * Maps columns BY `data-label` first (keeping header-text matching only as fallback for
+ * tables without `data-label`). Reads ONLY names, dates, lot, price, issue size,
+ * investorgainId, and official listing price (decoded from Cloudflare `data-cfemail`).
+ * Completely ignores GMP, Rating, and Sub columns.
  */
 export function parseInvestorGainCatalogHtml(
   html: string,
@@ -311,10 +512,190 @@ export function parseInvestorGainCatalogHtml(
   const $ = cheerio.load(html);
 
   const ipoRecords: RawIpoRecord[] = [];
+  // Page B ignores GMP, Rating, and Sub columns completely
   const subscriptionRecords: RawSubscriptionRecord[] = [];
+
+  const pushCatalogRow = (cellsByField: {
+    nameEl?: any;
+    priceEl?: any;
+    sizeEl?: any;
+    lotEl?: any;
+    openEl?: any;
+    closeEl?: any;
+    boaEl?: any;
+    listingEl?: any;
+  }): void => {
+    if (!cellsByField.nameEl) return;
+
+    const parsedName = parseInvestorGainNameCell($, cellsByField.nameEl, {
+      extractListingPrice: true
+    });
+    const { companyName, boardType: badgeBoard, statusHint, investorgainId, listingPrice } =
+      parsedName;
+
+    if (hasUncleanNameArtifacts(companyName)) {
+      log(
+        JSON.stringify({
+          event: "nameCleanupFailed",
+          source: sourceName,
+          rawName: sanitizeLogCellText(parsedName.rawNameForLog),
+          cleanedName: sanitizeLogCellText(companyName)
+        })
+      );
+      return;
+    }
+    if (isPlaceholderCompanyName(companyName)) return;
+
+    // Trust tier (b): InvestorGain name badge (contains "SME" = SME, otherwise MAINBOARD)
+    const boardType: BoardType =
+      badgeBoard ?? (/\bsme\b/i.test(parsedName.rawNameForLog) ? "SME" : "MAINBOARD");
+    const boardTypeConfidence: BoardTypeConfidence = "badge";
+
+    const priceCell = cellsByField.priceEl
+      ? $(cellsByField.priceEl).text().replace(/\s+/g, " ").trim()
+      : "";
+    const { priceLow, priceHigh } = parsePriceBand(priceCell);
+
+    const sizeCell = cellsByField.sizeEl
+      ? $(cellsByField.sizeEl).text().replace(/\s+/g, " ").trim()
+      : "";
+    const issueSizeCr = parseIssueSizeCr(sizeCell);
+
+    const lotCell = cellsByField.lotEl
+      ? $(cellsByField.lotEl).text().replace(/\s+/g, " ").trim()
+      : "";
+    const lotSize = parseLotSize(lotCell, 1);
+
+    const openCell = cellsByField.openEl ? extractDateCellText($, cellsByField.openEl) : "";
+    const closeCell = cellsByField.closeEl ? extractDateCellText($, cellsByField.closeEl) : "";
+    const boaCell = cellsByField.boaEl ? extractDateCellText($, cellsByField.boaEl) : "";
+    const listingCell = cellsByField.listingEl
+      ? extractDateCellText($, cellsByField.listingEl)
+      : "";
+
+    const openDate = normalizeDateString(openCell, nowMs);
+    const openMs = openDate ? parseFlexibleDateMs(openDate, nowMs) : null;
+
+    const closeDate = normalizeDateAfterAnchor(closeCell, openMs, nowMs);
+    const closeMs = closeDate ? parseFlexibleDateMs(closeDate, nowMs) : null;
+
+    const allotmentDate = normalizeDateAfterAnchor(boaCell, closeMs ?? openMs, nowMs);
+    const allotMs = allotmentDate ? parseFlexibleDateMs(allotmentDate, nowMs) : null;
+
+    const listingDate = normalizeDateAfterAnchor(
+      listingCell,
+      allotMs ?? closeMs ?? openMs,
+      nowMs
+    );
+
+    const isWithdrawn = isWithdrawnOrCancelled(parsedName.rawNameForLog) || undefined;
+
+    ipoRecords.push({
+      companyName,
+      boardType,
+      boardTypeConfidence,
+      source: sourceName,
+      isAuthoritative: false,
+      isWithdrawn,
+      ...(statusHint !== undefined ? { statusHint } : {}),
+      ...(investorgainId !== undefined ? { investorgainId } : {}),
+      openDate,
+      closeDate,
+      allotmentDate,
+      listingDate,
+      priceLow,
+      priceHigh,
+      ...(listingPrice !== undefined && listingPrice > 0 ? { listingPrice } : {}),
+      lotSize,
+      issueSizeCr
+    });
+  };
 
   $("table").each((_, tableEl) => {
     const $table = $(tableEl);
+    const allRows = $table.find("tr").toArray();
+    const tbodyRows = $table.find("tbody tr").toArray();
+    const dataLabelRows = (tbodyRows.length > 0 ? tbodyRows : allRows).filter(
+      (rowEl) => $(rowEl).children("td[data-label]").length >= 2
+    );
+
+    if (dataLabelRows.length > 0) {
+      // Primary: map columns BY data-label attribute (ignore GMP, Rating, Sub, Updated-On)
+      for (const rowEl of dataLabelRows) {
+        const directCells = $(rowEl).children("td").toArray();
+        let nameEl: any;
+        let priceEl: any;
+        let sizeEl: any;
+        let lotEl: any;
+        let openEl: any;
+        let closeEl: any;
+        let boaEl: any;
+        let listingEl: any;
+
+        for (const tdEl of directCells) {
+          const rawLabel = ($(tdEl).attr("data-label") ?? "").trim();
+          if (!rawLabel) continue;
+          const h = normalizeHeader(rawLabel);
+          // Completely ignore GMP, Rating, Sub, and Updated-On columns
+          if (
+            h.includes("gmp") ||
+            h.includes("rating") ||
+            h === "sub" ||
+            h.startsWith("sub ") ||
+            h.includes("updated")
+          ) {
+            continue;
+          }
+          if (!nameEl && (h === "name" || h.includes("ipo name") || h.includes("company"))) {
+            nameEl = tdEl;
+          } else if (
+            !priceEl &&
+            (h === "price" || h.startsWith("price ")) &&
+            !h.includes("list") &&
+            !h.includes("est")
+          ) {
+            priceEl = tdEl;
+          } else if (
+            !sizeEl &&
+            (h.includes("ipo size") || h.includes("issue size") || h === "size")
+          ) {
+            sizeEl = tdEl;
+          } else if (!lotEl && (h === "lot" || h.includes("lot"))) {
+            lotEl = tdEl;
+          } else if (!openEl && (h === "open" || h.includes("open"))) {
+            openEl = tdEl;
+          } else if (!closeEl && (h === "close" || h.includes("close"))) {
+            closeEl = tdEl;
+          } else if (!boaEl && (h.includes("boa") || h.includes("allot"))) {
+            boaEl = tdEl;
+          } else if (
+            !listingEl &&
+            (h === "listing" ||
+              (h.includes("listing") && !h.includes("gain") && !h.includes("price")))
+          ) {
+            listingEl = tdEl;
+          }
+        }
+
+        if (!nameEl || (!openEl && !closeEl && !priceEl && !listingEl && !sizeEl && !lotEl)) {
+          continue;
+        }
+
+        pushCatalogRow({
+          nameEl,
+          priceEl,
+          sizeEl,
+          lotEl,
+          openEl,
+          closeEl,
+          boaEl,
+          listingEl
+        });
+      }
+      return;
+    }
+
+    // Fallback: header-text matching for tables without data-label attributes
     const structure = extractTableStructure($, $table);
     if (!structure) return;
 
@@ -324,7 +705,6 @@ export function parseInvestorGainCatalogHtml(
     const colName = normHeaders.findIndex(
       (h) => h === "name" || h.includes("ipo name") || h.includes("company")
     );
-    const colSub = normHeaders.findIndex((h) => h === "sub" || h.includes("sub"));
     const colPrice = normHeaders.findIndex(
       (h) => (h === "price" || h.startsWith("price ")) && !h.includes("list") && !h.includes("est")
     );
@@ -338,7 +718,6 @@ export function parseInvestorGainCatalogHtml(
     const colListing = normHeaders.findIndex(
       (h) => h === "listing" || (h.includes("listing") && !h.includes("gain") && !h.includes("price"))
     );
-    const colUpdated = normHeaders.findIndex((h) => h.includes("updated"));
 
     if (colName === -1 || (colOpen === -1 && colClose === -1 && colPrice === -1)) return;
 
@@ -346,118 +725,16 @@ export function parseInvestorGainCatalogHtml(
       const cells = $(rowEl).find("td").toArray();
       if (cells.length < 3 || colName >= cells.length) continue;
 
-      const rawNameCell = extractCellTextWithCfEmail($, cells[colName]);
-      const {
-        companyName,
-        boardType: badgeBoard,
-        listingPrice
-      } = parseInvestorGainNameBadge(rawNameCell);
-      if (hasUncleanNameArtifacts(companyName)) {
-        log(
-          JSON.stringify({
-            event: "nameCleanupFailed",
-            source: sourceName,
-            rawName: sanitizeLogCellText(rawNameCell),
-            cleanedName: sanitizeLogCellText(companyName)
-          })
-        );
-        continue;
-      }
-      if (isPlaceholderCompanyName(companyName)) continue;
-
-      // Trust tier (b): InvestorGain name badge (contains "SME" = SME, otherwise MAINBOARD)
-      const boardType: BoardType = badgeBoard ?? (/\bsme\b/i.test(rawNameCell) ? "SME" : "MAINBOARD");
-      const boardTypeConfidence: BoardTypeConfidence = "badge";
-
-      const priceCell =
-        colPrice !== -1 && colPrice < cells.length
-          ? $(cells[colPrice]).text().replace(/\s+/g, " ").trim()
-          : "";
-      const { priceLow, priceHigh } = parsePriceBand(priceCell);
-
-      const sizeCell =
-        colSize !== -1 && colSize < cells.length
-          ? $(cells[colSize]).text().replace(/\s+/g, " ").trim()
-          : "";
-      const issueSizeCr = parseIssueSizeCr(sizeCell);
-
-      const lotCell =
-        colLot !== -1 && colLot < cells.length
-          ? $(cells[colLot]).text().replace(/\s+/g, " ").trim()
-          : "";
-      const lotSize = parseLotSize(lotCell, 1);
-
-      const openCell =
-        colOpen !== -1 && colOpen < cells.length
-          ? $(cells[colOpen]).text().replace(/\s+/g, " ").trim()
-          : "";
-      const closeCell =
-        colClose !== -1 && colClose < cells.length
-          ? $(cells[colClose]).text().replace(/\s+/g, " ").trim()
-          : "";
-      const boaCell =
-        colBoa !== -1 && colBoa < cells.length
-          ? $(cells[colBoa]).text().replace(/\s+/g, " ").trim()
-          : "";
-      const listingCell =
-        colListing !== -1 && colListing < cells.length
-          ? $(cells[colListing]).text().replace(/\s+/g, " ").trim()
-          : "";
-
-      const openDate = normalizeDateString(openCell, nowMs);
-      const openMs = openDate ? parseFlexibleDateMs(openDate, nowMs) : null;
-
-      const closeDate = normalizeDateAfterAnchor(closeCell, openMs, nowMs);
-      const closeMs = closeDate ? parseFlexibleDateMs(closeDate, nowMs) : null;
-
-      const allotmentDate = normalizeDateAfterAnchor(boaCell, closeMs ?? openMs, nowMs);
-      const allotMs = allotmentDate ? parseFlexibleDateMs(allotmentDate, nowMs) : null;
-
-      const listingDate = normalizeDateAfterAnchor(
-        listingCell,
-        allotMs ?? closeMs ?? openMs,
-        nowMs
-      );
-
-      const updatedCell =
-        colUpdated !== -1 && colUpdated < cells.length
-          ? $(cells[colUpdated]).text().replace(/\s+/g, " ").trim()
-          : "";
-
-      const isWithdrawn = isWithdrawnOrCancelled(rawNameCell) || undefined;
-
-      ipoRecords.push({
-        companyName,
-        boardType,
-        boardTypeConfidence,
-        source: sourceName,
-        isAuthoritative: false,
-        isWithdrawn,
-        openDate,
-        closeDate,
-        allotmentDate,
-        listingDate,
-        priceLow,
-        priceHigh,
-        ...(listingPrice !== undefined && listingPrice > 0 ? { listingPrice } : {}),
-        lotSize,
-        issueSizeCr
+      pushCatalogRow({
+        nameEl: cells[colName],
+        priceEl: colPrice !== -1 && colPrice < cells.length ? cells[colPrice] : undefined,
+        sizeEl: colSize !== -1 && colSize < cells.length ? cells[colSize] : undefined,
+        lotEl: colLot !== -1 && colLot < cells.length ? cells[colLot] : undefined,
+        openEl: colOpen !== -1 && colOpen < cells.length ? cells[colOpen] : undefined,
+        closeEl: colClose !== -1 && colClose < cells.length ? cells[colClose] : undefined,
+        boaEl: colBoa !== -1 && colBoa < cells.length ? cells[colBoa] : undefined,
+        listingEl: colListing !== -1 && colListing < cells.length ? cells[colListing] : undefined
       });
-
-      if (colSub !== -1 && colSub < cells.length) {
-        const subCell = $(cells[colSub]).text().replace(/\s+/g, " ").trim();
-        const totalSubX = parseSubscriptionX(subCell);
-        if (totalSubX !== undefined) {
-          subscriptionRecords.push({
-            companyName,
-            boardType,
-            source: sourceName,
-            isAuthoritative: false,
-            totalSubX,
-            subUpdatedAtMs: parseUpdatedTimestampMs(updatedCell, nowMs)
-          });
-        }
-      }
     }
   });
 
@@ -581,9 +858,10 @@ function buildExpandedTableGrid(
 
 /**
  * Extracts total subscription value and last-updated timestamp (IST) from InvestorGain's Total cell.
- * 1. Prefers reading DOM child text/element nodes separately (value first, timestamp in child element).
- * 2. Falls back to splitting concatenated text (e.g. "1.4927th Nov 17:55", "0.827th Nov 17:55")
- *    choosing the split whose day-of-month is within 4 days of today in IST.
+ * 1. Reads the first `<b>` (outside `<small>`) for `totalSubX` and `<small><b>` (or `<small>`) for
+ *    `subUpdatedAtMs` parsed as IST with inferred year (not the run time).
+ * 2. Falls back to `<small>` removal, child-node splitting (unwrapping a single wrapper `<div>`),
+ *    and concatenated text splitting (`splitConcatenatedSubTotalAndTimestamp`).
  */
 function parseInvestorGainTotalCell(
   $: cheerio.CheerioAPI,
@@ -591,7 +869,60 @@ function parseInvestorGainTotalCell(
   nowMs: number
 ): { totalSubX?: number; subUpdatedAtMs: number } {
   if (cell.element) {
-    const contents = $(cell.element).contents().toArray();
+    const $el = $(cell.element);
+
+    const $smallEl = $el.find("small").first();
+    const $smallBold = $smallEl.find("b").first();
+    const smallTsText = ($smallBold.length > 0 ? $smallBold.text() : $smallEl.text())
+      .replace(/\u00a0/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    const parsedSmallTs = smallTsText ? parseOrdinalIstTimestampMs(smallTsText, nowMs) : null;
+
+    const $valueBold = $el
+      .find("b")
+      .filter((_, bEl) => $(bEl).closest("small").length === 0)
+      .first();
+
+    if ($valueBold.length > 0) {
+      const boldText = $valueBold.text().replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
+      const boldVal = parseSubscriptionX(boldText);
+      if (boldVal !== undefined || parsedSmallTs !== null) {
+        return {
+          totalSubX: boldVal,
+          subUpdatedAtMs: parsedSmallTs ?? nowMs
+        };
+      }
+    }
+
+    if (parsedSmallTs !== null) {
+      const $clone = $el.clone();
+      $clone.find("small").remove();
+      $clone.find("br").replaceWith(" ");
+      const valueText = $clone.text().replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
+      const totalSubX = parseSubscriptionX(valueText);
+      return {
+        totalSubX,
+        subUpdatedAtMs: parsedSmallTs
+      };
+    }
+
+    // Unwrap single wrapper <div> (e.g. <div class="mono-num">...</div>) if present
+    let $container = $el;
+    const directElements = $el.children().toArray();
+    const hasDirectText = $el
+      .contents()
+      .toArray()
+      .some((n: any) => n.type === "text" && (n.data ?? "").trim().length > 0);
+    if (
+      !hasDirectText &&
+      directElements.length === 1 &&
+      ((directElements[0] as any).tagName ?? "").toLowerCase() === "div"
+    ) {
+      $container = $(directElements[0]);
+    }
+
+    const contents = $container.contents().toArray();
     const segments: string[] = [];
     for (const node of contents) {
       const nodeAny = node as { type?: string; data?: string; tagName?: string };
@@ -627,26 +958,32 @@ function parseInvestorGainTotalCell(
 }
 
 function sanitizeLogCellText(raw: string, maxLen: number = 80): string {
-  return raw
-    .replace(/<[^>]*>/g, " ")
-    .replace(/\u00a0/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, maxLen);
+  return stripGmpText(
+    raw
+      .replace(/<[^>]*>/g, " ")
+      .replace(/\u00a0/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+  ).slice(0, maxLen);
 }
 
 /**
  * InvestorGain Live Subscription HTML page (with column-mapping debug metadata):
  *   https://www.investorgain.com/report/ipo-subscription-live/333/
- * Header:
- *   Name | Total | QIB | SHNI | BHNI | NII | RII | Anchor | IPO Size | IPO Price | P/E | Closing Date
  *
- * - Normalizes each header by removing every non-alphanumeric character (`[^A-Za-z0-9]`),
- *   uppercasing, and matching strictly via `startsWith`.
- * - Reads all nested text nodes (decoding Cloudflare `data-cfemail`) and expands `colspan`/`rowspan`.
- * - Drops any row whose cleaned name still contains unclean artifacts and logs `nameCleanupFailed`.
- * - If a row's cell count still does not match the header count, logs `rowShapeMismatch`
- *   with sanitized cell texts and sets ONLY `totalSubX` (never guessing category columns).
+ * Primary mode: maps columns BY `<td data-label="...">` attribute
+ * (`Name`, `Total`, `QIB`, `SHNI`, `BHNI`, `NII`, `RII`, `IPO Size`, `IPO Price`, `Closing Date`;
+ * ignores `Anchor`, `P/E`, and any GMP text).
+ *
+ * Fallback mode: for tables with NO `data-label` attributes, normalizes header text by stripping
+ * non-alphanumerics (`[^A-Za-z0-9]`), uppercasing, matching via `startsWith`, and expanding
+ * `colspan`/`rowspan` with `rowShapeMismatch` safety.
+ *
+ * - Name = `title` (or text) of the first `<a>` in the Name cell (never full cell text).
+ * - `investorgainId` = numeric ID from the first `<a>` href.
+ * - `boardType` = first badge span (`IPO` -> MAINBOARD; contains `SME` -> SME); other badge is status hint only.
+ * - Empty cells mean unknown (`undefined`), never `0`; literal `"0.00"` is `0`.
+ * - GMP values are never parsed, logged, or stored.
  */
 export function parseInvestorGainSubscriptionHtmlWithDebug(
   html: string,
@@ -664,6 +1001,262 @@ export function parseInvestorGainSubscriptionHtmlWithDebug(
 
   $("table").each((_, tableEl) => {
     const $table = $(tableEl);
+    const allRows = $table.find("tr").toArray();
+    const tbodyRows = $table.find("tbody tr").toArray();
+    const dataLabelRows = (tbodyRows.length > 0 ? tbodyRows : allRows).filter(
+      (rowEl) => $(rowEl).children("td[data-label]").length >= 2
+    );
+
+    if (dataLabelRows.length > 0) {
+      // PRIMARY: Map columns BY `data-label` attribute
+      const seenLabelsOrder: string[] = [];
+      const seenLabelsSet = new Set<string>();
+      let tableHasName = false;
+      let tableHasTotal = false;
+
+      const parsedRowMaps: Array<{
+        rawCells: string[];
+        nameEl?: any;
+        totalEl?: any;
+        qibEl?: any;
+        shniEl?: any;
+        bhniEl?: any;
+        niiEl?: any;
+        riiEl?: any;
+        ipoSizeEl?: any;
+        ipoPriceEl?: any;
+        closingDateEl?: any;
+      }> = [];
+
+      for (const rowEl of dataLabelRows) {
+        const directCells = $(rowEl).children("td").toArray();
+        const rawCells: string[] = [];
+        let nameEl: any;
+        let totalEl: any;
+        let qibEl: any;
+        let shniEl: any;
+        let bhniEl: any;
+        let niiEl: any;
+        let riiEl: any;
+        let ipoSizeEl: any;
+        let ipoPriceEl: any;
+        let closingDateEl: any;
+
+        for (const tdEl of directCells) {
+          const rawLabel = ($(tdEl).attr("data-label") ?? "").trim();
+          const normLabel = normalizeSubscriptionHeader(rawLabel);
+          if (!normLabel) continue;
+
+          // Never parse or log any GMP column
+          if (normLabel.includes("GMP") || normLabel.includes("GREYMARKET") || normLabel.includes("GRAYMARKET")) {
+            continue;
+          }
+
+          if (!seenLabelsSet.has(normLabel)) {
+            seenLabelsSet.add(normLabel);
+            seenLabelsOrder.push(normLabel);
+          }
+
+          rawCells.push(sanitizeLogCellText(extractCellTextWithoutGmp($, tdEl), 60));
+
+          if (
+            !nameEl &&
+            (normLabel.startsWith("NAME") ||
+              normLabel.startsWith("IPONAME") ||
+              normLabel.startsWith("COMPANY"))
+          ) {
+            nameEl = tdEl;
+            tableHasName = true;
+          } else if (!totalEl && normLabel.startsWith("TOTAL")) {
+            totalEl = tdEl;
+            tableHasTotal = true;
+          } else if (!qibEl && normLabel.startsWith("QIB")) {
+            qibEl = tdEl;
+          } else if (!shniEl && (normLabel.startsWith("SHNI") || normLabel.startsWith("SNII"))) {
+            shniEl = tdEl;
+          } else if (!bhniEl && (normLabel.startsWith("BHNI") || normLabel.startsWith("BNII"))) {
+            bhniEl = tdEl;
+          } else if (!niiEl && normLabel.startsWith("NII")) {
+            niiEl = tdEl;
+          } else if (!riiEl && (normLabel.startsWith("RII") || normLabel.startsWith("RETAIL"))) {
+            riiEl = tdEl;
+          } else if (
+            !ipoSizeEl &&
+            (normLabel.startsWith("IPOSIZE") || normLabel.startsWith("ISSUESIZE"))
+          ) {
+            ipoSizeEl = tdEl;
+          } else if (
+            !ipoPriceEl &&
+            (normLabel.startsWith("IPOPRICE") ||
+              normLabel.startsWith("ISSUEPRICE") ||
+              normLabel.startsWith("PRICE"))
+          ) {
+            ipoPriceEl = tdEl;
+          } else if (
+            !closingDateEl &&
+            (normLabel.startsWith("CLOSINGDATE") || normLabel.startsWith("CLOSEDATE"))
+          ) {
+            closingDateEl = tdEl;
+          }
+          // Anchor and P/E are intentionally ignored
+        }
+
+        parsedRowMaps.push({
+          rawCells,
+          nameEl,
+          totalEl,
+          qibEl,
+          shniEl,
+          bhniEl,
+          niiEl,
+          riiEl,
+          ipoSizeEl,
+          ipoPriceEl,
+          closingDateEl
+        });
+      }
+
+      // Qualify as subscription table when Name and Total data-labels exist
+      if (!tableHasName || !tableHasTotal) {
+        return;
+      }
+
+      const hasLabel = (pred: (h: string) => boolean): boolean => seenLabelsOrder.some(pred);
+      const expectedChecks: Array<[string, boolean]> = [
+        ["NAME", hasLabel((h) => h.startsWith("NAME") || h.startsWith("IPONAME") || h.startsWith("COMPANY"))],
+        ["TOTAL", hasLabel((h) => h.startsWith("TOTAL"))],
+        ["QIB", hasLabel((h) => h.startsWith("QIB"))],
+        ["SHNI", hasLabel((h) => h.startsWith("SHNI") || h.startsWith("SNII"))],
+        ["BHNI", hasLabel((h) => h.startsWith("BHNI") || h.startsWith("BNII"))],
+        ["NII", hasLabel((h) => h.startsWith("NII"))],
+        ["RII", hasLabel((h) => h.startsWith("RII") || h.startsWith("RETAIL"))],
+        ["IPOSIZE", hasLabel((h) => h.startsWith("IPOSIZE") || h.startsWith("ISSUESIZE"))],
+        ["IPOPRICE", hasLabel((h) => h.startsWith("IPOPRICE") || h.startsWith("ISSUEPRICE") || h.startsWith("PRICE"))],
+        ["CLOSINGDATE", hasLabel((h) => h.startsWith("CLOSINGDATE") || h.startsWith("CLOSEDATE"))]
+      ];
+      const missingHeaders = expectedChecks
+        .filter(([, present]) => !present)
+        .map(([label]) => label);
+
+      const debugRows: SubscriptionDebugRow[] = [];
+
+      for (const row of parsedRowMaps) {
+        if (!row.nameEl) continue;
+
+        const parsedName = parseInvestorGainNameCell($, row.nameEl, {
+          extractListingPrice: false
+        });
+        const { companyName, boardType: badgeBoard, investorgainId } = parsedName;
+
+        if (hasUncleanNameArtifacts(companyName)) {
+          log(
+            JSON.stringify({
+              event: "nameCleanupFailed",
+              source: sourceName,
+              rawName: sanitizeLogCellText(parsedName.rawNameForLog),
+              cleanedName: sanitizeLogCellText(companyName)
+            })
+          );
+          continue;
+        }
+        if (isPlaceholderCompanyName(companyName)) continue;
+
+        const boardType: BoardType = badgeBoard ?? "MAINBOARD";
+        const normalizedKey = normalizeCompanyKey(companyName);
+
+        const totalResult = row.totalEl
+          ? parseInvestorGainTotalCell(
+              $,
+              { text: extractCellTextWithoutGmp($, row.totalEl), element: row.totalEl },
+              nowMs
+            )
+          : { totalSubX: undefined, subUpdatedAtMs: nowMs };
+        const { totalSubX, subUpdatedAtMs } = totalResult;
+
+        const readSubEl = (el: any): number | undefined => {
+          if (!el) return undefined;
+          const text = $(el).text().replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
+          return parseSubscriptionX(text);
+        };
+
+        const qibSubX = readSubEl(row.qibEl);
+        const sNiiSubX = readSubEl(row.shniEl);
+        const bNiiSubX = readSubEl(row.bhniEl);
+        const niiSubX = readSubEl(row.niiEl);
+        const retailSubX = readSubEl(row.riiEl);
+
+        const issueSizeCr = row.ipoSizeEl
+          ? parseIssueSizeCr($(row.ipoSizeEl).text().replace(/\s+/g, " ").trim())
+          : undefined;
+        const priceHigh = row.ipoPriceEl
+          ? parsePriceBand($(row.ipoPriceEl).text().replace(/\s+/g, " ").trim()).priceHigh
+          : undefined;
+        const closeDate = row.closingDateEl
+          ? normalizeDateString($(row.closingDateEl).text().replace(/\s+/g, " ").trim(), nowMs)
+          : undefined;
+
+        debugRows.push({
+          companyName,
+          normalizedKey,
+          boardType,
+          ...(investorgainId !== undefined ? { investorgainId } : {}),
+          rawCells: row.rawCells,
+          parsed: {
+            totalSubX,
+            qibSubX,
+            sNiiSubX,
+            bNiiSubX,
+            niiSubX,
+            retailSubX,
+            issueSizeCr,
+            priceHigh,
+            closeDate
+          }
+        });
+
+        if (
+          totalSubX === undefined &&
+          qibSubX === undefined &&
+          sNiiSubX === undefined &&
+          bNiiSubX === undefined &&
+          niiSubX === undefined &&
+          retailSubX === undefined
+        ) {
+          continue;
+        }
+
+        results.push({
+          companyName,
+          boardType,
+          source: sourceName,
+          isAuthoritative: false,
+          ...(investorgainId !== undefined ? { investorgainId } : {}),
+          totalSubX,
+          qibSubX,
+          sNiiSubX,
+          bNiiSubX,
+          niiSubX,
+          retailSubX,
+          issueSizeCr,
+          priceHigh,
+          closeDate,
+          subUpdatedAtMs
+        });
+      }
+
+      if (!debugInfo) {
+        debugInfo = {
+          source: sourceName,
+          mappingMode: "data-label",
+          normalizedHeaders: seenLabelsOrder,
+          missingHeaders,
+          rows: debugRows
+        };
+      }
+      return;
+    }
+
+    // FALLBACK: Header-text matching for tables without `data-label` attributes
     const grid = buildExpandedTableGrid($, $table);
     if (!grid) return;
 
@@ -719,14 +1312,27 @@ export function parseInvestorGainSubscriptionHtmlWithDebug(
     for (const rowCells of bodyGrid) {
       if (colName >= rowCells.length) continue;
 
-      const rawNameCell = rowCells[colName].text;
-      const { companyName, boardType: badgeBoard } = parseInvestorGainNameBadge(rawNameCell);
+      const nameCell = rowCells[colName];
+      const parsedName = nameCell.element
+        ? parseInvestorGainNameCell($, nameCell.element, { extractListingPrice: false })
+        : (() => {
+            const cleanedRaw = stripGmpText(nameCell.text);
+            const p = parseInvestorGainNameBadge(cleanedRaw);
+            return {
+              companyName: p.companyName,
+              boardType: p.boardType,
+              investorgainId: undefined,
+              rawNameForLog: cleanedRaw
+            };
+          })();
+
+      const { companyName, boardType: badgeBoard, investorgainId } = parsedName;
       if (hasUncleanNameArtifacts(companyName)) {
         log(
           JSON.stringify({
             event: "nameCleanupFailed",
             source: sourceName,
-            rawName: sanitizeLogCellText(rawNameCell),
+            rawName: sanitizeLogCellText(parsedName.rawNameForLog),
             cleanedName: sanitizeLogCellText(companyName)
           })
         );
@@ -736,7 +1342,9 @@ export function parseInvestorGainSubscriptionHtmlWithDebug(
 
       const boardType: BoardType = badgeBoard ?? "MAINBOARD";
       const normalizedKey = normalizeCompanyKey(companyName);
-      const truncatedRawCells = rowCells.map((c) => sanitizeLogCellText(c.text, 60));
+      const truncatedRawCells = rowCells.map((c) =>
+        sanitizeLogCellText(c.element ? extractCellTextWithoutGmp($, c.element) : c.text, 60)
+      );
 
       // Check row shape after colspan/rowspan expansion
       if (rowCells.length !== headers.length) {
@@ -748,7 +1356,9 @@ export function parseInvestorGainSubscriptionHtmlWithDebug(
             boardType,
             expectedCols: headers.length,
             actualCols: rowCells.length,
-            cells: rowCells.map((c) => sanitizeLogCellText(c.text))
+            cells: rowCells.map((c) =>
+              sanitizeLogCellText(c.element ? extractCellTextWithoutGmp($, c.element) : c.text)
+            )
           })
         );
 
@@ -762,6 +1372,7 @@ export function parseInvestorGainSubscriptionHtmlWithDebug(
             companyName,
             normalizedKey,
             boardType,
+            ...(investorgainId !== undefined ? { investorgainId } : {}),
             rawCells: truncatedRawCells,
             parsed: { totalSubX }
           });
@@ -771,6 +1382,7 @@ export function parseInvestorGainSubscriptionHtmlWithDebug(
               boardType,
               source: sourceName,
               isAuthoritative: false,
+              ...(investorgainId !== undefined ? { investorgainId } : {}),
               totalSubX,
               subUpdatedAtMs
             });
@@ -811,6 +1423,7 @@ export function parseInvestorGainSubscriptionHtmlWithDebug(
         companyName,
         normalizedKey,
         boardType,
+        ...(investorgainId !== undefined ? { investorgainId } : {}),
         rawCells: truncatedRawCells,
         parsed: {
           totalSubX,
@@ -841,6 +1454,7 @@ export function parseInvestorGainSubscriptionHtmlWithDebug(
         boardType,
         source: sourceName,
         isAuthoritative: false,
+        ...(investorgainId !== undefined ? { investorgainId } : {}),
         totalSubX,
         qibSubX,
         sNiiSubX,
@@ -857,6 +1471,7 @@ export function parseInvestorGainSubscriptionHtmlWithDebug(
     if (!debugInfo) {
       debugInfo = {
         source: sourceName,
+        mappingMode: "header-text",
         normalizedHeaders: normHeaders,
         missingHeaders,
         rows: debugRows
@@ -1219,7 +1834,8 @@ export function extractTrimmedTablesText(html: string, maxChars: number = 15_000
         const cells = $(tr)
           .find("th, td")
           .toArray()
-          .map((c) => $(c).text().replace(/\s+/g, " ").trim())
+          .filter((c) => !/\bgmp\b/i.test($(c).attr("data-label") ?? ""))
+          .map((c) => extractCellTextWithoutGmp($, c))
           .filter((t) => t.length > 0);
         if (cells.length > 0) {
           tableLines.push(cells.join(" | "));

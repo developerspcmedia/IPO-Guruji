@@ -143,13 +143,13 @@ class LiveIpoCloudSyncTest {
         assertEquals(13.45, mainboard.totalSubX, 0.001)
         assertEquals("KFin Technologies Ltd", mainboard.registrarName)
         assertEquals("https://ris.kfintech.com/ipostatus/", mainboard.registrarUrl)
-        assertEquals("Data updated 15 min ago", mainboard.updatedAgoLabel)
+        assertEquals("Last updated 15 min ago", mainboard.updatedAgoLabel)
 
         val sme = snapshot.ipos[1]
         assertEquals(BoardType.SME, sme.boardType)
         assertEquals(IpoStatus.UPCOMING, sme.status)
         assertEquals("TBA", sme.allotmentDate)
-        assertEquals("Data updated 15 min ago", sme.updatedAgoLabel)
+        assertEquals("Last updated 15 min ago", sme.updatedAgoLabel)
     }
 
     @Test
@@ -229,7 +229,7 @@ class LiveIpoCloudSyncTest {
             assertEquals(18.4, saved.totalSubX, 0.001)
             assertEquals(7, saved.userLots)
             assertTrue(saved.isWatchlisted)
-            assertEquals("Data updated 5 min ago", saved.updatedAgoLabel)
+            assertEquals("Last updated 5 min ago", saved.updatedAgoLabel)
 
             // 4. Admin overrides still win over cloud values
             val override = IpoOverrideDocument(
@@ -322,17 +322,29 @@ class LiveIpoCloudSyncTest {
     }
 
     @Test
-    fun `delayed data notice appears when lastSuccessAt is older than 3 hours and stays hidden when fresh`() {
-        val baseNowMs = 1_764_240_000_000L
-        val fifteenMinAgo = baseNowMs - 15L * 60L * 1000L
-        val twoHoursFiftyMinAgo = baseNowMs - (2L * 60L + 50L) * 60L * 1000L
-        val fourHoursAgo = baseNowMs - 4L * 60L * 60L * 1000L
+    fun `delayed data notice appears only when lastSuccessAt is older than 90 min during 0730 to 2230 IST`() {
+        // 14:00 IST (within 07:30–22:30 IST)
+        val daytimeIstNowMs = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Kolkata")).apply {
+            set(2026, java.util.Calendar.NOVEMBER, 27, 14, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        // 03:00 IST (outside 07:30–22:30 IST)
+        val overnightIstNowMs = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Kolkata")).apply {
+            set(2026, java.util.Calendar.NOVEMBER, 27, 3, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
 
-        assertEquals("Data updated 15 min ago", LiveIpoCloudRepository.formatUpdatedAgoLabel(fifteenMinAgo, baseNowMs))
-        assertFalse(LiveIpoCloudRepository.isDataDelayed(fifteenMinAgo, baseNowMs))
-        assertFalse(LiveIpoCloudRepository.isDataDelayed(twoHoursFiftyMinAgo, baseNowMs))
-        assertTrue(LiveIpoCloudRepository.isDataDelayed(fourHoursAgo, baseNowMs))
-        assertEquals("Data updated 4 hr ago", LiveIpoCloudRepository.formatUpdatedAgoLabel(fourHoursAgo, baseNowMs))
+        val fifteenMinAgo = daytimeIstNowMs - 15L * 60L * 1000L
+        val eightyFiveMinAgo = daytimeIstNowMs - 85L * 60L * 1000L
+        val twoHoursAgo = daytimeIstNowMs - 2L * 60L * 60L * 1000L
+        val overnightFourHoursAgo = overnightIstNowMs - 4L * 60L * 60L * 1000L
+
+        assertEquals("Last updated 15 min ago", LiveIpoCloudRepository.formatUpdatedAgoLabel(fifteenMinAgo, daytimeIstNowMs))
+        assertFalse(LiveIpoCloudRepository.isDataDelayed(fifteenMinAgo, daytimeIstNowMs))
+        assertFalse(LiveIpoCloudRepository.isDataDelayed(eightyFiveMinAgo, daytimeIstNowMs))
+        assertTrue(LiveIpoCloudRepository.isDataDelayed(twoHoursAgo, daytimeIstNowMs))
+        assertFalse(LiveIpoCloudRepository.isDataDelayed(overnightFourHoursAgo, overnightIstNowMs))
+        assertEquals("Last updated 2 hr ago", LiveIpoCloudRepository.formatUpdatedAgoLabel(twoHoursAgo, daytimeIstNowMs))
 
         // Verify ViewModel sets delayed flag properly from CatalogSyncSummary
         val context = RuntimeEnvironment.getApplication()
@@ -349,14 +361,14 @@ class LiveIpoCloudSyncTest {
                         return IpoBoardViewModel(
                             ipoRepository = IpoRepository(ipoDao = db.ipoDao()),
                             preferencesRepository = UserPreferencesRepository(context),
-                            clockMs = { baseNowMs },
+                            clockMs = { daytimeIstNowMs },
                         ) as T
                     }
                 },
             )[IpoBoardViewModel::class.java]
             vm.applyCatalogSyncSummary(
                 syncSummary = CatalogSyncSummary(
-                    syncedAtTime = "Data updated 15 min ago",
+                    syncedAtTime = "Last updated 15 min ago",
                     updatedExistingCount = 3,
                     discoveredLiveCount = 0,
                     activeSources = listOf("chittorgarh"),
@@ -365,21 +377,21 @@ class LiveIpoCloudSyncTest {
                 ),
                 manualTap = false,
             )
-            assertEquals("Data updated 15 min ago", vm.currentLastSyncedLabelForTest())
+            assertEquals("Last updated 15 min ago", vm.currentLastSyncedLabelForTest())
             assertFalse(vm.currentIsDataDelayedForTest())
 
             vm.applyCatalogSyncSummary(
                 syncSummary = CatalogSyncSummary(
-                    syncedAtTime = "Data updated 4 hr ago",
+                    syncedAtTime = "Last updated 2 hr ago",
                     updatedExistingCount = 3,
                     discoveredLiveCount = 0,
                     activeSources = listOf("chittorgarh"),
                     isLiveFromNetwork = true,
-                    dataBundleLastSuccessAtMs = fourHoursAgo,
+                    dataBundleLastSuccessAtMs = twoHoursAgo,
                 ),
                 manualTap = false,
             )
-            assertEquals("Data updated 4 hr ago", vm.currentLastSyncedLabelForTest())
+            assertEquals("Last updated 2 hr ago", vm.currentLastSyncedLabelForTest())
             assertTrue(vm.currentIsDataDelayedForTest())
         } finally {
             vmStore.clear()

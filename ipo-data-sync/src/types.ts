@@ -33,6 +33,7 @@ export interface IpoBundleItem {
   registrarUrl: string;
   sources: string[];
   nseSymbol?: string;
+  investorgainId?: string;
   lastSeenAtMs?: number;
   priceBandIncomplete?: boolean;
 }
@@ -134,6 +135,8 @@ export interface RawIpoRecord {
   statusHint?: IpoStatus;
   /** Exchange symbol (e.g. NSE symbol from ipo-current-issue). */
   nseSymbol?: string;
+  /** Numeric InvestorGain report ID extracted from href (e.g. ".../1810/" -> "1810"). */
+  investorgainId?: string;
   openDate?: string;
   closeDate?: string;
   allotmentDate?: string;
@@ -153,6 +156,7 @@ export interface RawSubscriptionRecord {
   source: string;
   isAuthoritative?: boolean;
   nseSymbol?: string;
+  investorgainId?: string;
   qibSubX?: number;
   bNiiSubX?: number;
   sNiiSubX?: number;
@@ -214,6 +218,7 @@ export interface SubscriptionDebugRow {
   companyName: string;
   normalizedKey: string;
   boardType: BoardType;
+  investorgainId?: string;
   rawCells: string[];
   parsed: {
     totalSubX?: number;
@@ -230,6 +235,7 @@ export interface SubscriptionDebugRow {
 
 export interface SubscriptionColumnsDebugInfo {
   source: string;
+  mappingMode?: "data-label" | "header-text";
   normalizedHeaders: string[];
   missingHeaders: string[];
   rows: SubscriptionDebugRow[];

@@ -399,58 +399,123 @@ private data class TimelineStageInfo(
 internal fun IpoScheduleTimelineCard(
     ipo: IpoEntity,
     modifier: Modifier = Modifier,
+    nowMs: Long = System.currentTimeMillis(),
 ) {
     val context = LocalContext.current
     val marketColors = LocalMarketColors.current
     val glass = LocalGlassStyle.current
-    val activeStages = remember(ipo.status, ipo.openDate, ipo.closeDate, ipo.allotmentDate, ipo.listingDate) {
-        computeCompletedScheduleStages(ipo)
-    }
-    val currentStageIdx = (activeStages - 1).coerceIn(0, 3)
-    var selectedStageIdx by remember(ipo.id, currentStageIdx) { mutableIntStateOf(currentStageIdx) }
+    val today = remember(nowMs) { IpoDateUtils.startOfDayMs(nowMs) }
+    val openMs = remember(ipo.openDate, nowMs) { IpoDateUtils.parseFlexibleDateMs(ipo.openDate, nowMs) }
+    val closeMs = remember(ipo.closeDate, nowMs) { IpoDateUtils.parseFlexibleDateMs(ipo.closeDate, nowMs) }
+    val allotMs = remember(ipo.allotmentDate, nowMs) { IpoDateUtils.parseFlexibleDateMs(ipo.allotmentDate, nowMs) }
+    val listMs = remember(ipo.listingDate, nowMs) { IpoDateUtils.parseFlexibleDateMs(ipo.listingDate, nowMs) }
 
-    val stages = remember(ipo.id, ipo.openDate, ipo.closeDate, ipo.allotmentDate, ipo.listingDate, ipo.registrarName) {
+    val activeStages = remember(ipo.openDate, ipo.closeDate, ipo.allotmentDate, ipo.listingDate, nowMs) {
+        computeCompletedScheduleStages(ipo, nowMs)
+    }
+    val isCloseDateToday = closeMs != null && today == closeMs
+    val highlightedStageIdx = when {
+        activeStages >= 4 -> 3
+        activeStages == 3 -> 2
+        activeStages == 2 -> 1
+        activeStages == 1 && isCloseDateToday -> 1
+        else -> 0
+    }
+    var selectedStageIdx by remember(ipo.id, highlightedStageIdx) { mutableIntStateOf(highlightedStageIdx) }
+
+    val stages = remember(
+        ipo.id,
+        ipo.openDate,
+        ipo.closeDate,
+        ipo.allotmentDate,
+        ipo.listingDate,
+        ipo.registrarName,
+        ipo.exchange,
+        today,
+    ) {
+        val openShort = formatTimelineShortDate(ipo.openDate)
+        val closeShort = formatTimelineShortDate(ipo.closeDate)
+        val allotShort = formatTimelineShortDate(ipo.allotmentDate)
+        val listShort = formatTimelineShortDate(ipo.listingDate)
+
+        val openPassed = openMs != null && today > openMs
+        val closePassed = closeMs != null && today > closeMs
+        val allotPassed = allotMs != null && today > allotMs
+        val listPassed = listMs != null && today > listMs
+
         listOf(
             TimelineStageInfo(
                 shortDate = stripCurrentYear(ipo.openDate),
                 fullDate = ipo.openDate,
                 label = "Open",
-                tipTitle = "Bidding Opens • 10:00 AM IST",
-                tipBody = "Apply via ASBA or UPI mandate at upper cut-off ₹${ipo.priceHigh}. Watch Day-1 retail & NII demand.",
+                tipTitle = when {
+                    openPassed -> "Bidding opened $openShort"
+                    openMs != null && today == openMs -> "Bidding opens today ($openShort)"
+                    else -> "Bidding opens $openShort"
+                },
+                tipBody = if (openPassed) {
+                    "Bidding opened on ${ipo.openDate}. Check the offer document for exact timings."
+                } else {
+                    "Bidding opens on ${ipo.openDate}. Check the offer document for exact timings."
+                },
                 calendarHour = 10,
             ),
             TimelineStageInfo(
                 shortDate = stripCurrentYear(ipo.closeDate),
                 fullDate = ipo.closeDate,
                 label = "Close",
-                tipTitle = "Final Day • 2:00 PM QIB & 5:00 PM UPI Cutoff",
-                tipBody = "Check Day-3 QIB subscription at 2:00 PM IST and approve your UPI mandate before 5:00 PM.",
-                calendarHour = 14,
+                tipTitle = when {
+                    closePassed -> "Bidding closed $closeShort"
+                    isCloseDateToday -> "Bidding closes today ($closeShort)"
+                    else -> "Bidding closes $closeShort"
+                },
+                tipBody = if (closePassed) {
+                    "Bidding closed on ${ipo.closeDate}. Check the offer document for exact timings."
+                } else {
+                    "Bidding closes on the final day. Check the offer document for exact timings."
+                },
+                calendarHour = 10,
             ),
             TimelineStageInfo(
                 shortDate = stripCurrentYear(ipo.allotmentDate),
                 fullDate = ipo.allotmentDate,
                 label = "Allotment*",
-                tipTitle = "Basis of Allotment • ${ipo.registrarName}",
-                tipBody = "Check allotment status late evening via ${ipo.registrarName}. Unallotted UPI blocks release the next working day.",
-                calendarHour = 18,
+                tipTitle = when {
+                    allotPassed -> "Allotment finalized $allotShort"
+                    allotMs != null && today == allotMs -> "Allotment scheduled today ($allotShort)"
+                    else -> "Basis of Allotment • ${ipo.registrarName}"
+                },
+                tipBody = if (allotPassed) {
+                    "Basis of allotment was scheduled for ${ipo.allotmentDate} via ${ipo.registrarName}."
+                } else {
+                    "Basis of allotment is scheduled for ${ipo.allotmentDate} via ${ipo.registrarName}. Check the offer document for exact timings."
+                },
+                calendarHour = 10,
             ),
             TimelineStageInfo(
                 shortDate = stripCurrentYear(ipo.listingDate),
                 fullDate = ipo.listingDate,
                 label = "Listing*",
-                tipTitle = "Exchange Debut • 10:00 AM IST (${ipo.exchange})",
-                tipBody = "Pre-open price discovery runs 9:00–9:45 AM; regular trading begins at 10:00 AM on ${ipo.exchange}.",
+                tipTitle = when {
+                    listPassed -> "Listed $listShort"
+                    listMs != null && today == listMs -> "Listing today ($listShort)"
+                    else -> "Listing • ${ipo.exchange}"
+                },
+                tipBody = if (listPassed) {
+                    "Shares listed on ${ipo.exchange} on ${ipo.listingDate}."
+                } else {
+                    "Scheduled to list on ${ipo.exchange} on ${ipo.listingDate}. Check the offer document for exact timings."
+                },
                 calendarHour = 10,
             ),
         )
     }
 
-    val stageStatusPill = when {
-        activeStages >= 4 -> "LISTED"
-        activeStages == 3 -> "ALLOTMENT PHASE"
-        ipo.status == IpoStatus.LIVE -> "OPEN NOW"
-        activeStages == 2 -> "CLOSED"
+    val stageStatusPill = when (activeStages) {
+        4 -> "LISTED"
+        3 -> "ALLOTMENT PHASE"
+        2 -> "CLOSED"
+        1 -> if (isCloseDateToday) "CLOSES TODAY" else "OPEN NOW"
         else -> "UPCOMING"
     }
 
@@ -486,17 +551,18 @@ internal fun IpoScheduleTimelineCard(
                     )
                     Surface(
                         shape = RoundedCornerShape(99.dp),
-                        color = if (activeStages >= 4 || ipo.status == IpoStatus.LIVE) {
+                        color = if (activeStages >= 4 || activeStages == 1) {
                             marketColors.bullishContainer
                         } else {
                             MaterialTheme.colorScheme.primaryContainer
                         },
+                        modifier = Modifier.testTag("timeline_status_pill"),
                     ) {
                         Text(
                             text = stageStatusPill,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = if (activeStages >= 4 || ipo.status == IpoStatus.LIVE) {
+                            color = if (activeStages >= 4 || activeStages == 1) {
                                 marketColors.bullish
                             } else {
                                 MaterialTheme.colorScheme.primary
@@ -537,8 +603,8 @@ internal fun IpoScheduleTimelineCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     for (seg in 0 until 3) {
-                        val segDone = (seg + 1) < activeStages
-                        val segActive = (seg + 1) == activeStages
+                        val segDone = activeStages >= 4 || (activeStages > 0 && (seg + 1) <= highlightedStageIdx)
+                        val segActive = !segDone && activeStages > 0 && (seg + 1) == highlightedStageIdx + 1
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -561,8 +627,8 @@ internal fun IpoScheduleTimelineCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     stages.forEachIndexed { idx, stage ->
-                        val isCompleted = idx < activeStages - 1 || activeStages >= 4
-                        val isCurrent = !isCompleted && idx == currentStageIdx && activeStages > 0
+                        val isCompleted = activeStages >= 4 || (activeStages > 0 && idx < highlightedStageIdx)
+                        val isCurrent = !isCompleted && idx == highlightedStageIdx && activeStages > 0
                         val isSelected = idx == selectedStageIdx
 
                         Column(
@@ -1814,6 +1880,13 @@ private fun stripCurrentYear(raw: String): String {
     return raw.trim().replace(Regex("\\s+20\\d{2}$"), "")
 }
 
+private fun formatTimelineShortDate(raw: String): String {
+    val noYear = stripCurrentYear(raw)
+        .replace(Regex("[-,]\\s*20\\d{2}$"), "")
+        .trim()
+    return noYear.replace(Regex("\\s+"), "-")
+}
+
 internal fun computeCompletedScheduleStages(
     ipo: IpoEntity,
     nowMs: Long = System.currentTimeMillis(),
@@ -1828,11 +1901,5 @@ internal fun computeCompletedScheduleStages(
     if (allotMs != null && today >= allotMs) return 3
     if (closeMs != null && today > closeMs) return 2
     if (openMs != null && today >= openMs) return 1
-
-    return when (ipo.status) {
-        IpoStatus.CLOSED -> 4
-        IpoStatus.LIVE -> 1
-        IpoStatus.PRE_APPLY -> 1
-        IpoStatus.UPCOMING -> 0
-    }
+    return 0
 }

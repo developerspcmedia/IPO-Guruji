@@ -176,7 +176,7 @@ fun AllotmentAlertsScreen(
         ) {
             DrawerSubScreenTopBar(
                 title = "Instant Allotment Alerts",
-                subtitle = "100% Private On-Device • Multi-User Tracker",
+                subtitle = "Saved On-Device • Multi-User Tracker",
                 onBack = onBack,
                 backButtonTag = "allotment_alerts_back_button",
             )
@@ -224,13 +224,13 @@ fun AllotmentAlertsScreen(
                                 )
                                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(
-                                        text = "100% Private & On-Device Only",
+                                        text = "Saved On Your Device",
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = marketColors.bullish,
                                     )
                                     Text(
-                                        text = "PAN numbers, family profiles, and IPO applications stay strictly inside your phone's local storage. Zero accounts, zero cloud upload, zero data sharing with anyone.",
+                                        text = "PAN profiles are saved only on your device. When you check allotment, your PAN is sent to the IPO registrar's website to fetch the result.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )

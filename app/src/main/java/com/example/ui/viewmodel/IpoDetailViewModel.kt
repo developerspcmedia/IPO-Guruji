@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.ai.IpoAiRepository
 import com.example.data.local.IpoSeedData
 import com.example.data.model.IpoDateUtils
@@ -239,6 +240,7 @@ class IpoDetailViewModel(
         currentIpo: IpoEntity,
         question: String? = null,
     ) {
+        if (!BuildConfig.AI_SUMMARY_ENABLED) return
         val activePrompt = question?.trim().orEmpty()
         aiGenerationJob?.cancel()
         aiGenerationJob = viewModelScope.launch {

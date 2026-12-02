@@ -101,15 +101,16 @@
   <main class="container">
     <header>
       <h1>Privacy Policy — IPO Guruji</h1>
-      <div class="meta">Package: <code>com.aistudio.ipopulse.mktqrz</code> &bull; Last Updated: November 2026</div>
+      <div class="meta">Package: <code>com.aistudio.ipopulse.mktqrz</code> &bull; Last Updated: December 2026</div>
     </header>
 
     <section class="card highlight">
       <h2>Privacy at a Glance</h2>
       <ul>
         <li><strong>Guest browsing requires no sign-in.</strong> Use IPO Guruji freely without creating an account.</li>
-        <li><strong>Optional Google Sign-In</strong> syncs only your Investor Profile, watchlist bookmarks, and theme/alert preferences privately to your own Google Cloud Firestore account document.</li>
-        <li><strong>PAN profiles stay 100% on-device</strong> and are never uploaded to Firebase, Cloud Firestore, or Android cloud backup.</li>
+        <li><strong>Optional Google Sign-In</strong> syncs your Investor Profile, watchlist bookmarks, and app preferences to your private Firebase Cloud Firestore account document.</li>
+        <li><strong>PAN profiles are stored on your device</strong> and are not uploaded to Firebase, Cloud Firestore, or Android cloud backup. When you check allotment, your PAN is sent directly to the IPO registrar's website to fetch the result.</li>
+        <li><strong>AI IPO summaries</strong> send only public IPO data—never your PAN or personal data—to Google's Gemini via Firebase.</li>
         <li><strong>Easy account &amp; data deletion</strong> anytime directly inside the app or by email.</li>
       </ul>
     </section>
@@ -117,12 +118,12 @@
     <section class="card">
       <h2>1. Optional Google Sign-In, Investor Profile &amp; Cloud Sync</h2>
       <p>You can browse IPO Guruji freely as a guest without creating an account. If you choose to sign in with Google (powered by Android Credential Manager and Firebase Authentication), we receive your Google display name, email address, unique account ID, and profile photo URL.</p>
-      <p>Your optional Investor Profile—display name, investor category (Retail, S-HNI, B-HNI, or Shareholder), personal investor note, saved IPO watchlist, and theme/notification preferences—is stored in a private Google Cloud Firestore document isolated strictly to your account. When you sign in, any local watchlist bookmarks on your device are merged with your cloud profile. No other user can view, list, or edit your profile, and we never sell or share your personal account information with third-party data brokers.</p>
+      <p>Your optional Investor Profile—display name, investor category (Retail, S-HNI, B-HNI, or Shareholder), personal investor note, saved IPO bookmarks/watchlist, and theme/notification preferences—is stored in a private Google Cloud Firestore document isolated to your account. When you sign in, any local watchlist bookmarks on your device are merged with your cloud profile. No other user can view, list, or edit your profile, and we never sell or share your personal account information with third-party data brokers.</p>
     </section>
 
     <section class="card">
-      <h2>2. Private PAN Profiles &amp; Allotment Checks</h2>
-      <p>Saved PAN profiles inside Allotment Alerts are stored strictly on your device and excluded from Android cloud backup—they are <strong>NEVER uploaded to Firebase, Cloud Firestore, or IPO Guruji servers</strong>, even when you are signed in with Google. When you initiate an allotment status check, your PAN is transmitted over encrypted HTTPS directly to official SEBI-registered registrars (such as MUFG Intime, KFinTech, Bigshare, or Cameo) solely to retrieve your allotment result. You can mask, edit, or delete saved PAN profiles inside the app at any time.</p>
+      <h2>2. PAN Profiles &amp; Allotment Checks</h2>
+      <p>PAN profiles saved inside Allotment Alerts are stored only on your device and excluded from Android cloud backup—they are <strong>not uploaded to Firebase, Cloud Firestore, or IPO Guruji servers</strong>, even when you are signed in with Google. When you check allotment, your PAN is sent over encrypted HTTPS to the IPO registrar's website (such as MUFG Intime, KFinTech, Bigshare, or Cameo) solely to fetch the result. You can mask, edit, or delete saved PAN profiles inside the app at any time.</p>
     </section>
 
     <section class="card">
@@ -131,33 +132,39 @@
     </section>
 
     <section class="card">
-      <h2>4. Market Data &amp; Independent Status</h2>
-      <p>IPO Guruji is an independent informational utility and is not affiliated with SEBI, NSE, BSE, SEC, NASDAQ, or any IPO registrar. The app fetches publicly available India Mainboard/SME and USA IPO schedules, live subscription feeds, SEC/exchange filings, news, unofficial grey market (GMP) estimates, and read-only cloud catalog corrections over encrypted HTTPS. Opening external registrar, exchange, filing, or news links takes you to third-party websites governed by their own privacy policies.</p>
+      <h2>4. Firebase Services &amp; AI IPO Summaries</h2>
+      <p>IPO Guruji uses Google Firebase services to operate core cloud features: <strong>Firebase Authentication</strong> (for optional Google Sign-In), <strong>Cloud Firestore</strong> (to sync your bookmarks and investor profile, and to serve read-only public IPO catalog updates), <strong>Firebase App Check</strong> (to protect backend and AI services from unauthorized abuse), and <strong>Firebase AI Logic</strong> (to power optional AI IPO summaries). Firebase processes technical and authentication metadata in accordance with <a href="https://firebase.google.com/support/privacy" target="_blank" rel="noopener">Firebase's Privacy and Security documentation</a>.</p>
+      <p><strong>AI Summary (Google Gemini via Firebase):</strong> When you generate an AI summary for an IPO, <strong>only publicly available IPO data</strong> (such as company name, issue dates, price band, subscription figures, and public offer metadata) is sent to Google's Gemini via Firebase AI Logic. Your PAN, bookmarks, account identity, and personal data are <strong>never</strong> sent to Gemini.</p>
     </section>
 
     <section class="card">
-      <h2>5. On-Device Storage, Watchlists &amp; Home Widgets</h2>
-      <p>When browsing as a guest or offline, your theme preference, compact card setting, watchlist bookmarks, Day-3 reminders, GMP watch rules, and cached IPO snapshots are stored locally on your device using Android Room and DataStore. If you add the IPO Guruji Live Radar widget to your home screen, it reads only public IPO summaries cached on your device.</p>
+      <h2>5. Market Data &amp; Independent Status</h2>
+      <p>IPO Guruji is an independent informational utility and is not affiliated with SEBI, NSE, BSE, SEC, NASDAQ, or any IPO registrar. The app fetches publicly available India Mainboard/SME and USA IPO calendars, allotment status links, live subscription feeds, SEC/exchange filings, news, and read-only cloud catalog updates over encrypted HTTPS. Opening external registrar, exchange, filing, or news links takes you to third-party websites governed by their own privacy policies.</p>
     </section>
 
     <section class="card">
-      <h2>6. Advertising (Google AdMob) &amp; EEA/UK/Switzerland Consent</h2>
+      <h2>6. On-Device Storage, Watchlists &amp; Home Widgets</h2>
+      <p>When browsing as a guest or offline, your theme preference, compact card setting, watchlist bookmarks, IPO schedule reminders, and cached IPO snapshots are stored locally on your device using Android Room and DataStore. If you add the IPO Guruji Live Radar widget to your home screen, it reads only public IPO summaries cached on your device.</p>
+    </section>
+
+    <section class="card">
+      <h2>7. Advertising (Google AdMob) &amp; EEA/UK Consent</h2>
       <p>IPO Guruji displays advertisements via Google AdMob (Banner, Native, Interstitial, and App Open ads) to keep the tracker free to use. Google AdMob may use your device's Advertising ID, along with device signals, approximate location, and app interaction events, to serve and measure ads in accordance with <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google's Privacy Policy</a>.</p>
       <p><strong>Consent for EEA, UK &amp; Switzerland Users:</strong> Before requesting any ads, IPO Guruji uses Google's User Messaging Platform (UMP) to request your consent where required in the European Economic Area (EEA), the United Kingdom, and Switzerland. You can review or change your consent choice at any time inside the app by opening <strong>Settings &rarr; Privacy &amp; ad choices</strong>, or manage/reset your Advertising ID in Android Settings &rarr; Google &rarr; Ads.</p>
     </section>
 
     <section class="card">
-      <h2>7. Notifications &amp; Background Sync Permissions</h2>
-      <p>Notification permission (<code>POST_NOTIFICATIONS</code> on Android 13+) is completely optional and used solely for IPO alerts covering new IPOs, subscription openings, Day-3 closing reminders, GMP watch thresholds, private allotment updates, and India/USA IPO news. Network permissions (<code>INTERNET</code> and <code>ACCESS_NETWORK_STATE</code>) enable live market refreshes and lightweight background sync jobs for alerts and home screen widgets.</p>
+      <h2>8. Notifications &amp; Background Sync Permissions</h2>
+      <p>Notification permission (<code>POST_NOTIFICATIONS</code> on Android 13+) is optional and used for IPO alerts covering new IPOs, subscription openings, closing-day reminders, allotment updates, and India/USA IPO news. Network permissions (<code>INTERNET</code> and <code>ACCESS_NETWORK_STATE</code>) enable live market refreshes and lightweight background sync jobs for alerts and home screen widgets.</p>
     </section>
 
     <section class="card">
-      <h2>8. Data Security, Retention &amp; Children's Privacy</h2>
-      <p>All network and cloud synchronization traffic is encrypted in transit over HTTPS/TLS, and Cloud Firestore security rules strictly enforce per-user authentication and account isolation. Cloud Investor Profile data is retained only while you maintain an active profile; local data remains on your device until cleared or uninstalled. IPO Guruji is a financial market utility intended for adults (18+) and does not knowingly collect personal data from children under 13 (or the applicable age of digital consent in your jurisdiction).</p>
+      <h2>9. Data Security, Retention &amp; Children's Privacy</h2>
+      <p>All network and cloud synchronization traffic is encrypted in transit over HTTPS/TLS, and Cloud Firestore security rules enforce per-user authentication and account isolation. Cloud Investor Profile data is retained only while you maintain an active profile; local data remains on your device until cleared or uninstalled. IPO Guruji is a financial market utility intended for adults (18+) and does not knowingly collect personal data from children under 13 (or the applicable age of digital consent in your jurisdiction).</p>
     </section>
 
     <section class="card delete-box" id="delete-account">
-      <h2>9. Account &amp; Data Deletion Instructions</h2>
+      <h2>10. Account &amp; Data Deletion Instructions</h2>
       <p>You can delete your IPO Guruji account and cloud data at any time using either method below:</p>
       <ul>
         <li><strong>Option A — Instant In-App Deletion:</strong> Open <strong>IPO Guruji</strong> &rarr; open the navigation drawer &rarr; tap <strong>Open Profile</strong> (User Profile) &rarr; scroll to <strong>Account &amp; Cloud Data</strong> &rarr; tap <strong>Delete Account &amp; Cloud Data</strong> and confirm. Your cloud Investor Profile, synced watchlist, and preferences are permanently deleted immediately.</li>
@@ -169,7 +176,7 @@
     </section>
 
     <section class="card">
-      <h2>10. Contact Us</h2>
+      <h2>11. Contact Us</h2>
       <p>For privacy questions, IPO data corrections, or technical support, contact the IPO Guruji team at <a href="mailto:developers.pcmedia@gmail.com">developers.pcmedia@gmail.com</a>.</p>
     </section>
 

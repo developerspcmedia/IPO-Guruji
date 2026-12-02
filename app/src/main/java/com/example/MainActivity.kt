@@ -36,7 +36,9 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Configure Firebase App Check with launch intent before any UI, ViewModels, or Firebase calls
-        configureAppCheck(this, intent)
+        if (BuildConfig.AI_SUMMARY_ENABLED) {
+            configureAppCheck(this, intent)
+        }
         enableEdgeToEdge()
         ConsentManager.gatherConsent(this) {
             AdMobManager.initialize(applicationContext)

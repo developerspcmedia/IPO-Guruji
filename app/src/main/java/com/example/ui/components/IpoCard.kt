@@ -104,7 +104,7 @@ fun IpoCard(
     val listingDateDisplay = formatSingleCardDate(ipo.listingDate)
     val priceBandDisplay = formatOfficialPriceBand(ipo.priceLow, ipo.priceHigh)
     val lotSizeDisplay = if (ipo.lotSize > 0) "${ipo.lotSize} Shares" else "TBA"
-    val subscriptionLabel = if (ipo.totalSubX > 0.0) formatSubX(ipo.totalSubX) else "Open"
+    val subscriptionLabel = if (ipo.totalSubX > 0.0) formatSubX(ipo.totalSubX) else "Awaiting data"
     val issueSizeLabel = if (ipo.issueSizeCr > 0.0) formatCrores(ipo.issueSizeCr) else "TBA"
     val issuePriceDisplay = if (ipo.priceHigh > 0) formatRupees(ipo.priceHigh) else "TBA"
     val actualListingDisplay = ipo.listingPrice?.takeIf { it > 0.0 }?.let { formatOfficialRupees(it) } ?: "TBA"

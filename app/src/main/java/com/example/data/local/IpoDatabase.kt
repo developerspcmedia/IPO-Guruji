@@ -176,12 +176,12 @@ abstract class IpoDatabase : RoomDatabase() {
 
         val MIGRATION_9_10: Migration = object : Migration(9, 10) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                // Recreate ipos without gmpRupees, kostakRupees, gmpHistory, gmpSourceLabel;
-                // add dataSourceLabel and official listingPrice.
-                db.execSQL("DROP TABLE IF EXISTS `ipos`")
+                // Migrate ipos without gmpRupees, kostakRupees, gmpHistory, gmpSourceLabel;
+                // preserve all surviving columns (including isWatchlisted and userLots) and
+                // populate '' for dataSourceLabel and 0.0 for listingPrice.
                 db.execSQL(
                     """
-                    CREATE TABLE IF NOT EXISTS `ipos` (
+                    CREATE TABLE IF NOT EXISTS `ipos_new` (
                         `id` TEXT NOT NULL,
                         `companyName` TEXT NOT NULL,
                         `shortCode` TEXT NOT NULL,
@@ -231,12 +231,43 @@ abstract class IpoDatabase : RoomDatabase() {
                     )
                     """.trimIndent(),
                 )
-
-                // Recreate admin_ipo_overrides without gmpRupees and kostakRupees
-                db.execSQL("DROP TABLE IF EXISTS `admin_ipo_overrides`")
                 db.execSQL(
                     """
-                    CREATE TABLE IF NOT EXISTS `admin_ipo_overrides` (
+                    INSERT INTO `ipos_new` (
+                        `id`, `companyName`, `shortCode`, `sector`, `boardType`, `exchange`,
+                        `status`, `openDate`, `closeDate`, `allotmentDate`, `listingDate`,
+                        `priceLow`, `priceHigh`, `faceValue`, `lotSize`, `issueSizeCr`,
+                        `freshIssueCr`, `ofsCr`, `qibSubX`, `bNiiSubX`, `sNiiSubX`,
+                        `retailSubX`, `employeeSubX`, `totalSubX`, `registrarName`,
+                        `registrarUrl`, `leadManagers`, `overview`, `objectsOfIssue`,
+                        `strengths`, `risks`, `financialYears`, `dailySubscriptions`,
+                        `valuation`, `isWatchlisted`, `userLots`, `updatedAgoLabel`,
+                        `dataSourceLabel`, `sortOrder`, `logoUrl`, `bannerImageUrl`,
+                        `liveApplicationCounts`, `subscriptionSourceLabel`,
+                        `subscriptionUpdatedAtMs`, `listingPrice`
+                    )
+                    SELECT
+                        `id`, `companyName`, `shortCode`, `sector`, `boardType`, `exchange`,
+                        `status`, `openDate`, `closeDate`, `allotmentDate`, `listingDate`,
+                        `priceLow`, `priceHigh`, `faceValue`, `lotSize`, `issueSizeCr`,
+                        `freshIssueCr`, `ofsCr`, `qibSubX`, `bNiiSubX`, `sNiiSubX`,
+                        `retailSubX`, `employeeSubX`, `totalSubX`, `registrarName`,
+                        `registrarUrl`, `leadManagers`, `overview`, `objectsOfIssue`,
+                        `strengths`, `risks`, `financialYears`, `dailySubscriptions`,
+                        `valuation`, `isWatchlisted`, `userLots`, `updatedAgoLabel`,
+                        '', `sortOrder`, `logoUrl`, `bannerImageUrl`,
+                        `liveApplicationCounts`, `subscriptionSourceLabel`,
+                        `subscriptionUpdatedAtMs`, 0.0
+                    FROM `ipos`
+                    """.trimIndent(),
+                )
+                db.execSQL("DROP TABLE `ipos`")
+                db.execSQL("ALTER TABLE `ipos_new` RENAME TO `ipos`")
+
+                // Migrate admin_ipo_overrides without gmpRupees and kostakRupees
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `admin_ipo_overrides_new` (
                         `overrideId` TEXT NOT NULL,
                         `targetIpoId` TEXT NOT NULL,
                         `normalizedKey` TEXT NOT NULL,
@@ -275,6 +306,32 @@ abstract class IpoDatabase : RoomDatabase() {
                     )
                     """.trimIndent(),
                 )
+                db.execSQL(
+                    """
+                    INSERT INTO `admin_ipo_overrides_new` (
+                        `overrideId`, `targetIpoId`, `normalizedKey`, `companyName`,
+                        `published`, `customIpo`, `hidden`, `shortCode`, `sector`,
+                        `boardType`, `exchange`, `status`, `openDate`, `closeDate`,
+                        `allotmentDate`, `listingDate`, `priceLow`, `priceHigh`,
+                        `faceValue`, `lotSize`, `issueSizeCr`, `freshIssueCr`, `ofsCr`,
+                        `qibSubX`, `bNiiSubX`, `sNiiSubX`, `retailSubX`, `employeeSubX`,
+                        `totalSubX`, `registrarName`, `registrarUrl`, `overview`,
+                        `adminNote`, `updatedAtMs`
+                    )
+                    SELECT
+                        `overrideId`, `targetIpoId`, `normalizedKey`, `companyName`,
+                        `published`, `customIpo`, `hidden`, `shortCode`, `sector`,
+                        `boardType`, `exchange`, `status`, `openDate`, `closeDate`,
+                        `allotmentDate`, `listingDate`, `priceLow`, `priceHigh`,
+                        `faceValue`, `lotSize`, `issueSizeCr`, `freshIssueCr`, `ofsCr`,
+                        `qibSubX`, `bNiiSubX`, `sNiiSubX`, `retailSubX`, `employeeSubX`,
+                        `totalSubX`, `registrarName`, `registrarUrl`, `overview`,
+                        `adminNote`, `updatedAtMs`
+                    FROM `admin_ipo_overrides`
+                    """.trimIndent(),
+                )
+                db.execSQL("DROP TABLE `admin_ipo_overrides`")
+                db.execSQL("ALTER TABLE `admin_ipo_overrides_new` RENAME TO `admin_ipo_overrides`")
             }
         }
 
