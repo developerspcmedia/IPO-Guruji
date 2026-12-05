@@ -446,4 +446,82 @@ class LiveIpoCloudSyncTest {
         composeRule.onNodeWithTag("delayed_data_notice").assertIsDisplayed()
         composeRule.onNodeWithText("Data may be delayed").assertIsDisplayed()
     }
+
+    @Test
+    fun `cloud IPOs never default to BSE logo and resolve company logos or crisp monogram initials`() {
+        val snapshot = LiveIpoCloudRepository.mapDocumentData(
+            data = mapOf(
+                "lastSuccessAt" to "2026-12-02T05:00:00Z",
+                "sourcesOk" to listOf("investorgain"),
+                "sourcesFailed" to emptyList<String>(),
+                "ipos" to listOf(
+                    mapOf(
+                        "id" to "matangi-rubber-mainboard",
+                        "companyName" to "Matangi Rubber Limited",
+                        "boardType" to "MAINBOARD",
+                        "status" to "LIVE",
+                    ),
+                    mapOf(
+                        "id" to "phonepe-mainboard",
+                        "companyName" to "PhonePe Limited",
+                        "boardType" to "MAINBOARD",
+                        "status" to "UPCOMING",
+                    ),
+                    mapOf(
+                        "id" to "custom-logo-ipo",
+                        "companyName" to "Custom Brand Tech",
+                        "boardType" to "SME",
+                        "status" to "LIVE",
+                        "logoUrl" to "https://example.com/custom-logo.png",
+                    ),
+                    mapOf(
+                        "id" to "legacy-bse-logo-ipo",
+                        "companyName" to "Legacy Cached Corp",
+                        "boardType" to "MAINBOARD",
+                        "status" to "LIVE",
+                        "logoUrl" to "https://commons.wikimedia.org/wiki/Special:FilePath/Bombay_Stock_Exchange_logo.svg",
+                        "bannerImageUrl" to "https://commons.wikimedia.org/wiki/Special:FilePath/Bombay_Stock_Exchange.jpg?width=900",
+                    ),
+                ),
+            ),
+            isFromCache = false,
+        )
+
+        val matangi = snapshot.ipos.first { it.id == "matangi-rubber-mainboard" }
+        assertEquals("", matangi.logoUrl)
+        assertEquals("", matangi.bannerImageUrl)
+
+        val phonePe = snapshot.ipos.first { it.id == "phonepe-mainboard" }
+        assertTrue(phonePe.logoUrl.contains("PhonePe_Logo.svg"))
+
+        val custom = snapshot.ipos.first { it.id == "custom-logo-ipo" }
+        assertEquals("https://example.com/custom-logo.png", custom.logoUrl)
+
+        val legacyBse = snapshot.ipos.first { it.id == "legacy-bse-logo-ipo" }
+        assertEquals("", legacyBse.logoUrl)
+        assertEquals("", legacyBse.bannerImageUrl)
+
+        assertTrue(
+            com.example.ui.components.isGenericExchangePlaceholderLogo(
+                "https://commons.wikimedia.org/wiki/Special:FilePath/Bombay_Stock_Exchange_logo.svg",
+            ),
+        )
+        assertFalse(
+            com.example.ui.components.isGenericExchangePlaceholderLogo(
+                "https://commons.wikimedia.org/wiki/Special:FilePath/PhonePe_Logo.svg",
+            ),
+        )
+        assertEquals(
+            "MR",
+            com.example.ui.components.buildCompanyMonogramInitials("Matangi Rubber Limited", "MATANGIRUB"),
+        )
+        assertEquals(
+            "FF",
+            com.example.ui.components.buildCompanyMonogramInitials("Foodlink F&B Holdings", "FOODLINKFB"),
+        )
+        assertEquals(
+            "ZE",
+            com.example.ui.components.buildCompanyMonogramInitials("Zepto", "ZEPTO"),
+        )
+    }
 }

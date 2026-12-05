@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.IpoDateUtils
 import com.example.data.model.IpoEntity
 import com.example.ui.components.formatCrores
 import com.example.ui.components.formatRupees
@@ -110,6 +111,10 @@ fun CompareIposScreen(
 
     val selectedIpos = remember(selectedIds, allIpos) {
         selectedIds.mapNotNull { id -> allIpos.firstOrNull { it.id == id } }
+    }
+
+    val pickerIpos = remember(allIpos) {
+        allIpos.sortedWith(IpoDateUtils.currentTabComparator())
     }
 
     val comparisonRows = remember(selectedIpos) {
@@ -274,7 +279,7 @@ fun CompareIposScreen(
                                                 text = when {
                                                     ipo.totalSubX > 0.0 -> "Sub ${formatSubX(ipo.totalSubX)}"
                                                     ipo.priceHigh > 0 -> "₹${ipo.priceHigh}"
-                                                    else -> "TBA"
+                                                    else -> "Price band TBA"
                                                 },
                                                 style = MonoNumericStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
                                                 color = MaterialTheme.colorScheme.primary,
@@ -451,7 +456,7 @@ fun CompareIposScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(bottom = 24.dp),
                 ) {
-                    items(allIpos, key = { it.id }) { candidate ->
+                    items(pickerIpos, key = { it.id }) { candidate ->
                         val alreadyPicked = candidate.id in selectedIds
                         Surface(
                             onClick = {
@@ -509,7 +514,7 @@ fun CompareIposScreen(
                                         text = when {
                                             candidate.totalSubX > 0.0 -> formatSubX(candidate.totalSubX)
                                             candidate.priceHigh > 0 -> "₹${candidate.priceHigh}"
-                                            else -> "TBA"
+                                            else -> "Price band TBA"
                                         },
                                         style = MonoNumericStyle.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Bold),
                                         color = MaterialTheme.colorScheme.primary,
@@ -540,7 +545,7 @@ private fun buildComparisonRows(ipos: List<IpoEntity>): List<CompareMetricRow> {
             label = "Offer Price",
             values = ipos.map {
                 when {
-                    it.priceHigh <= 0 -> "TBA"
+                    it.priceHigh <= 0 -> "Price band TBA"
                     it.priceLow > 0 && it.priceLow != it.priceHigh -> "₹${it.priceLow}–₹${it.priceHigh}"
                     else -> "₹${it.priceHigh}"
                 }

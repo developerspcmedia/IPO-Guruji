@@ -269,6 +269,76 @@ export function parseOrdinalIstTimestampMs(
 }
 
 /**
+ * Parses NSE `updateTime` timestamps as IST, e.g.:
+ * - "Updated as on 02-Dec-2026 10:20:11 hrs"
+ * - "02-Dec-2026 10:20:11"
+ * - "02 Dec 2026 10:20"
+ * - "27-Nov-2026 17:55"
+ */
+export function parseNseUpdateTimeIstMs(
+  raw: string | null | undefined,
+  referenceMs: number = Date.now()
+): number | null {
+  if (!raw) return null;
+  const cleaned = raw
+    .replace(/\u00a0/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^(?:updated\s+)?as\s+on\s+/i, "")
+    .replace(/\s*(?:hrs\.?|hours?|ist)\s*$/i, "")
+    .trim();
+  if (!cleaned) return null;
+
+  const m = cleaned.match(
+    /^(\d{1,2})(st|nd|rd|th)?[\s\-\/]+([A-Za-z]{3,9})(?:[\s\-\/,]+(\d{2,4}))?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(AM|PM))?$/i
+  );
+  if (m) {
+    const day = Number(m[1]);
+    const ordinal = m[2]?.toLowerCase();
+    const month = MONTH_MAP[m[3].toLowerCase()];
+    const rawYear = m[4] ? Number(m[4]) : undefined;
+    let hours = Number(m[5]);
+    const minutes = Number(m[6]);
+    const seconds = m[7] ? Number(m[7]) : 0;
+    const ampm = m[8]?.toUpperCase();
+
+    if (
+      !month ||
+      day < 1 ||
+      day > 31 ||
+      minutes < 0 ||
+      minutes > 59 ||
+      seconds < 0 ||
+      seconds > 59
+    ) {
+      return null;
+    }
+    if (ordinal && expectedOrdinalSuffix(day) !== ordinal) return null;
+
+    if (ampm) {
+      if (hours < 1 || hours > 12) return null;
+      if (ampm === "PM" && hours < 12) hours += 12;
+      if (ampm === "AM" && hours === 12) hours = 0;
+    } else if (hours < 0 || hours > 23) {
+      return null;
+    }
+
+    let dateStartMs: number | null;
+    if (rawYear !== undefined) {
+      const year = rawYear < 100 ? 2000 + rawYear : rawYear;
+      dateStartMs = istDateToUtcMs(year, month, day);
+    } else {
+      dateStartMs = resolveYearlessDate(month, day, referenceMs);
+    }
+
+    if (dateStartMs === null) return null;
+    return dateStartMs + ((hours * 60 + minutes) * 60 + seconds) * 1000;
+  }
+
+  return parseOrdinalIstTimestampMs(cleaned, referenceMs);
+}
+
+/**
  * Splits a concatenated InvestorGain Total cell such as:
  * - "1.4927th Nov 17:55" -> { valueText: "1.49", timestampText: "27th Nov 17:55", subUpdatedAtMs }
  * - "0.827th Nov 17:55"  -> { valueText: "0.8",  timestampText: "27th Nov 17:55", subUpdatedAtMs }
@@ -583,6 +653,8 @@ export function addWorkingDaysIst(istStartMs: number, workingDays: number): numb
   return current;
 }
 
+export const LISTING_PRICE_REFRESH_DAYS = 3;
+
 /**
  * Determines whether an IPO is already listed.
  * If listingDate is present, listed when today (IST) >= listingDate.
@@ -603,6 +675,41 @@ export function isIpoListed(
     return today > expectedListing;
   }
   return false;
+}
+
+/**
+ * Returns the number of calendar days (IST) elapsed since the IPO's listing date
+ * (or closeDate + 3 working days fallback), or null if neither date is available.
+ */
+export function getDaysSinceListingIst(
+  item: Pick<IpoBundleItem, "closeDate" | "listingDate">,
+  nowMs: number = Date.now()
+): number | null {
+  const today = startOfIstDayMs(nowMs);
+  const listingMs = parseFlexibleDateMs(item.listingDate, nowMs);
+  if (listingMs !== null) {
+    return Math.round((today - listingMs) / DAY_MS);
+  }
+  const closeMs = parseFlexibleDateMs(item.closeDate, nowMs);
+  if (closeMs !== null) {
+    const expectedListing = addWorkingDaysIst(closeMs, 3);
+    return Math.round((today - expectedListing) / DAY_MS);
+  }
+  return null;
+}
+
+/**
+ * True when an IPO is already listed and within its first `refreshDays` (default 3) days
+ * after listing in IST, so `listingPrice` (decoded `L@price` from InvestorGain) keeps refreshing.
+ */
+export function isWithinListingPriceRefreshWindow(
+  item: Pick<IpoBundleItem, "closeDate" | "listingDate">,
+  nowMs: number = Date.now(),
+  refreshDays: number = LISTING_PRICE_REFRESH_DAYS
+): boolean {
+  if (!isIpoListed(item, nowMs)) return false;
+  const days = getDaysSinceListingIst(item, nowMs);
+  return days !== null && days >= 0 && days <= refreshDays;
 }
 
 /**
@@ -764,3 +871,40 @@ export function getInvestorGainDateParams(nowMs: number = Date.now()): InvestorG
     prevFy: toIndianFinancialYear(prevYear, prevMonth)
   };
 }
+
+/** Formats UTC epoch ms into IST "DD-MM-YY" (e.g., "01-12-26"). */
+export function formatIstShortDate(utcMs: number): string {
+  const p = toIstParts(utcMs);
+  const dd = String(p.day).padStart(2, "0");
+  const mm = String(p.month).padStart(2, "0");
+  const yy = String(p.year % 100).padStart(2, "0");
+  return `${dd}-${mm}-${yy}`;
+}
+
+/** Formats UTC epoch ms into IST 12-hour clock "hh:mm AM/PM" (e.g., "05:00 PM"). */
+export function formatIstTime12h(utcMs: number): string {
+  const p = toIstParts(utcMs);
+  const suffix = p.hour >= 12 ? "PM" : "AM";
+  const hour12 = p.hour % 12 === 0 ? 12 : p.hour % 12;
+  return `${String(hour12).padStart(2, "0")}:${String(p.minute).padStart(2, "0")} ${suffix}`;
+}
+
+/**
+ * Counts Mon–Fri trading days inclusively between two IST start-of-day timestamps (clamped 1..5).
+ */
+export function countTradingDaysInclusiveIst(startDayMs: number, endDayMs: number): number {
+  const start = startOfIstDayMs(startDayMs);
+  const end = startOfIstDayMs(endDayMs);
+  if (end <= start) return 1;
+  let count = 0;
+  let cursor = start;
+  while (cursor <= end && count < 10) {
+    const dow = toIstParts(cursor).dayOfWeek;
+    if (dow !== 0 && dow !== 6) {
+      count += 1;
+    }
+    cursor += DAY_MS;
+  }
+  return Math.max(1, Math.min(5, count || 1));
+}
+

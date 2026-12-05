@@ -5,7 +5,9 @@ import android.util.Log
 import com.example.R
 import com.example.data.firebase.OperationType
 import com.example.data.firebase.handleFirestoreError
+import com.example.data.local.IpoSeedData
 import com.example.data.model.BoardType
+import com.example.data.model.DaySubscription
 import com.example.data.model.IpoEntity
 import com.example.data.model.IpoStatus
 import com.example.data.model.ValuationMetrics
@@ -89,10 +91,68 @@ class LiveIpoCloudRepository(
         private const val DEFAULT_REGISTRAR_NAME = "Official Exchange & Registrar"
         private const val DEFAULT_REGISTRAR_URL =
             "https://www.chittorgarh.com/report/ipo-in-india-list-main-board-sme/82/"
-        private const val DEFAULT_LOGO_URL =
-            "https://commons.wikimedia.org/wiki/Special:FilePath/Bombay_Stock_Exchange_logo.svg"
-        private const val DEFAULT_BANNER_URL =
-            "https://commons.wikimedia.org/wiki/Special:FilePath/Bombay_Stock_Exchange.jpg?width=900"
+
+        private val knownSeedCatalog: List<IpoEntity> by lazy {
+            IpoSeedData.createInitialCatalog()
+        }
+
+        private fun isPlaceholderExchangeImageUrl(url: String): Boolean {
+            val lower = url.trim().lowercase(Locale.US)
+            return lower.contains("bombay_stock_exchange_logo") ||
+                lower.contains("bombay_stock_exchange.jpg") ||
+                lower.contains("bombay-stock-exchange.jpg") ||
+                lower.contains("bse_-_bombay_stock_exchange")
+        }
+
+        internal fun resolveCompanyLogoUrl(
+            rawLogoUrl: String,
+            companyName: String,
+            boardType: BoardType,
+        ): String {
+            val cleaned = rawLogoUrl.trim()
+            if (cleaned.startsWith("https://") && !isPlaceholderExchangeImageUrl(cleaned)) {
+                return cleaned
+            }
+            val matchedSeed = knownSeedCatalog.firstOrNull { seed ->
+                IpoFilingVerifier.areSameCompanyNames(
+                    nameA = seed.companyName,
+                    nameB = companyName,
+                    boardA = seed.boardType,
+                    boardB = boardType,
+                )
+            }
+            val seedLogo = matchedSeed?.logoUrl?.trim().orEmpty()
+            return if (seedLogo.startsWith("https://") && !isPlaceholderExchangeImageUrl(seedLogo)) {
+                seedLogo
+            } else {
+                ""
+            }
+        }
+
+        internal fun resolveCompanyBannerUrl(
+            rawBannerUrl: String,
+            companyName: String,
+            boardType: BoardType,
+        ): String {
+            val cleaned = rawBannerUrl.trim()
+            if (cleaned.startsWith("https://") && !isPlaceholderExchangeImageUrl(cleaned)) {
+                return cleaned
+            }
+            val matchedSeed = knownSeedCatalog.firstOrNull { seed ->
+                IpoFilingVerifier.areSameCompanyNames(
+                    nameA = seed.companyName,
+                    nameB = companyName,
+                    boardA = seed.boardType,
+                    boardB = boardType,
+                )
+            }
+            val seedBanner = matchedSeed?.bannerImageUrl?.trim().orEmpty()
+            return if (seedBanner.startsWith("https://") && !isPlaceholderExchangeImageUrl(seedBanner)) {
+                seedBanner
+            } else {
+                ""
+            }
+        }
 
         private val ISO_UTC_PATTERNS = listOf(
             "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
@@ -201,18 +261,18 @@ class LiveIpoCloudRepository(
             val retailSubX = asSafeDouble(item["retailSubX"]).coerceAtLeast(0.0)
             val employeeSubX = asSafeDouble(item["employeeSubX"]).coerceAtLeast(0.0)
             val totalSubX = asSafeDouble(item["totalSubX"]).coerceAtLeast(0.0)
-            val subUpdatedAtMs = asSafeLong(item["subUpdatedAtMs"]).coerceAtLeast(0L)
+            val subUpdatedAtMs = asSafeLong(item["subscriptionUpdatedAtMs"]).takeIf { it > 0L }
+                ?: asSafeLong(item["subUpdatedAtMs"]).coerceAtLeast(0L)
+            val subscriptionSourceRaw = asCleanString(item["subscriptionSource"]).ifBlank {
+                asCleanString(item["subTotalSource"])
+            }
+            val subscriptionScopeRaw = asCleanString(item["subscriptionScope"])
 
             val registrarName = asCleanString(item["registrarName"]).ifBlank { DEFAULT_REGISTRAR_NAME }
             val registrarUrl = asCleanString(item["registrarUrl"]).ifBlank { DEFAULT_REGISTRAR_URL }
 
             val itemSources = asStringList(item["sources"]).ifEmpty { fallbackSources }
-            val formattedSources = itemSources
-                .map { formatSourceDisplayName(it) }
-                .distinct()
-                .take(4)
-                .joinToString(" • ")
-                .ifBlank { "Cloud Sync" }
+            val formattedSources = formatCatalogSourceSummary(itemSources)
 
             val shortCode = companyName
                 .replace(Regex("[^A-Za-z0-9]"), "")
@@ -222,6 +282,17 @@ class LiveIpoCloudRepository(
 
             val hasSub = totalSubX > 0.0 || qibSubX > 0.0 || bNiiSubX > 0.0 ||
                 sNiiSubX > 0.0 || retailSubX > 0.0 || employeeSubX > 0.0
+
+            val subscriptionSourceLabel = if (hasSub) {
+                formatSubscriptionSourceLabel(
+                    subscriptionSource = subscriptionSourceRaw,
+                    subscriptionScope = subscriptionScopeRaw,
+                    subscriptionUpdatedAtMs = subUpdatedAtMs,
+                    fallbackSources = itemSources,
+                )
+            } else {
+                ""
+            }
 
             val overview = if (priceHigh > 0 && lotSize > 0) {
                 "$companyName filing, lot size, issue size, and subscription tracked via $formattedSources."
@@ -262,17 +333,25 @@ class LiveIpoCloudRepository(
                 strengths = emptyList(),
                 risks = emptyList(),
                 financialYears = emptyList(),
-                dailySubscriptions = emptyList(),
+                dailySubscriptions = parseDailySubscriptions(item["dailySubscriptions"]),
                 valuation = ValuationMetrics(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
                 isWatchlisted = false,
                 userLots = 1,
                 updatedAgoLabel = updatedAgoLabel,
                 dataSourceLabel = "Updated • $formattedSources",
                 sortOrder = index + 1,
-                logoUrl = DEFAULT_LOGO_URL,
-                bannerImageUrl = DEFAULT_BANNER_URL,
+                logoUrl = resolveCompanyLogoUrl(
+                    rawLogoUrl = asCleanString(item["logoUrl"]),
+                    companyName = companyName,
+                    boardType = boardType,
+                ),
+                bannerImageUrl = resolveCompanyBannerUrl(
+                    rawBannerUrl = asCleanString(item["bannerImageUrl"]),
+                    companyName = companyName,
+                    boardType = boardType,
+                ),
                 liveApplicationCounts = emptyList(),
-                subscriptionSourceLabel = if (hasSub) formattedSources else "",
+                subscriptionSourceLabel = subscriptionSourceLabel,
                 subscriptionUpdatedAtMs = subUpdatedAtMs,
                 listingPrice = listingPrice,
             )
@@ -350,15 +429,74 @@ class LiveIpoCloudRepository(
             }
         }
 
-        private fun formatSourceDisplayName(raw: String): String {
-            return when (raw.trim().lowercase(Locale.US)) {
-                "nse", "nse india" -> "NSE India"
-                "chittorgarh" -> "Chittorgarh"
-                "investorgain" -> "InvestorGain"
-                "ipowatch" -> "IPOWatch"
-                "ipocentral", "ipo central" -> "IPO Central"
-                else -> raw.trim()
+        fun formatSourceDisplayName(raw: String): String {
+            val normalized = raw.trim().lowercase(Locale.US)
+            if (normalized.isEmpty() || normalized.contains("gmp")) return ""
+            return when {
+                normalized.startsWith("nse") -> "NSE India"
+                normalized.startsWith("investorgain") -> "InvestorGain"
+                normalized.startsWith("ipowatch") -> "IPOWatch"
+                normalized.startsWith("chittorgarh") -> "Chittorgarh"
+                else -> ""
             }
+        }
+
+        fun formatSourceDisplayNames(rawSources: Iterable<String>): List<String> {
+            return rawSources
+                .map { formatSourceDisplayName(it) }
+                .filter { it.isNotBlank() }
+                .distinct()
+        }
+
+        fun formatCatalogSourceSummary(rawSources: Iterable<String>): String {
+            val friendly = formatSourceDisplayNames(rawSources)
+            if (friendly.isEmpty()) return "Cloud Sync"
+            val primary = listOf("InvestorGain", "NSE India").filter { it in friendly }
+            val selected = if (primary.isNotEmpty()) primary else friendly.take(2)
+            return selected.joinToString(" • ")
+        }
+
+        fun formatSubscriptionScopeLabel(rawScope: String?): String {
+            return when (rawScope?.trim()?.uppercase(Locale.US)) {
+                "COMBINED_NSE_BSE", "COMBINED" -> "NSE+BSE combined"
+                "NSE_ONLY" -> "NSE only (partial)"
+                "COMPLETE" -> "NSE (complete)"
+                else -> ""
+            }
+        }
+
+        fun formatSubscriptionAsOfTime(epochMs: Long): String {
+            if (epochMs <= 0L) return ""
+            return SimpleDateFormat("h:mm a", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("Asia/Kolkata")
+            }.format(Date(epochMs))
+        }
+
+        fun formatSubscriptionSourceLabel(
+            subscriptionSource: String?,
+            subscriptionScope: String?,
+            subscriptionUpdatedAtMs: Long,
+            fallbackSources: List<String> = emptyList(),
+        ): String {
+            val sourceDisplay = subscriptionSource
+                ?.let { formatSourceDisplayName(it) }
+                ?.takeIf { it.isNotBlank() }
+                ?: formatSourceDisplayNames(fallbackSources).let { names ->
+                    when {
+                        "InvestorGain" in names -> "InvestorGain"
+                        "NSE India" in names -> "NSE India"
+                        else -> names.firstOrNull().orEmpty()
+                    }
+                }
+            val scopeLabel = formatSubscriptionScopeLabel(subscriptionScope)
+            val asOfLabel = if (subscriptionUpdatedAtMs > 0L) {
+                "as of ${formatSubscriptionAsOfTime(subscriptionUpdatedAtMs)}"
+            } else {
+                ""
+            }
+            return listOf(sourceDisplay, scopeLabel, asOfLabel)
+                .filter { it.isNotBlank() }
+                .joinToString(" • ")
         }
 
         private fun asCleanString(value: Any?): String = (value as? String)?.trim().orEmpty()
@@ -366,6 +504,39 @@ class LiveIpoCloudRepository(
         private fun asStringList(value: Any?): List<String> {
             val list = value as? List<*> ?: return emptyList()
             return list.mapNotNull { (it as? String)?.trim()?.takeIf { s -> s.isNotEmpty() } }
+        }
+
+        fun parseDailySubscriptions(raw: Any?): List<DaySubscription> {
+            val list = raw as? List<*> ?: return emptyList()
+            return list.mapNotNull { entry ->
+                val map = entry as? Map<*, *> ?: return@mapNotNull null
+                val dayLabel = asCleanString(map["dayLabel"])
+                if (dayLabel.isBlank()) return@mapNotNull null
+                val qibX = asSafeDouble(map["qibX"]).coerceAtLeast(0.0)
+                val bNiiX = asSafeDouble(map["bNiiX"]).coerceAtLeast(0.0)
+                val sNiiX = asSafeDouble(map["sNiiX"]).coerceAtLeast(0.0)
+                val rawNiiX = asSafeDouble(map["niiX"]).coerceAtLeast(0.0)
+                val niiX = if (rawNiiX > 0.0) {
+                    rawNiiX
+                } else if (bNiiX > 0.0 || sNiiX > 0.0) {
+                    ((bNiiX * 2.0) + sNiiX) / 3.0
+                } else {
+                    0.0
+                }
+                val retailX = asSafeDouble(map["retailX"]).coerceAtLeast(0.0)
+                val totalX = asSafeDouble(map["totalX"]).coerceAtLeast(0.0)
+                DaySubscription(
+                    dayLabel = dayLabel,
+                    qibX = qibX,
+                    niiX = niiX,
+                    retailX = retailX,
+                    totalX = totalX,
+                    dateLabel = asCleanString(map["dateLabel"]),
+                    bNiiX = bNiiX,
+                    sNiiX = sNiiX,
+                    timeLabel = asCleanString(map["timeLabel"]),
+                )
+            }.take(5)
         }
 
         private fun asSafeInt(value: Any?): Int {

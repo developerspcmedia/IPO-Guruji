@@ -233,6 +233,18 @@ class IpoRepository(
             } else {
                 discoveredLiveCount++
             }
+            val savedRealLogo = saved?.logoUrl
+                ?.trim()
+                ?.takeIf { it.startsWith("https://") && !it.contains("Bombay_Stock_Exchange", ignoreCase = true) }
+                .orEmpty()
+            val savedRealBanner = saved?.bannerImageUrl
+                ?.trim()
+                ?.takeIf {
+                    it.startsWith("https://") &&
+                        !it.contains("Bombay_Stock_Exchange", ignoreCase = true) &&
+                        !it.contains("Bombay-Stock-Exchange", ignoreCase = true)
+                }
+                .orEmpty()
             incoming.copy(
                 isWatchlisted = saved?.isWatchlisted ?: incoming.isWatchlisted,
                 userLots = saved?.userLots ?: incoming.userLots,
@@ -242,6 +254,8 @@ class IpoRepository(
                     ?: incoming.liveApplicationCounts,
                 listingPrice = incoming.listingPrice.takeIf { it > 0.0 }
                     ?: saved?.listingPrice ?: 0.0,
+                logoUrl = incoming.logoUrl.ifBlank { savedRealLogo },
+                bannerImageUrl = incoming.bannerImageUrl.ifBlank { savedRealBanner },
                 updatedAgoLabel = updatedAgoLabel,
                 sortOrder = index + 1,
             )

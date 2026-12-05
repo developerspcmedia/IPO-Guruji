@@ -25,7 +25,11 @@ async function main(): Promise<void> {
   );
 
   const store = new FirebaseAdminStore(FIRESTORE_DATABASE_ID);
-  const httpClient = new PoliteHttpClient(1_000);
+  const httpClient = new PoliteHttpClient({
+    minHostDelayMs: 1_000,
+    nseBaseUrl: process.env.NSE_BASE_URL,
+    log: console.log
+  });
   const gemini = new GeminiFallbackExtractor();
 
   const summary = await runSyncPipeline({
@@ -40,7 +44,9 @@ async function main(): Promise<void> {
         phases,
         nowMs,
         console.log,
-        context?.liveNseSymbols ?? []
+        context?.liveNseSymbols ?? [],
+        context?.rememberedSmeSeries ?? null,
+        context?.dailySubTargets ?? []
       ),
     getGeminiCallsUsed: () => gemini.getCallsUsed()
   });

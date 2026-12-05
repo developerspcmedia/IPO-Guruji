@@ -51,12 +51,17 @@ fun buildIpoShareMessage(ipo: IpoEntity): String = buildString {
     appendLine("Offer Dates: ${ipo.openDate} – ${ipo.closeDate}")
     appendLine("Allotment: ${ipo.allotmentDate} | Listing: ${ipo.listingDate}")
     val sizeText = if (ipo.issueSizeCr > 0.0) " | Issue Size: ${formatCrores(ipo.issueSizeCr)}" else ""
-    val priceBandText = when {
-        ipo.priceLow > 0 && ipo.priceHigh > 0 && ipo.priceLow != ipo.priceHigh -> "₹${ipo.priceLow}–₹${ipo.priceHigh}"
-        ipo.priceHigh > 0 -> "₹${ipo.priceHigh}"
-        else -> "TBA"
+    val priceBandSegment = when {
+        ipo.priceLow > 0 && ipo.priceHigh > 0 && ipo.priceLow != ipo.priceHigh -> "Price Band: ₹${ipo.priceLow}–₹${ipo.priceHigh}"
+        ipo.priceHigh > 0 -> "Price Band: ₹${ipo.priceHigh}"
+        else -> "Price band TBA"
     }
-    appendLine("Price Band: $priceBandText | Lot: ${ipo.lotSize} shares (Min ${formatRupees(ipo.minInvestment)})$sizeText")
+    val lotSegment = when {
+        ipo.lotSize > 0 && ipo.minInvestment > 0 -> " | Lot: ${ipo.lotSize} shares (Min ${formatRupees(ipo.minInvestment)})"
+        ipo.lotSize > 0 -> " | Lot: ${ipo.lotSize} shares"
+        else -> ""
+    }
+    appendLine("$priceBandSegment$lotSegment$sizeText")
     ipo.listingPrice?.takeIf { it > 0.0 }?.let { listed ->
         appendLine("Actual Listing Price: ₹${String.format(Locale.US, "%.2f", listed)}")
     }
@@ -79,7 +84,11 @@ fun buildBoardShareMessage(ipos: List<IpoEntity>): String {
         appendLine()
         active.forEachIndexed { idx, ipo ->
             val sizeLabel = if (ipo.issueSizeCr > 0.0) " | Size ${formatCrores(ipo.issueSizeCr)}" else ""
-            val priceBand = if (ipo.priceLow > 0 && ipo.priceHigh > 0) "₹${ipo.priceLow}–₹${ipo.priceHigh}" else if (ipo.priceHigh > 0) "₹${ipo.priceHigh}" else "TBA"
+            val priceBand = when {
+                ipo.priceLow > 0 && ipo.priceHigh > 0 && ipo.priceLow != ipo.priceHigh -> "₹${ipo.priceLow}–₹${ipo.priceHigh}"
+                ipo.priceHigh > 0 -> "₹${ipo.priceHigh}"
+                else -> "Price band TBA"
+            }
             val subText = if (ipo.totalSubX > 0.0) " | Sub: ${formatSubX(ipo.totalSubX)}" else ""
             appendLine(
                 "${idx + 1}. ${ipo.companyName} [${ipo.status.displayLabel.uppercase(Locale.US)}] • $priceBand$sizeLabel",

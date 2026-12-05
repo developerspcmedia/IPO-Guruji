@@ -365,12 +365,12 @@ class IpoNewsRepository(
             logoUrl = matchedIpo?.logoUrl ?: if (isUsArticle) {
                 "https://www.google.com/s2/favicons?domain=nasdaq.com&sz=128"
             } else {
-                "https://commons.wikimedia.org/wiki/Special:FilePath/Bombay_Stock_Exchange_logo.svg"
+                ""
             },
             imageUrl = matchedIpo?.bannerImageUrl ?: if (isUsArticle) {
                 "https://commons.wikimedia.org/wiki/Special:FilePath/New_York_Stock_Exchange_1.jpg?width=900"
             } else {
-                "https://commons.wikimedia.org/wiki/Special:FilePath/Bombay_Stock_Exchange.jpg?width=900"
+                ""
             },
             articleUrl = rawLink.trim(),
         )

@@ -18,4 +18,6 @@
     <string name="ipo_card_listing">Listing</string>
     <string name="ipo_card_issue_price">Issue Price</string>
     <string name="ipo_card_listing_price">Listing Price</string>
+    <string name="current_section_allotment_phase">Allotment phase • result awaited</string>
+    <string name="current_section_bidding_open">Bidding open</string>
 </resources>

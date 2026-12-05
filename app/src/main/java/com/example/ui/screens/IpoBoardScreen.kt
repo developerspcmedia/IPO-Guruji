@@ -65,12 +65,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ads.NativeAdSlot
+import com.example.data.model.IpoDateUtils
 import com.example.data.model.IpoEntity
 import com.example.ui.components.IpoCard
 import com.example.ui.components.ShareIpoBottomSheet
@@ -395,10 +397,41 @@ fun IpoBoardScreen(
                         }
                     } else {
                         val nativeAdInsertAfterIndex = if (uiState.filteredIpos.size >= 2) 1 else 0
+                        val showCurrentGroupLabels = uiState.timelineTab == BoardTimelineTab.CURRENT &&
+                            uiState.boardSortMode == BoardSortMode.DEFAULT
+                        val firstAllotmentIndex = if (showCurrentGroupLabels) {
+                            uiState.filteredIpos.indexOfFirst {
+                                IpoDateUtils.currentTabGroupRank(it) == IpoDateUtils.CURRENT_RANK_ALLOTMENT
+                            }
+                        } else {
+                            -1
+                        }
+                        val firstOpenIndex = if (showCurrentGroupLabels) {
+                            uiState.filteredIpos.indexOfFirst {
+                                IpoDateUtils.currentTabGroupRank(it) == IpoDateUtils.CURRENT_RANK_BIDDING_OPEN
+                            }
+                        } else {
+                            -1
+                        }
                         itemsIndexed(
                             items = uiState.filteredIpos,
                             key = { _, ipo -> ipo.id },
                         ) { index, ipo ->
+                            if (index == firstAllotmentIndex) {
+                                CurrentGroupSectionLabel(
+                                    text = stringResource(R.string.current_section_allotment_phase),
+                                    accentColor = marketColors.ctaGold,
+                                    topPaddingDp = 2,
+                                    tag = "current_section_allotment_label",
+                                )
+                            } else if (index == firstOpenIndex) {
+                                CurrentGroupSectionLabel(
+                                    text = stringResource(R.string.current_section_bidding_open),
+                                    accentColor = marketColors.liveAccent,
+                                    topPaddingDp = if (firstAllotmentIndex >= 0) 6 else 2,
+                                    tag = "current_section_open_label",
+                                )
+                            }
                             IpoCard(
                                 ipo = ipo,
                                 onClick = { onIpoClick(ipo.id) },
@@ -439,6 +472,39 @@ fun IpoBoardScreen(
             subject = "IPO Guruji • Live IPO Summary",
             shareText = boardSummary,
             onDismiss = { showBoardShareSheet = false },
+        )
+    }
+}
+
+@Composable
+private fun CurrentGroupSectionLabel(
+    text: String,
+    accentColor: Color,
+    topPaddingDp: Int,
+    tag: String,
+) {
+    val marketColors = LocalMarketColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = topPaddingDp.dp, bottom = 6.dp, start = 2.dp, end = 2.dp)
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(accentColor),
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = marketColors.mutedText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

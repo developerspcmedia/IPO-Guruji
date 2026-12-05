@@ -79,6 +79,7 @@ import com.example.R
 import com.example.data.model.IpoDateUtils
 import com.example.data.model.IpoEntity
 import com.example.data.model.IpoStatus
+import com.example.data.repository.LiveIpoCloudRepository
 import com.example.data.repository.LiveSubscriptionRepository
 import com.example.ui.components.BoardPill
 import com.example.ui.components.CompanyBannerImage
@@ -134,7 +135,7 @@ internal fun DetailHeroSummaryCard(
             "${ipo.priceHigh}"
         }
     } else {
-        "TBA"
+        "Price band TBA"
     }
 
     DetailSectionCardContainer(
@@ -832,6 +833,14 @@ internal fun LiveSubscriptionCard(
         1.0,
     )
 
+    val isClosedOrListedUntracked = ipo.isClosedOrListed() && !ipo.hasSubscriptionData
+    val subscriptionSourceDisplay = resolveSubscriptionSourceDisplay(
+        ipo = ipo,
+        subscriptionSyncLabel = subscriptionSyncLabel,
+    )
+    val sourceAlreadyIncludesTime = subscriptionSourceDisplay.contains("as of ", ignoreCase = true) ||
+        Regex("\\b\\d{1,2}:\\d{2}\\s*(?:AM|PM)\\b", RegexOption.IGNORE_CASE).containsMatchIn(subscriptionSourceDisplay)
+
     DetailSectionCardContainer(
         modifier = Modifier.testTag("live_subscription_card"),
     ) {
@@ -893,74 +902,76 @@ internal fun LiveSubscriptionCard(
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = onRefreshSubscription,
-                        enabled = !isRefreshingSubscription,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, marketColors.bullish.copy(alpha = 0.55f)),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .minimumInteractiveComponentSize()
-                            .testTag("refresh_live_subscription_button"),
+                if (!isClosedOrListedUntracked) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (isRefreshingSubscription) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(13.dp),
-                                strokeWidth = 2.dp,
+                        OutlinedButton(
+                            onClick = onRefreshSubscription,
+                            enabled = !isRefreshingSubscription,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, marketColors.bullish.copy(alpha = 0.55f)),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("refresh_live_subscription_button"),
+                        ) {
+                            if (isRefreshingSubscription) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(13.dp),
+                                    strokeWidth = 2.dp,
+                                    color = marketColors.bullish,
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "Refresh live subscription",
+                                    tint = marketColors.bullish,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isRefreshingSubscription) "Syncing..." else "Refresh Live",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
                                 color = marketColors.bullish,
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Refresh live subscription",
-                                tint = marketColors.bullish,
-                                modifier = Modifier.size(14.dp),
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (isRefreshingSubscription) "Syncing..." else "Refresh Live",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = marketColors.bullish,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
 
-                    OutlinedButton(
-                        onClick = { showProgressBars = !showProgressBars },
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("toggle_subscription_bars_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ShowChart,
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = if (showProgressBars) "Hide Bars" else "Show Bars",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
+                        OutlinedButton(
+                            onClick = { showProgressBars = !showProgressBars },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("toggle_subscription_bars_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ShowChart,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = if (showProgressBars) "Hide Bars" else "Show Bars",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                     }
                 }
             }
 
-            if (!subscriptionStatusMessage.isNullOrBlank() || !subscriptionSourceStatuses.isNullOrBlank()) {
+            if (!isClosedOrListedUntracked && (!subscriptionStatusMessage.isNullOrBlank() || !subscriptionSourceStatuses.isNullOrBlank())) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Surface(
                     shape = RoundedCornerShape(8.dp),
@@ -998,133 +1009,154 @@ internal fun LiveSubscriptionCard(
             Spacer(modifier = Modifier.height(12.dp))
             HorizontalDivider(color = marketColors.border.copy(alpha = 0.7f))
 
-            SubscriptionKeyValueRow(
-                label = "Source:",
-                value = ipo.subscriptionSourceLabel.ifBlank {
-                    subscriptionSyncLabel?.takeIf { it.isNotBlank() } ?: ipo.updatedAgoLabel
-                },
-                valueModifier = Modifier.testTag("live_subscription_source_value"),
-            )
-            HorizontalDivider(color = marketColors.border.copy(alpha = 0.45f), thickness = 0.6.dp)
-
-            if (ipo.subscriptionUpdatedAtMs > 0L) {
-                SubscriptionKeyValueRow(
-                    label = "Updated:",
-                    value = LiveSubscriptionRepository.formatTimeLabel(ipo.subscriptionUpdatedAtMs),
-                    valueModifier = Modifier.testTag("live_subscription_updated_at_value"),
-                )
-                HorizontalDivider(color = marketColors.border.copy(alpha = 0.45f), thickness = 0.6.dp)
-            }
-
-            SubscriptionKeyValueRow(
-                label = "QIB:",
-                value = formatSubX(ipo.qibSubX),
-            )
-            HorizontalDivider(color = marketColors.border.copy(alpha = 0.45f), thickness = 0.6.dp)
-
-            // Multi-line NII breakdown matching Screenshot 1
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 10.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
-                Text(
-                    text = "NII:",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = marketColors.mutedText,
-                    modifier = Modifier.weight(0.36f),
-                )
-                Column(
-                    modifier = Modifier.weight(0.64f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Text(
-                        text = "Bids above ₹10L: ${formatSubX(ipo.bNiiSubX)}",
-                        style = MonoNumericStyle.copy(
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = "Bids below ₹10L: ${formatSubX(ipo.sNiiSubX)}",
-                        style = MonoNumericStyle.copy(
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = "NII Total: ${formatSubX(ipo.niiCombinedSubX)}",
-                        style = MonoNumericStyle.copy(
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-            HorizontalDivider(color = marketColors.border.copy(alpha = 0.45f), thickness = 0.6.dp)
-
-            SubscriptionKeyValueRow(
-                label = "Retail:",
-                value = formatSubX(ipo.retailSubX),
-            )
-
-            if (ipo.employeeSubX > 0.0) {
-                HorizontalDivider(color = marketColors.border.copy(alpha = 0.45f), thickness = 0.6.dp)
-                SubscriptionKeyValueRow(
-                    label = "Employee:",
-                    value = formatSubX(ipo.employeeSubX),
-                )
-            }
-
-            HorizontalDivider(color = marketColors.border.copy(alpha = 0.7f))
-
-            SubscriptionKeyValueRow(
-                label = "Total:",
-                value = if (ipo.totalSubX > 0.0) {
-                    "${String.format(Locale.US, "%.2f", ipo.totalSubX)} times"
-                } else {
-                    "Yet to Open"
-                },
-                emphasize = true,
-                valueColor = if (ipo.totalSubX >= 1.0) marketColors.bullish else MaterialTheme.colorScheme.onSurface,
-            )
-
-            AnimatedVisibility(visible = showProgressBars) {
-                Column(
+            if (isClosedOrListedUntracked) {
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                        .padding(vertical = 14.dp)
+                        .testTag("subscription_not_tracked_message"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    HorizontalDivider(color = marketColors.border.copy(alpha = 0.7f))
-                    SubscriptionProgressBar(
-                        label = "QIB (Qualified Institutional Buyers)",
-                        multiplier = ipo.qibSubX,
-                        maxScale = maxScale,
-                        barColor = MaterialTheme.colorScheme.primary,
+                    Icon(
+                        imageVector = Icons.Outlined.Info,
+                        contentDescription = null,
+                        tint = marketColors.mutedText,
+                        modifier = Modifier.size(18.dp),
                     )
-                    SubscriptionProgressBar(
-                        label = "bNII (Non-Institutional > ₹10L)",
-                        multiplier = ipo.bNiiSubX,
-                        maxScale = maxScale,
-                        barColor = marketColors.smeBadge,
+                    Text(
+                        text = "Final subscription was not tracked for this IPO",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = marketColors.mutedText,
                     )
-                    SubscriptionProgressBar(
-                        label = "sNII (Non-Institutional ₹2L–₹10L)",
-                        multiplier = ipo.sNiiSubX,
-                        maxScale = maxScale,
-                        barColor = marketColors.smeBadge,
+                }
+            } else {
+                SubscriptionKeyValueRow(
+                    label = "Source:",
+                    value = subscriptionSourceDisplay,
+                    valueModifier = Modifier.testTag("live_subscription_source_value"),
+                )
+                HorizontalDivider(color = marketColors.border.copy(alpha = 0.45f), thickness = 0.6.dp)
+
+                if (ipo.subscriptionUpdatedAtMs > 0L && !sourceAlreadyIncludesTime) {
+                    SubscriptionKeyValueRow(
+                        label = "Updated:",
+                        value = LiveSubscriptionRepository.formatTimeLabel(ipo.subscriptionUpdatedAtMs),
+                        valueModifier = Modifier.testTag("live_subscription_updated_at_value"),
                     )
-                    SubscriptionProgressBar(
-                        label = "Retail Individual Investors (RII)",
-                        multiplier = ipo.retailSubX,
-                        maxScale = maxScale,
-                        barColor = marketColors.bullish,
+                    HorizontalDivider(color = marketColors.border.copy(alpha = 0.45f), thickness = 0.6.dp)
+                }
+
+                SubscriptionKeyValueRow(
+                    label = "QIB:",
+                    value = formatSubX(ipo.qibSubX),
+                )
+                HorizontalDivider(color = marketColors.border.copy(alpha = 0.45f), thickness = 0.6.dp)
+
+                // Multi-line NII breakdown matching Screenshot 1
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Text(
+                        text = "NII:",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = marketColors.mutedText,
+                        modifier = Modifier.weight(0.36f),
                     )
+                    Column(
+                        modifier = Modifier.weight(0.64f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text(
+                            text = "Bids above ₹10L: ${formatSubX(ipo.bNiiSubX)}",
+                            style = MonoNumericStyle.copy(
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "Bids below ₹10L: ${formatSubX(ipo.sNiiSubX)}",
+                            style = MonoNumericStyle.copy(
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "NII Total: ${formatSubX(ipo.niiCombinedSubX)}",
+                            style = MonoNumericStyle.copy(
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                HorizontalDivider(color = marketColors.border.copy(alpha = 0.45f), thickness = 0.6.dp)
+
+                SubscriptionKeyValueRow(
+                    label = "Retail:",
+                    value = formatSubX(ipo.retailSubX),
+                )
+
+                if (ipo.employeeSubX > 0.0) {
+                    HorizontalDivider(color = marketColors.border.copy(alpha = 0.45f), thickness = 0.6.dp)
+                    SubscriptionKeyValueRow(
+                        label = "Employee:",
+                        value = formatSubX(ipo.employeeSubX),
+                    )
+                }
+
+                HorizontalDivider(color = marketColors.border.copy(alpha = 0.7f))
+
+                SubscriptionKeyValueRow(
+                    label = "Total:",
+                    value = if (ipo.totalSubX > 0.0) {
+                        "${String.format(Locale.US, "%.2f", ipo.totalSubX)} times"
+                    } else {
+                        "Yet to Open"
+                    },
+                    emphasize = true,
+                    valueColor = if (ipo.totalSubX >= 1.0) marketColors.bullish else MaterialTheme.colorScheme.onSurface,
+                )
+
+                AnimatedVisibility(visible = showProgressBars) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        HorizontalDivider(color = marketColors.border.copy(alpha = 0.7f))
+                        SubscriptionProgressBar(
+                            label = "QIB (Qualified Institutional Buyers)",
+                            multiplier = ipo.qibSubX,
+                            maxScale = maxScale,
+                            barColor = MaterialTheme.colorScheme.primary,
+                        )
+                        SubscriptionProgressBar(
+                            label = "bNII (Non-Institutional > ₹10L)",
+                            multiplier = ipo.bNiiSubX,
+                            maxScale = maxScale,
+                            barColor = marketColors.smeBadge,
+                        )
+                        SubscriptionProgressBar(
+                            label = "sNII (Non-Institutional ₹2L–₹10L)",
+                            multiplier = ipo.sNiiSubX,
+                            maxScale = maxScale,
+                            barColor = marketColors.smeBadge,
+                        )
+                        SubscriptionProgressBar(
+                            label = "Retail Individual Investors (RII)",
+                            multiplier = ipo.retailSubX,
+                            maxScale = maxScale,
+                            barColor = marketColors.bullish,
+                        )
+                    }
                 }
             }
 
@@ -1211,7 +1243,7 @@ internal fun IpoDetailsBreakdownCard(ipo: IpoEntity) {
     val totalShares = ipo.totalIssueShares
 
     val issuePriceLabel = when {
-        ipo.priceHigh <= 0 -> "TBA"
+        ipo.priceHigh <= 0 -> "Price band TBA"
         ipo.priceLow <= 0 || ipo.priceLow == ipo.priceHigh -> "₹${ipo.priceHigh} per share"
         else -> "₹${ipo.priceLow}–₹${ipo.priceHigh} per share"
     }
@@ -1379,207 +1411,6 @@ internal fun IpoDetailsBreakdownCard(ipo: IpoEntity) {
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun ApplicationsReservedCard(ipo: IpoEntity) {
-    val marketColors = LocalMarketColors.current
-    val breakup = ipo.applicationWiseBreakup
-    if (breakup.isEmpty()) return
-
-    val retailCount = breakup.firstOrNull { it.id == "retail" }?.reservedApplications ?: 0L
-    val sHniCount = breakup.firstOrNull { it.id == "shni" }?.reservedApplications ?: 0L
-    val bHniCount = breakup.firstOrNull { it.id == "bhni" }?.reservedApplications ?: 0L
-
-    DetailSectionCardContainer(
-        modifier = Modifier.testTag("applications_reserved_card"),
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = "Applications Reserved",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
-                    .padding(vertical = 8.dp),
-            ) {
-                Text(
-                    text = "Retail",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = marketColors.mutedText,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = "sHNI",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = marketColors.mutedText,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = "bHNI",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = marketColors.mutedText,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 10.dp, bottom = 2.dp),
-            ) {
-                Text(
-                    text = formatLongCount(retailCount),
-                    style = MonoNumericStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = formatLongCount(sHniCount),
-                    style = MonoNumericStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = formatLongCount(bHniCount),
-                    style = MonoNumericStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-internal fun ReservationCategoryWiseCard(ipo: IpoEntity) {
-    val marketColors = LocalMarketColors.current
-    val rows = ipo.reservationCategoryBreakdown
-    if (rows.isEmpty()) return
-
-    DetailSectionCardContainer(
-        modifier = Modifier.testTag("reservation_category_card"),
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = "Reservation Category Wise",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Category",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = marketColors.mutedText,
-                    modifier = Modifier.weight(1.35f),
-                )
-                Text(
-                    text = "Shares",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = marketColors.mutedText,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.weight(1.1f),
-                )
-                Text(
-                    text = "Quota",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = marketColors.mutedText,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.weight(0.75f),
-                )
-                Text(
-                    text = "Max Apps",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = marketColors.mutedText,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.weight(0.85f),
-                )
-            }
-
-            rows.forEachIndexed { idx, row ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = if (row.isSubRow) "   ${row.category}" else row.category,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = if (row.isTotal) FontWeight.Bold else if (row.isSubRow) FontWeight.Normal else FontWeight.SemiBold,
-                        color = if (row.isSubRow) marketColors.mutedText else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1.35f),
-                    )
-                    Text(
-                        text = formatLongCount(row.sharesOffered),
-                        style = MonoNumericStyle.copy(
-                            fontSize = 12.sp,
-                            fontWeight = if (row.isTotal) FontWeight.Bold else FontWeight.Medium,
-                        ),
-                        textAlign = TextAlign.End,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1.1f),
-                    )
-                    Text(
-                        text = "${String.format(Locale.US, "%.1f", row.percentage)}%",
-                        style = MonoNumericStyle.copy(
-                            fontSize = 12.sp,
-                            fontWeight = if (row.isTotal) FontWeight.Bold else FontWeight.Medium,
-                        ),
-                        textAlign = TextAlign.End,
-                        color = if (row.isTotal) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(0.75f),
-                    )
-                    Text(
-                        text = row.maxAllottees?.let { formatLongCount(it) } ?: "—",
-                        style = MonoNumericStyle.copy(
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        textAlign = TextAlign.End,
-                        color = if (row.maxAllottees != null) marketColors.bullish else marketColors.mutedText,
-                        modifier = Modifier.weight(0.85f),
-                    )
-                }
-                if (idx < rows.lastIndex) {
-                    HorizontalDivider(
-                        color = marketColors.border.copy(alpha = if (row.isTotal) 0.8f else 0.45f),
-                        thickness = 0.6.dp,
                     )
                 }
             }
@@ -1903,3 +1734,47 @@ internal fun computeCompletedScheduleStages(
     if (openMs != null && today >= openMs) return 1
     return 0
 }
+
+internal fun resolveSubscriptionSourceDisplay(
+    ipo: IpoEntity,
+    subscriptionSyncLabel: String? = null,
+): String {
+    val rawLabel = ipo.subscriptionSourceLabel.trim()
+    val asOfTime = if (ipo.subscriptionUpdatedAtMs > 0L) {
+        LiveIpoCloudRepository.formatSubscriptionAsOfTime(ipo.subscriptionUpdatedAtMs)
+    } else {
+        ""
+    }
+    if (rawLabel.isNotBlank()) {
+        val cleaned = if (!rawLabel.contains("•") && !rawLabel.contains(" ")) {
+            LiveIpoCloudRepository.formatSourceDisplayName(rawLabel)
+        } else {
+            rawLabel.split("•")
+                .map { it.trim() }
+                .filter { it.isNotBlank() && !it.contains("gmp", ignoreCase = true) }
+                .map { segment ->
+                    if (!segment.contains(" ")) {
+                        LiveIpoCloudRepository.formatSourceDisplayName(segment).ifBlank { segment }
+                    } else {
+                        segment
+                    }
+                }
+                .distinct()
+                .joinToString(" • ")
+        }
+        if (cleaned.isNotBlank()) {
+            val hasTime = cleaned.contains("as of ", ignoreCase = true) ||
+                Regex("\\b\\d{1,2}:\\d{2}\\s*(?:AM|PM)\\b", RegexOption.IGNORE_CASE).containsMatchIn(cleaned)
+            return if (!hasTime && asOfTime.isNotBlank()) {
+                "$cleaned • as of $asOfTime"
+            } else {
+                cleaned
+            }
+        }
+    }
+    if (asOfTime.isNotBlank()) {
+        return "as of $asOfTime"
+    }
+    return subscriptionSyncLabel?.takeIf { it.isNotBlank() } ?: "Awaiting exchange data"
+}
+

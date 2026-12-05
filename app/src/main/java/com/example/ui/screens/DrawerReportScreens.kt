@@ -103,7 +103,7 @@ internal fun extractIpoYear(
 }
 
 private fun formatReportPriceBand(priceLow: Int, priceHigh: Int): String = when {
-    priceHigh <= 0 -> "TBA"
+    priceHigh <= 0 -> "Price band TBA"
     priceLow > 0 && priceLow != priceHigh -> "₹$priceLow–₹$priceHigh"
     else -> "₹$priceHigh"
 }
@@ -551,8 +551,10 @@ fun YearWiseSubscriptionScreen(
                     }
                 } else {
                     items(items = rankedIpos, key = { it.id }) { ipo ->
+                        val hideSubscriptionRow = ipo.isClosedOrListed() && !ipo.hasSubscriptionData
                         val totalBadgeText = when {
                             ipo.totalSubX > 0.0 -> formatSubX(ipo.totalSubX)
+                            hideSubscriptionRow -> "Not tracked"
                             ipo.status == IpoStatus.UPCOMING || ipo.status == IpoStatus.PRE_APPLY -> "Upcoming"
                             else -> "Awaiting"
                         }
@@ -622,21 +624,25 @@ fun YearWiseSubscriptionScreen(
                                     }
                                 }
 
-                                HorizontalDivider(thickness = 0.7.dp, color = marketColors.border.copy(alpha = 0.7f))
+                                if (!hideSubscriptionRow) {
+                                    HorizontalDivider(thickness = 0.7.dp, color = marketColors.border.copy(alpha = 0.7f))
 
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    SubscriptionMiniColumn("QIB", ipo.qibSubX, modifier = Modifier.weight(1f))
-                                    SubscriptionMiniColumn("NII", ipo.niiCombinedSubX, modifier = Modifier.weight(1f))
-                                    SubscriptionMiniColumn("Retail", ipo.retailSubX, modifier = Modifier.weight(1f))
-                                    SubscriptionMiniColumn(
-                                        label = "Total",
-                                        subX = ipo.totalSubX,
-                                        highlight = true,
-                                        modifier = Modifier.weight(1f),
-                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("sub_report_metrics_row_${ipo.id}"),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        SubscriptionMiniColumn("QIB", ipo.qibSubX, modifier = Modifier.weight(1f))
+                                        SubscriptionMiniColumn("NII", ipo.niiCombinedSubX, modifier = Modifier.weight(1f))
+                                        SubscriptionMiniColumn("Retail", ipo.retailSubX, modifier = Modifier.weight(1f))
+                                        SubscriptionMiniColumn(
+                                            label = "Total",
+                                            subX = ipo.totalSubX,
+                                            highlight = true,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
                                 }
                             }
                         }

@@ -585,7 +585,8 @@ class UsIpoFeatureTest {
 
     @Test
     fun `three tab timeline algorithm classifies current open allotment upcoming DRHP and listed IPOs accurately`() {
-        val refMs = IpoDateUtils.parseFlexibleDateMs("24 Nov 2026")!!
+        // 10:05 AM IST on 24 Nov 2026 (after the 10:00 AM IST listing cutoff)
+        val refMs = IpoDateUtils.parseFlexibleDateMs("24 Nov 2026")!! + (10L * 3_600_000L + 5L * 60_000L)
         val catalog = IpoSeedData.createInitialCatalog()
 
         // 1. Currently open for bidding -> CURRENT
@@ -1797,7 +1798,9 @@ class UsIpoFeatureTest {
 
     @Test
     fun `date-first Current tab routing keeps missing or TBA dates in Upcoming and includes open plus awaiting-listing in Current`() {
-        val todayRefMs = com.example.data.model.IpoDateUtils.parseFlexibleDateMs("26 Nov 2026")!!
+        // 10:05 AM IST on 26 Nov 2026 (after the 10:00 AM IST listing cutoff)
+        val todayRefMs = com.example.data.model.IpoDateUtils.parseFlexibleDateMs("26 Nov 2026")!! +
+            (10L * 3_600_000L + 5L * 60_000L)
 
         // 1. Missing/TBA dates with "Open" status must NEVER enter CURRENT
         assertEquals(

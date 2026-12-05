@@ -106,7 +106,7 @@ fun IpoCard(
     val lotSizeDisplay = if (ipo.lotSize > 0) "${ipo.lotSize} Shares" else "TBA"
     val subscriptionLabel = if (ipo.totalSubX > 0.0) formatSubX(ipo.totalSubX) else "Awaiting data"
     val issueSizeLabel = if (ipo.issueSizeCr > 0.0) formatCrores(ipo.issueSizeCr) else "TBA"
-    val issuePriceDisplay = if (ipo.priceHigh > 0) formatRupees(ipo.priceHigh) else "TBA"
+    val issuePriceDisplay = if (ipo.priceHigh > 0) formatRupees(ipo.priceHigh) else "Price band TBA"
     val actualListingDisplay = ipo.listingPrice?.takeIf { it > 0.0 }?.let { formatOfficialRupees(it) } ?: "TBA"
 
     val primaryMetricLabel: String
@@ -712,7 +712,7 @@ internal fun computeClosingUrgencyLabel(
 }
 
 private fun formatOfficialPriceBand(priceLow: Int, priceHigh: Int): String = when {
-    priceHigh <= 0 -> "TBA"
+    priceHigh <= 0 -> "Price band TBA"
     priceLow <= 0 || priceLow == priceHigh -> "₹$priceHigh"
     else -> "₹$priceLow–₹$priceHigh"
 }
@@ -873,27 +873,57 @@ private fun CompactIpoCardBody(
     }
 }
 
+private val COMPANY_MONOGRAM_STOP_WORDS = setOf(
+    "ltd", "limited", "pvt", "private", "llp", "inc", "corp", "corporation",
+    "company", "co", "india", "ipo", "sme", "the", "and", "of",
+)
+
+private val COMPANY_MONOGRAM_GRADIENTS: List<List<Color>> = listOf(
+    listOf(Color(0xFF1D4ED8), Color(0xFF3B82F6)), // Cobalt Blue
+    listOf(Color(0xFF0F766E), Color(0xFF14B8A6)), // Emerald Teal
+    listOf(Color(0xFF4338CA), Color(0xFF6366F1)), // Royal Indigo
+    listOf(Color(0xFFB45309), Color(0xFFF59E0B)), // Amber Copper
+    listOf(Color(0xFFBE123C), Color(0xFFF43F5E)), // Crimson Berry
+    listOf(Color(0xFF0369A1), Color(0xFF0EA5E9)), // Ocean Cyan
+    listOf(Color(0xFF6D28D9), Color(0xFF8B5CF6)), // Violet Plum
+    listOf(Color(0xFF15803D), Color(0xFF22C55E)), // Forest Green
+    listOf(Color(0xFFC2410C), Color(0xFFFB923C)), // Burnt Terracotta
+    listOf(Color(0xFF0E7490), Color(0xFF06B6D4)), // Deep Lagoon
+    listOf(Color(0xFF7E22CE), Color(0xFFA855F7)), // Amethyst
+    listOf(Color(0xFF334155), Color(0xFF64748B)), // Slate Steel
+)
+
+internal fun buildCompanyMonogramInitials(companyName: String, shortCode: String): String {
+    val words = companyName
+        .replace("&", " ")
+        .split(Regex("[^A-Za-z0-9]+"))
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && it.lowercase(Locale.US) !in COMPANY_MONOGRAM_STOP_WORDS }
+
+    return when {
+        words.size >= 2 -> "${words[0].first()}${words[1].first()}".uppercase(Locale.US)
+        words.size == 1 -> words[0].take(2).uppercase(Locale.US)
+        else -> shortCode.replace(Regex("[^A-Za-z0-9]"), "").take(2).uppercase(Locale.US).ifBlank { "IP" }
+    }
+}
+
 @Composable
 fun CompanyMonogram(
     shortCode: String,
     boardType: BoardType,
     modifier: Modifier = Modifier,
+    companyName: String = "",
 ) {
-    val marketColors = LocalMarketColors.current
-    val gradient = if (boardType == BoardType.MAINBOARD) {
-        Brush.linearGradient(
-            colors = listOf(
-                MaterialTheme.colorScheme.primary,
-                MaterialTheme.colorScheme.secondary,
-            ),
-        )
-    } else {
-        Brush.linearGradient(
-            colors = listOf(
-                marketColors.smeBadge,
-                MaterialTheme.colorScheme.primary,
-            ),
-        )
+    val seed = remember(companyName, shortCode, boardType) {
+        val base = companyName.trim().ifBlank { shortCode.trim() }.lowercase(Locale.US)
+        if (base.isBlank()) boardType.name else base
+    }
+    val gradient = remember(seed) {
+        val idx = (seed.hashCode() and Int.MAX_VALUE) % COMPANY_MONOGRAM_GRADIENTS.size
+        Brush.linearGradient(colors = COMPANY_MONOGRAM_GRADIENTS[idx])
+    }
+    val initials = remember(companyName, shortCode) {
+        buildCompanyMonogramInitials(companyName = companyName, shortCode = shortCode)
     }
 
     Box(
@@ -904,10 +934,14 @@ fun CompanyMonogram(
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = shortCode.take(3),
-            style = MaterialTheme.typography.titleSmall,
+            text = initials,
+            style = MaterialTheme.typography.titleSmall.copy(
+                letterSpacing = 0.5.sp,
+            ),
             fontWeight = FontWeight.Bold,
             color = Color.White,
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }

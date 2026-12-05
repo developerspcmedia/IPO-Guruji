@@ -1,5 +1,41 @@
 export type BoardType = "MAINBOARD" | "SME";
 
+export type SmeExchange = "NSE_SME" | "BSE_SME";
+
+export type SubscriptionScope = "COMBINED_NSE_BSE" | "NSE_ONLY" | "COMPLETE";
+
+export type SubscriptionSource = "investorgain" | "nse";
+
+export type NseSubscriptionSnapshotScope = "NSE_ONLY" | "NSE_BIDS_ONLY";
+
+export interface NseSubscriptionSnapshot {
+  totalSubX: number | null;
+  qibSubX: number | null;
+  bNiiSubX: number | null;
+  sNiiSubX: number | null;
+  niiSubX: number | null;
+  retailSubX: number | null;
+  qibBid?: number | null;
+  niiBid?: number | null;
+  bNiiBid?: number | null;
+  sNiiBid?: number | null;
+  totalBid?: number | null;
+  updatedAtMs: number | null;
+  scope: NseSubscriptionSnapshotScope;
+}
+
+export interface DailySubscriptionEntry {
+  dayLabel: string;
+  dateLabel: string;
+  timeLabel?: string;
+  qibX: number;
+  niiX: number;
+  bNiiX: number;
+  sNiiX: number;
+  retailX: number;
+  totalX: number;
+}
+
 export type BoardTypeConfidence = "explicit" | "badge" | "min_app" | "weak_hint";
 
 export type IpoStatus = "LIVE" | "PRE_APPLY" | "UPCOMING" | "CLOSED";
@@ -11,6 +47,7 @@ export interface IpoBundleItem {
   companyName: string;
   normalizedKey: string;
   boardType: BoardType;
+  smeExchange?: SmeExchange;
   status: IpoStatus;
   openDate: string;
   closeDate: string;
@@ -21,15 +58,18 @@ export interface IpoBundleItem {
   listingPrice?: number;
   lotSize: number;
   issueSizeCr: number;
-  qibSubX: number;
-  bNiiSubX: number;
-  sNiiSubX: number;
-  niiSubX: number;
-  retailSubX: number;
-  employeeSubX: number;
-  totalSubX: number;
-  subUpdatedAtMs: number;
+  qibSubX: number | null;
+  bNiiSubX: number | null;
+  sNiiSubX: number | null;
+  niiSubX: number | null;
+  retailSubX: number | null;
+  employeeSubX: number | null;
+  totalSubX: number | null;
+  subUpdatedAtMs: number | null;
   subTotalSource?: string;
+  subscriptionSource?: SubscriptionSource | null;
+  subscriptionScope?: SubscriptionScope;
+  nseSubscription?: NseSubscriptionSnapshot;
   subPostCloseEveningRefreshed?: boolean;
   subNextMorningRefreshed?: boolean;
   subFrozen?: boolean;
@@ -38,6 +78,8 @@ export interface IpoBundleItem {
   sources: string[];
   nseSymbol?: string;
   investorgainId?: string;
+  subscriptionPagePath?: string;
+  dailySubscriptions?: DailySubscriptionEntry[];
   lastSeenAtMs?: number;
   priceBandIncomplete?: boolean;
 }
@@ -49,6 +91,8 @@ export interface DroppedByReason {
   placeholder: number;
   withdrawn: number;
   overCap: number;
+  overActiveCap: number;
+  overListedCap: number;
   overUndatedCap: number;
   noCatalogMatch: number;
 }
@@ -75,8 +119,14 @@ export interface FieldCoverageCounts {
 
 export interface SelectionStats {
   maxIpos: number;
+  maxIposActive: number;
+  maxIposListed: number;
   beforeCap: number;
   afterCap: number;
+  activeBeforeCap: number;
+  listedBeforeCap: number;
+  activeCount: number;
+  listedCount: number;
   byStatus: Record<IpoStatus, number>;
   byBoardType: Record<BoardType, number>;
   droppedByReason: DroppedByReason;
@@ -123,11 +173,14 @@ export interface IpoLiveMetaDoc {
   lastCatalogSyncAtMs?: number;
   lastBundleHash?: string;
   geminiCallsUsed?: number;
+  nseSmeSeries?: string;
 }
 
 export interface RawIpoRecord {
   companyName: string;
   boardType: BoardType;
+  /** Exchange badge for SME IPOs ("NSE_SME" or "BSE_SME"). */
+  smeExchange?: SmeExchange;
   /** Trust level of the boardType signal: explicit (a) > badge (b) > min_app (c) > weak_hint (d). */
   boardTypeConfidence?: BoardTypeConfidence;
   source: string;
@@ -157,10 +210,14 @@ export interface RawIpoRecord {
 export interface RawSubscriptionRecord {
   companyName: string;
   boardType: BoardType;
+  smeExchange?: SmeExchange;
   source: string;
   isAuthoritative?: boolean;
   nseSymbol?: string;
+  nseSeries?: string;
   investorgainId?: string;
+  subscriptionPagePath?: string;
+  dailySubscriptions?: DailySubscriptionEntry[];
   qibSubX?: number;
   bNiiSubX?: number;
   sNiiSubX?: number;
@@ -168,6 +225,11 @@ export interface RawSubscriptionRecord {
   retailSubX?: number;
   employeeSubX?: number;
   totalSubX?: number;
+  qibBid?: number;
+  niiBid?: number;
+  bNiiBid?: number;
+  sNiiBid?: number;
+  totalBid?: number;
   issueSizeCr?: number;
   priceHigh?: number;
   closeDate?: string;
@@ -180,6 +242,15 @@ export interface LiveNseSymbolTarget {
   symbol: string;
   companyName: string;
   boardType?: BoardType;
+  smeExchange?: SmeExchange;
+}
+
+export interface InvestorGainDailyTarget {
+  investorgainId?: string;
+  subscriptionPagePath: string;
+  companyName: string;
+  boardType: BoardType;
+  smeExchange?: SmeExchange;
 }
 
 export interface SubscriptionInconsistencyNotice {
@@ -190,6 +261,16 @@ export interface SubscriptionInconsistencyNotice {
   minCategory: number;
   maxCategory: number;
   candidates: Array<{ source: string; totalSubX: number }>;
+}
+
+export interface NseSetRejectedNotice {
+  id: string;
+  companyName: string;
+  nseSymbol?: string;
+  source: string;
+  reason: string;
+  nseTotalSubX: number | null;
+  igTotalSubX: number | null;
 }
 
 export interface MergeConflict {
@@ -262,6 +343,8 @@ export interface SourceFetchResult {
   sourceName: string;
   kind: "catalog" | "subscription";
   ok: boolean;
+  /** True when NSE was marked blocked (403/429) for this run and this source was skipped cleanly. */
+  skippedBlocked?: boolean;
   httpStatus?: number;
   ipoRecords: RawIpoRecord[];
   subscriptionRecords: RawSubscriptionRecord[];

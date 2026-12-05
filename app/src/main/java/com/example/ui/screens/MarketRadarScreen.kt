@@ -289,8 +289,9 @@ private fun RadarRowCard(
     val isOversubscribed = ipo.totalSubX >= 1.0
     val subColor = if (isOversubscribed) marketColors.bullish else MaterialTheme.colorScheme.onSurfaceVariant
     val subBg = if (isOversubscribed) marketColors.bullishContainer else MaterialTheme.colorScheme.surfaceVariant
+    val hideSubscriptionRow = ipo.isClosedOrListed() && !ipo.hasSubscriptionData
     val priceBandText = when {
-        ipo.priceHigh <= 0 -> "TBA"
+        ipo.priceHigh <= 0 -> "Price band TBA"
         ipo.priceLow > 0 && ipo.priceLow != ipo.priceHigh -> "₹${ipo.priceLow}–₹${ipo.priceHigh}"
         else -> "₹${ipo.priceHigh}"
     }
@@ -363,28 +364,31 @@ private fun RadarRowCard(
                     }
                 }
 
-                Spacer(modifier = Modifier.width(8.dp))
+                if (!hideSubscriptionRow) {
+                    Spacer(modifier = Modifier.width(8.dp))
 
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(subBg)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                ) {
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            text = if (ipo.totalSubX > 0.0) formatSubX(ipo.totalSubX) else "—",
-                            style = MonoNumericStyle.copy(
-                                fontSize = MaterialTheme.typography.titleSmall.fontSize,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = subColor,
-                        )
-                        Text(
-                            text = "Total Sub",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = subColor,
-                        )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(subBg)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .testTag("radar_total_sub_badge_${ipo.id}"),
+                    ) {
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = if (ipo.totalSubX > 0.0) formatSubX(ipo.totalSubX) else "—",
+                                style = MonoNumericStyle.copy(
+                                    fontSize = MaterialTheme.typography.titleSmall.fontSize,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = subColor,
+                            )
+                            Text(
+                                text = "Total Sub",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = subColor,
+                            )
+                        }
                     }
                 }
             }
@@ -414,26 +418,30 @@ private fun RadarRowCard(
                     modifier = Modifier.weight(1f),
                 )
             }
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                RadarStat(
-                    label = "QIB",
-                    value = if (ipo.qibSubX > 0.0) formatSubX(ipo.qibSubX) else "—",
-                    modifier = Modifier.weight(1f),
-                )
-                RadarStat(
-                    label = "NII",
-                    value = if (ipo.niiCombinedSubX > 0.0) formatSubX(ipo.niiCombinedSubX) else "—",
-                    modifier = Modifier.weight(1f),
-                )
-                RadarStat(
-                    label = "Retail",
-                    value = if (ipo.retailSubX > 0.0) formatSubX(ipo.retailSubX) else "—",
-                    modifier = Modifier.weight(1f),
-                )
+            if (!hideSubscriptionRow) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("radar_subscription_row_${ipo.id}"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    RadarStat(
+                        label = "QIB",
+                        value = if (ipo.qibSubX > 0.0) formatSubX(ipo.qibSubX) else "—",
+                        modifier = Modifier.weight(1f),
+                    )
+                    RadarStat(
+                        label = "NII",
+                        value = if (ipo.niiCombinedSubX > 0.0) formatSubX(ipo.niiCombinedSubX) else "—",
+                        modifier = Modifier.weight(1f),
+                    )
+                    RadarStat(
+                        label = "Retail",
+                        value = if (ipo.retailSubX > 0.0) formatSubX(ipo.retailSubX) else "—",
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
     }

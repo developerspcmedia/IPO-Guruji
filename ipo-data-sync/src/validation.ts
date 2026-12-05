@@ -8,12 +8,14 @@ export const MAX_SUB_X = 100000;
 export const MAX_BIDDING_WINDOW_DAYS = 45;
 
 export const BoardTypeSchema = z.enum(["MAINBOARD", "SME"]);
+export const SmeExchangeSchema = z.enum(["NSE_SME", "BSE_SME"]);
 export const BoardTypeConfidenceSchema = z.enum(["explicit", "badge", "min_app", "weak_hint"]);
 export const IpoStatusSchema = z.enum(["LIVE", "PRE_APPLY", "UPCOMING", "CLOSED"]);
 
 export const RawIpoRecordSchema = z.object({
   companyName: z.string().min(2),
   boardType: BoardTypeSchema,
+  smeExchange: SmeExchangeSchema.optional(),
   boardTypeConfidence: BoardTypeConfidenceSchema.optional(),
   source: z.string().min(1),
   isAuthoritative: z.boolean().optional(),
@@ -34,13 +36,28 @@ export const RawIpoRecordSchema = z.object({
   registrarUrl: z.string().optional()
 });
 
+export const DailySubscriptionEntrySchema = z.object({
+  dayLabel: z.string().min(1),
+  dateLabel: z.string(),
+  timeLabel: z.string().optional(),
+  qibX: z.number().finite().nonnegative(),
+  niiX: z.number().finite().nonnegative(),
+  bNiiX: z.number().finite().nonnegative(),
+  sNiiX: z.number().finite().nonnegative(),
+  retailX: z.number().finite().nonnegative(),
+  totalX: z.number().finite().nonnegative()
+});
+
 export const RawSubscriptionRecordSchema = z.object({
   companyName: z.string().min(2),
   boardType: BoardTypeSchema,
+  smeExchange: SmeExchangeSchema.optional(),
   source: z.string().min(1),
   isAuthoritative: z.boolean().optional(),
   nseSymbol: z.string().optional(),
+  nseSeries: z.string().optional(),
   investorgainId: z.string().min(1).optional(),
+  subscriptionPagePath: z.string().min(1).optional(),
   qibSubX: z.number().finite().optional(),
   bNiiSubX: z.number().finite().optional(),
   sNiiSubX: z.number().finite().optional(),
@@ -48,11 +65,17 @@ export const RawSubscriptionRecordSchema = z.object({
   retailSubX: z.number().finite().optional(),
   employeeSubX: z.number().finite().optional(),
   totalSubX: z.number().finite().optional(),
+  qibBid: z.number().finite().nonnegative().optional(),
+  niiBid: z.number().finite().nonnegative().optional(),
+  bNiiBid: z.number().finite().nonnegative().optional(),
+  sNiiBid: z.number().finite().nonnegative().optional(),
+  totalBid: z.number().finite().nonnegative().optional(),
   issueSizeCr: z.number().finite().optional(),
   priceHigh: z.number().finite().optional(),
   closeDate: z.string().optional(),
   subUpdatedAtMs: z.number().finite().nonnegative(),
-  hasExplicitTimestamp: z.boolean().optional()
+  hasExplicitTimestamp: z.boolean().optional(),
+  dailySubscriptions: z.array(DailySubscriptionEntrySchema).optional()
 });
 
 export interface ValidationResult<T> {

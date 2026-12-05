@@ -107,27 +107,21 @@ class IpoLiveWidgetProvider : AppWidgetProvider() {
             return merged.filter { IpoFilingVerifier.isVerifiedFiledEntity(it) }
         }
 
-        fun selectTopWidgetIpos(allIpos: List<IpoEntity>): List<IpoEntity> {
+        fun selectTopWidgetIpos(
+            allIpos: List<IpoEntity>,
+            referenceTimeMs: Long = System.currentTimeMillis(),
+        ): List<IpoEntity> {
             val active = allIpos.filter { ipo ->
                 !IpoDateUtils.isListingDateArrived(
                     listingDate = ipo.listingDate,
                     closeDate = ipo.closeDate,
                     status = ipo.status,
+                    referenceTimeMs = referenceTimeMs,
                 )
             }
             val pool = active.ifEmpty { allIpos }
             return pool
-                .sortedWith(
-                    compareBy<IpoEntity> {
-                        when (it.status) {
-                            IpoStatus.LIVE -> 0
-                            IpoStatus.PRE_APPLY -> 1
-                            IpoStatus.UPCOMING -> 2
-                            IpoStatus.CLOSED -> 3
-                        }
-                    }.thenByDescending { it.totalSubX }
-                        .thenByDescending { it.issueSizeCr },
-                )
+                .sortedWith(IpoDateUtils.currentTabComparator(referenceTimeMs))
                 .take(3)
         }
 

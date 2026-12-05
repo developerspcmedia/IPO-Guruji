@@ -395,10 +395,23 @@ object IpoDateUtils {
         return cal.timeInMillis
     }
 
+    const val CURRENT_RANK_ALLOTMENT: Int = 0
+    const val CURRENT_RANK_BIDDING_OPEN: Int = 1
+    const val CURRENT_RANK_OTHER: Int = 2
+    private const val LISTING_CUTOFF_HOUR_IST: Int = 10
+    private const val ONE_HOUR_MS: Long = 3_600_000L
+
+    private fun isAtOrAfterListingCutoffIst(referenceTimeMs: Long): Boolean {
+        val todayStartMs = startOfDayMs(referenceTimeMs)
+        return referenceTimeMs >= todayStartMs + (LISTING_CUTOFF_HOUR_IST * ONE_HOUR_MS)
+    }
+
     /**
-     * Returns true ONLY when the IPO's listing date has arrived (listingDate <= today),
-     * or when listingDate is missing and today is AFTER the expected T+3 working-day listing date
-     * (skipping Saturday and Sunday in IST).
+     * Returns true ONLY when the IPO's listing date has arrived:
+     * - listingDate is before today (IST), OR
+     * - listingDate is today and the current IST time is 10:00 AM or later, OR
+     * - listingDate is missing and today is AFTER the expected T+3 working-day listing date
+     *   (skipping Saturday and Sunday in IST).
      */
     fun isListingDateArrived(
         listingDate: String,
@@ -409,7 +422,7 @@ object IpoDateUtils {
         val today = startOfDayMs(referenceTimeMs)
         val listMs = parseFlexibleDateMs(listingDate, referenceTimeMs)
         if (listMs != null) {
-            return listMs <= today
+            return listMs < today || (listMs == today && isAtOrAfterListingCutoffIst(referenceTimeMs))
         }
         val closeMs = parseFlexibleDateMs(closeDate, referenceTimeMs)
         if (closeMs != null) {
@@ -417,6 +430,89 @@ object IpoDateUtils {
             return today > expectedListingMs
         }
         return status == IpoStatus.CLOSED
+    }
+
+    /**
+     * Group rank for Current IPO ordering:
+     * - 0 ([CURRENT_RANK_ALLOTMENT]): Allotment phase (closed, awaiting listing before 10:00 AM IST on listing day)
+     * - 1 ([CURRENT_RANK_BIDDING_OPEN]): Open for bidding today
+     * - 2 ([CURRENT_RANK_OTHER]): Anything else
+     */
+    fun currentTabGroupRank(
+        ipo: IpoEntity,
+        referenceTimeMs: Long = System.currentTimeMillis(),
+    ): Int {
+        if (isInAllotmentPhase(
+                closeDate = ipo.closeDate,
+                listingDate = ipo.listingDate,
+                status = ipo.status,
+                referenceTimeMs = referenceTimeMs,
+            )
+        ) {
+            return CURRENT_RANK_ALLOTMENT
+        }
+        if (isBiddingOpenToday(
+                openDate = ipo.openDate,
+                closeDate = ipo.closeDate,
+                listingDate = ipo.listingDate,
+                status = ipo.status,
+                referenceTimeMs = referenceTimeMs,
+            )
+        ) {
+            return CURRENT_RANK_BIDDING_OPEN
+        }
+        return CURRENT_RANK_OTHER
+    }
+
+    /**
+     * Shared comparator for Current IPO lists (board Current tab default order, home widget,
+     * compare picker):
+     * 1. Allotment-phase IPOs first (rank 0): nearest listingDate first, then closeDate, then sortOrder.
+     * 2. Bidding-open IPOs next (rank 1): closing soonest (closeDate) first, then sortOrder.
+     * 3. Anything else (rank 2): nearest listingDate or closeDate first, then sortOrder.
+     */
+    fun currentTabComparator(
+        referenceTimeMs: Long = System.currentTimeMillis(),
+    ): Comparator<IpoEntity> = Comparator { a, b ->
+        val rankA = currentTabGroupRank(a, referenceTimeMs)
+        val rankB = currentTabGroupRank(b, referenceTimeMs)
+        if (rankA != rankB) return@Comparator rankA.compareTo(rankB)
+
+        when (rankA) {
+            CURRENT_RANK_ALLOTMENT -> {
+                val listA = parseFlexibleDateMs(a.listingDate, referenceTimeMs) ?: Long.MAX_VALUE
+                val listB = parseFlexibleDateMs(b.listingDate, referenceTimeMs) ?: Long.MAX_VALUE
+                val listCmp = listA.compareTo(listB)
+                if (listCmp != 0) return@Comparator listCmp
+
+                val closeA = parseFlexibleDateMs(a.closeDate, referenceTimeMs) ?: Long.MAX_VALUE
+                val closeB = parseFlexibleDateMs(b.closeDate, referenceTimeMs) ?: Long.MAX_VALUE
+                val closeCmp = closeA.compareTo(closeB)
+                if (closeCmp != 0) return@Comparator closeCmp
+
+                a.sortOrder.compareTo(b.sortOrder)
+            }
+            CURRENT_RANK_BIDDING_OPEN -> {
+                val closeA = parseFlexibleDateMs(a.closeDate, referenceTimeMs) ?: Long.MAX_VALUE
+                val closeB = parseFlexibleDateMs(b.closeDate, referenceTimeMs) ?: Long.MAX_VALUE
+                val closeCmp = closeA.compareTo(closeB)
+                if (closeCmp != 0) return@Comparator closeCmp
+
+                a.sortOrder.compareTo(b.sortOrder)
+            }
+            else -> {
+                val dateA = parseFlexibleDateMs(a.listingDate, referenceTimeMs)
+                    ?: parseFlexibleDateMs(a.closeDate, referenceTimeMs)
+                    ?: Long.MAX_VALUE
+                val dateB = parseFlexibleDateMs(b.listingDate, referenceTimeMs)
+                    ?: parseFlexibleDateMs(b.closeDate, referenceTimeMs)
+                    ?: Long.MAX_VALUE
+                val dateCmp = dateA.compareTo(dateB)
+                if (dateCmp != 0) return@Comparator dateCmp
+
+                a.sortOrder.compareTo(b.sortOrder)
+            }
+        }
     }
 
     /**

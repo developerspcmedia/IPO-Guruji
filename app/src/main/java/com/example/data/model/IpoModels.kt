@@ -39,6 +39,7 @@ data class DaySubscription(
     val dateLabel: String = "",
     val bNiiX: Double = 0.0,
     val sNiiX: Double = 0.0,
+    val timeLabel: String = "",
 )
 
 @Serializable
@@ -112,6 +113,40 @@ data class IpoEntity(
 ) {
     val minInvestment: Int
         get() = priceHigh * lotSize
+
+    val hasSubscriptionData: Boolean
+        get() = totalSubX > 0.0 ||
+            qibSubX > 0.0 ||
+            bNiiSubX > 0.0 ||
+            sNiiSubX > 0.0 ||
+            retailSubX > 0.0 ||
+            employeeSubX > 0.0 ||
+            dailySubscriptions.any { it.totalX > 0.0 || it.qibX > 0.0 || it.niiX > 0.0 || it.retailX > 0.0 }
+
+    fun isClosedOrListed(nowMs: Long = System.currentTimeMillis()): Boolean {
+        val isListed = IpoDateUtils.isListingDateArrived(
+            listingDate = listingDate,
+            closeDate = closeDate,
+            status = status,
+            referenceTimeMs = nowMs,
+        )
+        if (isListed) return true
+        val isAllotmentPhase = IpoDateUtils.isInAllotmentPhase(
+            closeDate = closeDate,
+            listingDate = listingDate,
+            status = status,
+            referenceTimeMs = nowMs,
+        )
+        if (isAllotmentPhase) return true
+        val isBiddingOpen = IpoDateUtils.isBiddingOpenToday(
+            openDate = openDate,
+            closeDate = closeDate,
+            listingDate = listingDate,
+            status = status,
+            referenceTimeMs = nowMs,
+        )
+        return !isBiddingOpen && status == IpoStatus.CLOSED
+    }
 
     val niiCombinedSubX: Double
         get() = dailySubscriptions.lastOrNull()?.niiX?.takeIf { it > 0.0 }

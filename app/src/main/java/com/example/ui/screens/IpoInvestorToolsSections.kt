@@ -298,16 +298,11 @@ fun FreshVsOfsVisualBarCard(
     } ?: return
 
     val marketColors = LocalMarketColors.current
-    val verdictBg = if (breakdown.isBullishSignal) {
-        marketColors.bullishContainer
-    } else {
-        marketColors.smeContainer
-    }
-    val verdictFg = if (breakdown.isBullishSignal) {
-        marketColors.bullish
-    } else {
-        marketColors.smeBadge
-    }
+    val freshTone = MaterialTheme.colorScheme.onSurface
+    val ofsTone = MaterialTheme.colorScheme.onSurfaceVariant
+    val ofsBarTone = ofsTone.copy(alpha = 0.55f)
+    val verdictBg = MaterialTheme.colorScheme.surfaceVariant
+    val verdictFg = MaterialTheme.colorScheme.onSurface
 
     InvestorToolCard(
         title = "Fresh Issue vs OFS Split",
@@ -328,7 +323,7 @@ fun FreshVsOfsVisualBarCard(
             }
         },
     ) {
-        // Proportional visual split bar
+        // Proportional monochrome visual split bar
         val freshWeight = (breakdown.freshPercent / 100.0).toFloat().coerceIn(0f, 1f)
         val ofsWeight = (1f - freshWeight).coerceIn(0f, 1f)
         Row(
@@ -343,7 +338,7 @@ fun FreshVsOfsVisualBarCard(
                     modifier = Modifier
                         .weight(freshWeight)
                         .fillMaxHeight()
-                        .background(marketColors.bullish),
+                        .background(freshTone),
                 )
             }
             if (ofsWeight > 0.005f) {
@@ -351,7 +346,7 @@ fun FreshVsOfsVisualBarCard(
                     modifier = Modifier
                         .weight(ofsWeight)
                         .fillMaxHeight()
-                        .background(marketColors.smeBadge),
+                        .background(ofsBarTone),
                 )
             }
         }
@@ -371,7 +366,7 @@ fun FreshVsOfsVisualBarCard(
                         modifier = Modifier
                             .size(9.dp)
                             .clip(RoundedCornerShape(3.dp))
-                            .background(marketColors.bullish),
+                            .background(freshTone),
                     )
                     Text(
                         text = "Fresh Issue",
@@ -386,7 +381,7 @@ fun FreshVsOfsVisualBarCard(
                         fontSize = MaterialTheme.typography.titleSmall.fontSize,
                         fontWeight = FontWeight.Bold,
                     ),
-                    color = marketColors.bullish,
+                    color = freshTone,
                 )
             }
 
@@ -402,7 +397,7 @@ fun FreshVsOfsVisualBarCard(
                         modifier = Modifier
                             .size(9.dp)
                             .clip(RoundedCornerShape(3.dp))
-                            .background(marketColors.smeBadge),
+                            .background(ofsBarTone),
                     )
                     Text(
                         text = "Offer for Sale (OFS)",
@@ -417,7 +412,7 @@ fun FreshVsOfsVisualBarCard(
                         fontSize = MaterialTheme.typography.titleSmall.fontSize,
                         fontWeight = FontWeight.Bold,
                     ),
-                    color = if (breakdown.ofsCr > 0.0) marketColors.smeBadge else marketColors.mutedText,
+                    color = if (breakdown.ofsCr > 0.0) ofsTone else marketColors.mutedText,
                 )
             }
         }

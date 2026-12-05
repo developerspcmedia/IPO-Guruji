@@ -79,6 +79,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.ads.AdBannerSlot
 import com.example.ads.BannerAdPlacement
@@ -88,7 +89,6 @@ import com.example.data.model.IpoEntity
 import com.example.ui.components.FinancialBarChart
 import com.example.ui.components.GlassCircleIconButton
 import com.example.ui.components.ShareIpoBottomSheet
-import com.example.ui.components.formatAllotmentOdds
 import com.example.ui.components.formatCompactApps
 import com.example.ui.components.formatCount
 import com.example.ui.components.formatCrores
@@ -407,58 +407,7 @@ fun IpoDetailScreen(
                     IpoScheduleTimelineCard(ipo = ipo)
                 }
 
-                // 2b. Private Instant Allotment Alert Action Card
-                item(key = "ipo_track_allotment_cta") {
-                    Surface(
-                        onClick = { onTrackAllotment(ipo.id) },
-                        shape = MaterialTheme.shapes.large,
-                        color = glass.cardFill,
-                        border = glassBorderStroke(
-                            glass = glass,
-                            width = 1.dp,
-                            accentTint = MaterialTheme.colorScheme.primary,
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("detail_track_allotment_btn"),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.NotificationsActive,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(22.dp),
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Get Instant Allotment Alert",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                                Text(
-                                    text = "PAN profiles are saved only on your device. When you check allotment, your PAN is sent to the IPO registrar's website to fetch the result.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = marketColors.mutedText,
-                                )
-                            }
-                            Text(
-                                text = "Setup →",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-                }
-
-                // 3. Detail Section Filter Tabs
+                // 2. Detail Section Filter Tabs (directly below IPO Schedule)
                 item(key = "detail_tabs") {
                     DetailTabSwitcher(
                         selectedTab = selectedTab,
@@ -468,23 +417,11 @@ fun IpoDetailScreen(
 
                 when (selectedTab) {
                     DetailTab.ALL -> {
-                        if (BuildConfig.AI_SUMMARY_ENABLED) {
-                            item(key = "ai_ipo_analyst") {
-                                IpoAiInsightCard(
-                                    ipo = ipo,
-                                    aiState = aiState,
-                                    onAskQuestion = onAskIpoAi,
-                                    onClearResponse = onClearAiResponse,
-                                )
-                            }
+                        item(key = "ipo_details_breakdown") {
+                            IpoDetailsBreakdownCard(ipo = ipo)
                         }
-                        item(key = "smart_ipo_alerts") {
-                            SmartIpoAlertsCard(
-                                ipo = ipo,
-                                isDay3ReminderEnabled = isDay3ReminderEnabled,
-                                onToggleDay3Reminder = onToggleDay3Reminder,
-                                onCompareIpo = { onCompareIpo(ipo.id) },
-                            )
+                        item(key = "fresh_vs_ofs") {
+                            FreshVsOfsVisualBarCard(ipo = ipo)
                         }
                         item(key = "live_subscription") {
                             LiveSubscriptionCard(
@@ -498,25 +435,19 @@ fun IpoDetailScreen(
                                 onVerifySubscriptionOnline = openVerifySubscriptionWeb,
                             )
                         }
-                        item(key = "allotment_odds") {
-                            AllotmentProbabilityCard(ipo = ipo)
+                        item(key = "sub_daily") {
+                            DailySubscriptionTableCard(ipo = ipo)
                         }
-                        item(key = "fresh_vs_ofs") {
-                            FreshVsOfsVisualBarCard(ipo = ipo)
+                        item(key = "app_breakup") {
+                            ApplicationBreakupCard(ipo = ipo)
                         }
-                        item(key = "ipo_details_breakdown") {
-                            IpoDetailsBreakdownCard(ipo = ipo)
-                        }
-                        item(key = "category_lot_tiers") {
-                            CategoryLotTiersCard(
-                                ipo = ipo,
-                                onApplyLots = onUpdateLots,
-                            )
-                        }
-                        // Applications Reserved + Auto-hiding Middle Mobile Banner Ad (0dp gap when unfilled)
-                        item(key = "applications_reserved_and_middle_ad") {
+                        // Retail, S-HNI & Big HNI Lot Size + Auto-hiding Middle Mobile Banner Ad (0dp gap when unfilled)
+                        item(key = "category_lot_tiers_and_middle_ad") {
                             Column(modifier = Modifier.fillMaxWidth()) {
-                                ApplicationsReservedCard(ipo = ipo)
+                                CategoryLotTiersCard(
+                                    ipo = ipo,
+                                    onApplyLots = onUpdateLots,
+                                )
                                 AdBannerSlot(
                                     placement = BannerAdPlacement.SECONDARY,
                                     onAdImpression = onAdImpression,
@@ -527,17 +458,37 @@ fun IpoDetailScreen(
                                 )
                             }
                         }
+                        if (BuildConfig.AI_SUMMARY_ENABLED) {
+                            item(key = "ai_ipo_analyst") {
+                                IpoAiInsightCard(
+                                    ipo = ipo,
+                                    aiState = aiState,
+                                    onAskQuestion = onAskIpoAi,
+                                    onClearResponse = onClearAiResponse,
+                                )
+                            }
+                        }
+                        item(key = "ipo_track_allotment_cta") {
+                            InstantAllotmentAlertCard(
+                                onClick = { onTrackAllotment(ipo.id) },
+                            )
+                        }
+                        item(key = "smart_ipo_alerts") {
+                            SmartIpoAlertsCard(
+                                ipo = ipo,
+                                isDay3ReminderEnabled = isDay3ReminderEnabled,
+                                onToggleDay3Reminder = onToggleDay3Reminder,
+                                onCompareIpo = { onCompareIpo(ipo.id) },
+                            )
+                        }
+                        item(key = "allotment_odds") {
+                            AllotmentProbabilityCard(ipo = ipo)
+                        }
                         item(key = "lot_calculator") {
                             LotCalculatorCard(
                                 ipo = ipo,
                                 onUpdateLots = onUpdateLots,
                             )
-                        }
-                        item(key = "sub_daily") {
-                            DailySubscriptionTableCard(ipo = ipo)
-                        }
-                        item(key = "app_breakup") {
-                            ApplicationBreakupCard(ipo = ipo)
                         }
                         item(key = "val_ratios") {
                             ValuationRatiosCard(ipo = ipo)
@@ -547,9 +498,6 @@ fun IpoDetailScreen(
                         }
                         item(key = "fin_table") {
                             FinancialStatementTableCard(ipo = ipo)
-                        }
-                        item(key = "reservation_category") {
-                            ReservationCategoryWiseCard(ipo = ipo)
                         }
                         item(key = "company_overview") {
                             CompanyOverviewCard(ipo = ipo)
@@ -579,29 +527,18 @@ fun IpoDetailScreen(
                                 )
                             }
                         }
-                        item(key = "smart_ipo_alerts") {
-                            SmartIpoAlertsCard(
-                                ipo = ipo,
-                                isDay3ReminderEnabled = isDay3ReminderEnabled,
-                                onToggleDay3Reminder = onToggleDay3Reminder,
-                                onCompareIpo = { onCompareIpo(ipo.id) },
-                            )
+                        item(key = "ipo_details_breakdown") {
+                            IpoDetailsBreakdownCard(ipo = ipo)
                         }
                         item(key = "fresh_vs_ofs") {
                             FreshVsOfsVisualBarCard(ipo = ipo)
                         }
-                        item(key = "ipo_details_breakdown") {
-                            IpoDetailsBreakdownCard(ipo = ipo)
-                        }
-                        item(key = "category_lot_tiers") {
-                            CategoryLotTiersCard(
-                                ipo = ipo,
-                                onApplyLots = onUpdateLots,
-                            )
-                        }
-                        item(key = "applications_reserved_and_middle_ad") {
+                        item(key = "category_lot_tiers_and_middle_ad") {
                             Column(modifier = Modifier.fillMaxWidth()) {
-                                ApplicationsReservedCard(ipo = ipo)
+                                CategoryLotTiersCard(
+                                    ipo = ipo,
+                                    onApplyLots = onUpdateLots,
+                                )
                                 AdBannerSlot(
                                     placement = BannerAdPlacement.SECONDARY,
                                     onAdImpression = onAdImpression,
@@ -611,6 +548,19 @@ fun IpoDetailScreen(
                                     containerTag = "detail_middle_banner_container",
                                 )
                             }
+                        }
+                        item(key = "ipo_track_allotment_cta") {
+                            InstantAllotmentAlertCard(
+                                onClick = { onTrackAllotment(ipo.id) },
+                            )
+                        }
+                        item(key = "smart_ipo_alerts") {
+                            SmartIpoAlertsCard(
+                                ipo = ipo,
+                                isDay3ReminderEnabled = isDay3ReminderEnabled,
+                                onToggleDay3Reminder = onToggleDay3Reminder,
+                                onCompareIpo = { onCompareIpo(ipo.id) },
+                            )
                         }
                         item(key = "lot_calculator") {
                             LotCalculatorCard(
@@ -646,8 +596,8 @@ fun IpoDetailScreen(
                                 onVerifySubscriptionOnline = openVerifySubscriptionWeb,
                             )
                         }
-                        item(key = "allotment_odds") {
-                            AllotmentProbabilityCard(ipo = ipo)
+                        item(key = "sub_daily") {
+                            DailySubscriptionTableCard(ipo = ipo)
                         }
                         item(key = "app_breakup_and_middle_ad") {
                             Column(modifier = Modifier.fillMaxWidth()) {
@@ -662,11 +612,8 @@ fun IpoDetailScreen(
                                 )
                             }
                         }
-                        item(key = "sub_daily") {
-                            DailySubscriptionTableCard(ipo = ipo)
-                        }
-                        item(key = "reservation_category") {
-                            ReservationCategoryWiseCard(ipo = ipo)
+                        item(key = "allotment_odds") {
+                            AllotmentProbabilityCard(ipo = ipo)
                         }
                     }
 
@@ -907,17 +854,87 @@ private fun DetailTabSwitcher(
 }
 
 @Composable
+private fun InstantAllotmentAlertCard(
+    onClick: () -> Unit,
+) {
+    val marketColors = LocalMarketColors.current
+    val glass = LocalGlassStyle.current
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.large,
+        color = glass.cardFill,
+        border = glassBorderStroke(
+            glass = glass,
+            width = 1.dp,
+            accentTint = MaterialTheme.colorScheme.primary,
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("detail_track_allotment_btn"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.NotificationsActive,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Get Instant Allotment Alert",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = "PAN profiles are saved only on your device. When you check allotment, your PAN is sent to the IPO registrar's website to fetch the result.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = marketColors.mutedText,
+                )
+            }
+            Text(
+                text = "Setup →",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+}
+
+@Composable
 private fun CategoryLotTiersCard(
     ipo: IpoEntity,
     onApplyLots: (Int) -> Unit,
 ) {
     val marketColors = LocalMarketColors.current
-    val tiers = ipo.categoryLotTiers
+    val tiers = remember(ipo.id, ipo.lotSize, ipo.priceHigh, ipo.boardType) {
+        ipo.categoryLotTiers
+            .filter { it.id == "retail_min" || it.id == "shni_min" || it.id == "bhni_min" }
+            .map { tier ->
+                when (tier.id) {
+                    "retail_min" -> tier.copy(categoryLabel = "Retail", limitHint = "≤ ₹2 Lakh")
+                    "shni_min" -> tier.copy(categoryLabel = "S-HNI", limitHint = "> ₹2 Lakh")
+                    "bhni_min" -> tier.copy(categoryLabel = "Big HNI", limitHint = "> ₹10 Lakh")
+                    else -> tier
+                }
+            }
+    }
     val isSme = ipo.boardType == BoardType.SME
 
     SectionCard(title = "Retail, S-HNI & Big HNI Lot Size") {
         Text(
-            text = "Minimum & maximum application lots, shares, and total amount at upper cut-off ₹${ipo.priceHigh}. Tap any tier to load into the calculator.",
+            text = if (ipo.priceHigh > 0) {
+                "Application lot size, shares, and total amount at upper cut-off ₹${ipo.priceHigh}. Tap any category to load into the calculator."
+            } else {
+                "Application lot size, shares, and total amount (Price band TBA). Tap any category to load into the calculator."
+            },
             style = MaterialTheme.typography.bodySmall,
             color = marketColors.mutedText,
         )
@@ -1051,11 +1068,7 @@ private fun CategoryLotTiersCard(
                         .padding(top = 2.dp),
                 )
                 Text(
-                    text = if (isSme) {
-                        "Retail participants invest up to ₹2L (1 lot = ${ipo.lotSize} shares, ${formatRupees(ipo.minInvestment)}). Bids between ₹2L–₹10L qualify under S-HNI (${ipo.sHniMinLots}–${ipo.sHniMaxLots} lots) and above ₹10L qualify under Big HNI (${ipo.bHniMinLots}+ lots)."
-                    } else {
-                        "Retail participants can apply for 1 to ${ipo.retailMaxLots} lots (up to ₹2L) with cut-off & lottery allotment. S-HNI covers ${ipo.sHniMinLots}–${ipo.sHniMaxLots} lots (₹2L–₹10L) and Big HNI starts at ${ipo.bHniMinLots} lots (> ₹10L)."
-                    },
+                    text = "Retail bids start at 1 lot (${ipo.lotSize} shares, ${formatRupees(ipo.minInvestment)}). S-HNI starts at ${ipo.sHniMinLots} lots (> ₹2L) and Big HNI starts at ${ipo.bHniMinLots} lots (> ₹10L).",
                     style = MaterialTheme.typography.bodySmall,
                     color = marketColors.mutedText,
                 )
@@ -1248,7 +1261,7 @@ private fun LotCalculatorCard(
                     color = marketColors.mutedText,
                 )
                 Text(
-                    text = if (ipo.priceHigh > 0) formatRupees(ipo.priceHigh) else "TBA",
+                    text = if (ipo.priceHigh > 0) formatRupees(ipo.priceHigh) else "Price band TBA",
                     style = MonoNumericStyle.copy(
                         fontSize = MaterialTheme.typography.titleLarge.fontSize,
                         fontWeight = FontWeight.Bold,
@@ -1361,7 +1374,7 @@ private fun ApplicationBreakupCard(ipo: IpoEntity) {
                 text = if (hasLiveCounts) {
                     "Live exchange application counts synced from NSE/BSE & exchange trackers across investor categories."
                 } else {
-                    "Estimated reserved applications, received bids, and allotment odds from SEBI quota rules (live exchange counts pending)."
+                    "Estimated reserved applications, received bids, and subscription times from SEBI quota rules (live exchange counts pending)."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = marketColors.mutedText,
@@ -1398,8 +1411,8 @@ private fun ApplicationBreakupCard(ipo: IpoEntity) {
                     modifier = Modifier.weight(1f),
                 )
                 BreakupMetricBox(
-                    label = "Retail Odds",
-                    value = retailRow?.let { formatAllotmentOdds(it.subscriptionX) } ?: "—",
+                    label = "Retail Times",
+                    value = retailRow?.let { formatSubX(it.subscriptionX) } ?: "—",
                     highlighted = (retailRow?.subscriptionX ?: 0.0) > 0.0,
                     modifier = Modifier.weight(1f),
                 )
@@ -1414,7 +1427,7 @@ private fun ApplicationBreakupCard(ipo: IpoEntity) {
                 TableHeaderCell("Category", Modifier.weight(1.25f))
                 TableHeaderCell("Reserved", Modifier.weight(0.95f), TextAlign.End)
                 TableHeaderCell("Applied", Modifier.weight(0.95f), TextAlign.End)
-                TableHeaderCell("Chance", Modifier.weight(0.95f), TextAlign.End)
+                TableHeaderCell("Times", Modifier.weight(0.95f), TextAlign.End)
             }
             Spacer(modifier = Modifier.height(6.dp))
             HorizontalDivider(color = marketColors.border)
@@ -1470,13 +1483,13 @@ private fun ApplicationBreakupCard(ipo: IpoEntity) {
                         modifier = Modifier.weight(0.95f),
                     )
                     Text(
-                        text = formatAllotmentOdds(row.subscriptionX),
+                        text = formatSubX(row.subscriptionX),
                         style = MonoNumericStyle.copy(
                             fontSize = MaterialTheme.typography.bodySmall.fontSize,
                             fontWeight = FontWeight.Bold,
                         ),
                         textAlign = TextAlign.End,
-                        color = if (row.subscriptionX in 0.01..1.0) marketColors.bullish else MaterialTheme.colorScheme.onSurface,
+                        color = if (row.subscriptionX > 0.0) MaterialTheme.colorScheme.onSurface else marketColors.mutedText,
                         modifier = Modifier.weight(0.95f),
                     )
                 }
@@ -1574,6 +1587,9 @@ private fun DailySubscriptionTableCard(ipo: IpoEntity) {
     val marketColors = LocalMarketColors.current
     val glass = LocalGlassStyle.current
 
+    val isEodSubtitle = ipo.isClosedOrListed() ||
+        ipo.dailySubscriptions.lastOrNull()?.timeLabel.equals("05:00 PM", ignoreCase = true)
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -1611,104 +1627,319 @@ private fun DailySubscriptionTableCard(ipo: IpoEntity) {
             }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Day 1 / Day 2 / Day 3 progression across QIB, bNII, sNII, Retail & Total",
+                text = if (isEodSubtitle) {
+                    "Updated at End of the Day"
+                } else {
+                    "Updated live • Day-by-day demand"
+                },
                 style = MaterialTheme.typography.labelSmall,
                 color = marketColors.mutedText,
             )
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             if (ipo.dailySubscriptions.isEmpty()) {
+                val emptyDailyText = if (ipo.isClosedOrListed() && !ipo.hasSubscriptionData) {
+                    "Final subscription was not tracked for this IPO"
+                } else if (ipo.isClosedOrListed()) {
+                    "Day-by-day breakdown is not available for this closed IPO."
+                } else {
+                    "Bidding opens on ${ipo.openDate}. Day-by-day QIB, NII (bHNI/sHNI), and Retail demand will appear here once exchange bidding begins."
+                }
                 Text(
-                    text = "Bidding opens on ${ipo.openDate}. Day-by-day QIB, bNII, sNII, and Retail demand will appear here once exchange bidding begins.",
+                    text = emptyDailyText,
                     style = MaterialTheme.typography.bodyMedium,
                     color = marketColors.mutedText,
                 )
             } else {
-                val hScrollState = rememberScrollState()
-                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                    val tableWidth = if (maxWidth > 432.dp) maxWidth else 432.dp
+                // Header band — 5 balanced columns fitting phone width with zero horizontal scroll
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "As on",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = marketColors.mutedText,
+                        textAlign = TextAlign.Start,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1.16f),
+                    )
+                    Text(
+                        text = "QIB",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        modifier = Modifier.weight(0.84f),
+                    )
                     Column(
+                        modifier = Modifier.weight(1.56f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = "NII",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier
+                                .fillMaxWidth(0.88f)
+                                .padding(vertical = 3.dp),
+                            thickness = 0.6.dp,
+                            color = marketColors.border.copy(alpha = 0.7f),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "bHNI",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                fontWeight = FontWeight.Medium,
+                                color = marketColors.mutedText,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("daily_sub_header_bnii"),
+                            )
+                            Text(
+                                text = "sHNI",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                fontWeight = FontWeight.Medium,
+                                color = marketColors.mutedText,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("daily_sub_header_snii"),
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Retail",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        modifier = Modifier.weight(0.84f),
+                    )
+                    Text(
+                        text = "Total",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.End,
+                        maxLines = 1,
+                        modifier = Modifier.weight(0.90f),
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                ipo.dailySubscriptions.forEachIndexed { idx, day ->
+                    val isLatest = idx == ipo.dailySubscriptions.lastIndex
+                    val hasSplit = day.bNiiX > 0.0 || day.sNiiX > 0.0
+                    val overallNii = if (day.niiX > 0.0) {
+                        day.niiX
+                    } else if (hasSplit) {
+                        ((day.bNiiX * 2.0) + day.sNiiX) / 3.0
+                    } else {
+                        0.0
+                    }
+                    val showDashAfterDay = day.dateLabel.isNotBlank() || day.timeLabel.isNotBlank()
+
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(hScrollState),
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(
+                                if (isLatest) {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f)
+                                } else {
+                                    Color.Transparent
+                                },
+                            )
+                            .padding(horizontal = 8.dp, vertical = 10.dp)
+                            .testTag("daily_sub_row_$idx"),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(modifier = Modifier.width(tableWidth)) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
-                                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                TableHeaderCell("Day / Date", Modifier.weight(1.25f))
-                                TableHeaderCell("QIB", Modifier.weight(0.85f), TextAlign.End)
-                                TableHeaderCell(
-                                    "bNII",
-                                    Modifier.weight(0.85f).testTag("daily_sub_header_bnii"),
-                                    TextAlign.End,
+                        // Col 1: As on (3-line stack: Day N -, DD-MM-YY, hh:mm AM/PM)
+                        Column(
+                            modifier = Modifier.weight(1.16f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = day.dayLabel,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                    fontWeight = if (isLatest) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = if (isLatest) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
-                                TableHeaderCell(
-                                    "sNII",
-                                    Modifier.weight(0.85f).testTag("daily_sub_header_snii"),
-                                    TextAlign.End,
-                                )
-                                TableHeaderCell("Retail", Modifier.weight(0.85f), TextAlign.End)
-                                TableHeaderCell("Total", Modifier.weight(0.95f), TextAlign.End)
+                                if (showDashAfterDay) {
+                                    Text(
+                                        text = " -",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                        fontWeight = if (isLatest) FontWeight.Bold else FontWeight.SemiBold,
+                                        color = if (isLatest) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                        maxLines = 1,
+                                    )
+                                }
                             }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            ipo.dailySubscriptions.forEachIndexed { idx, day ->
-                                val isLatest = idx == ipo.dailySubscriptions.lastIndex
-                                val resolvedBNii = if (day.bNiiX > 0.0) day.bNiiX else day.niiX
-                                val resolvedSNii = if (day.sNiiX > 0.0) day.sNiiX else day.niiX
-                                Row(
+                            if (day.dateLabel.isNotBlank()) {
+                                Text(
+                                    text = day.dateLabel,
+                                    style = MonoNumericStyle.copy(fontSize = 11.sp),
+                                    color = marketColors.mutedText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (day.timeLabel.isNotBlank()) {
+                                Text(
+                                    text = day.timeLabel,
+                                    style = MonoNumericStyle.copy(fontSize = 10.sp),
+                                    color = marketColors.mutedText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+
+                        // Col 2: QIB
+                        Text(
+                            text = formatSubX(day.qibX),
+                            style = MonoNumericStyle.copy(
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(0.84f),
+                        )
+
+                        // Col 3: Stacked NII (overall NII on top, divider, bHNI & sHNI below)
+                        Column(
+                            modifier = Modifier.weight(1.56f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = formatSubX(overallNii),
+                                style = MonoNumericStyle.copy(
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (hasSplit) {
+                                HorizontalDivider(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(
-                                            if (isLatest) {
-                                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
-                                            } else {
-                                                Color.Transparent
-                                            },
-                                        )
-                                        .padding(horizontal = 8.dp, vertical = 9.dp)
-                                        .testTag("daily_sub_row_$idx"),
+                                        .fillMaxWidth(0.88f)
+                                        .padding(vertical = 3.dp),
+                                    thickness = 0.6.dp,
+                                    color = marketColors.border.copy(alpha = 0.6f),
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Column(modifier = Modifier.weight(1.25f)) {
-                                        Text(
-                                            text = day.dayLabel,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = if (isLatest) FontWeight.Bold else FontWeight.SemiBold,
-                                            color = if (isLatest) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        if (day.dateLabel.isNotBlank()) {
-                                            Text(
-                                                text = day.dateLabel,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = marketColors.mutedText,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    }
-                                    TableValueCell(formatSubX(day.qibX), Modifier.weight(0.85f))
-                                    TableValueCell(formatSubX(resolvedBNii), Modifier.weight(0.85f))
-                                    TableValueCell(formatSubX(resolvedSNii), Modifier.weight(0.85f))
-                                    TableValueCell(formatSubX(day.retailX), Modifier.weight(0.85f))
-                                    TableValueCell(formatSubX(day.totalX), Modifier.weight(0.95f), highlight = true)
-                                }
-                                if (idx < ipo.dailySubscriptions.lastIndex) {
-                                    HorizontalDivider(
-                                        color = marketColors.border.copy(alpha = 0.5f),
-                                        thickness = 0.6.dp,
+                                    Text(
+                                        text = formatSubX(day.bNiiX),
+                                        style = MonoNumericStyle.copy(
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Normal,
+                                        ),
+                                        color = marketColors.mutedText,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        text = formatSubX(day.sNiiX),
+                                        style = MonoNumericStyle.copy(
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Normal,
+                                        ),
+                                        color = marketColors.mutedText,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
                                     )
                                 }
                             }
                         }
+
+                        // Col 4: Retail
+                        Text(
+                            text = formatSubX(day.retailX),
+                            style = MonoNumericStyle.copy(
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(0.84f),
+                        )
+
+                        // Col 5: Total
+                        Text(
+                            text = formatSubX(day.totalX),
+                            style = MonoNumericStyle.copy(
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = MaterialTheme.colorScheme.primary,
+                            textAlign = TextAlign.End,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(0.90f),
+                        )
+                    }
+
+                    if (idx < ipo.dailySubscriptions.lastIndex) {
+                        HorizontalDivider(
+                            color = marketColors.border.copy(alpha = 0.5f),
+                            thickness = 0.6.dp,
+                        )
                     }
                 }
             }

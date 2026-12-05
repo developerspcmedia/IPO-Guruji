@@ -345,40 +345,7 @@ class IpoBoardViewModel(
         }.let { list ->
             when (filters.boardSort) {
                 BoardSortMode.DEFAULT -> when (filters.timeline) {
-                    BoardTimelineTab.CURRENT -> list.sortedWith(
-                        compareBy<IpoEntity> { ipo ->
-                            val isOpenNow = IpoDateUtils.isBiddingOpenToday(
-                                openDate = ipo.openDate,
-                                closeDate = ipo.closeDate,
-                                listingDate = ipo.listingDate,
-                                status = ipo.status,
-                            )
-                            val inAllotment = IpoDateUtils.isInAllotmentPhase(
-                                closeDate = ipo.closeDate,
-                                listingDate = ipo.listingDate,
-                                status = ipo.status,
-                            )
-                            when {
-                                isOpenNow -> 0
-                                inAllotment -> 1
-                                else -> 2
-                            }
-                        }.thenBy { ipo ->
-                            val isOpenNow = IpoDateUtils.isBiddingOpenToday(
-                                openDate = ipo.openDate,
-                                closeDate = ipo.closeDate,
-                                listingDate = ipo.listingDate,
-                                status = ipo.status,
-                            )
-                            if (isOpenNow) {
-                                IpoDateUtils.parseFlexibleDateMs(ipo.closeDate) ?: Long.MAX_VALUE
-                            } else {
-                                IpoDateUtils.parseFlexibleDateMs(ipo.listingDate)
-                                    ?: IpoDateUtils.parseFlexibleDateMs(ipo.closeDate)
-                                    ?: Long.MAX_VALUE
-                            }
-                        }.thenBy { it.sortOrder },
-                    )
+                    BoardTimelineTab.CURRENT -> list.sortedWith(IpoDateUtils.currentTabComparator())
                     BoardTimelineTab.UPCOMING -> list.sortedWith(
                         compareBy<IpoEntity> { ipo ->
                             IpoDateUtils.parseFlexibleDateMs(ipo.openDate) ?: Long.MAX_VALUE

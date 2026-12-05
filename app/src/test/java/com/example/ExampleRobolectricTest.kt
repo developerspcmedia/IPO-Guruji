@@ -725,7 +725,7 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithText("Application-Wise Breakup").assertIsDisplayed()
         composeTestRule.onNodeWithText("Reserved Apps").assertIsDisplayed()
         composeTestRule.onNodeWithText("Total Applied").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Retail Odds").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Retail Times").assertIsDisplayed()
         composeTestRule.onNodeWithTag("breakup_row_retail").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("breakup_row_shni").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("breakup_row_bhni").performScrollTo().assertIsDisplayed()
@@ -1072,20 +1072,19 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithText("Live Subscription").assertIsDisplayed()
         composeTestRule.onNodeWithTag("expected_premium_card").assertDoesNotExist()
 
-        // 3. Applications Reserved + Middle Mobile Banner Ad (collapsed to 0px when no ad loaded)
+        // 3. Category Lot Tiers + Middle Mobile Banner Ad (collapsed to 0px when no ad loaded);
+        //    Applications Reserved & Reservation Category Wise are removed
         composeTestRule.onNodeWithTag("detail_lazy_column")
-            .performScrollToNode(hasTestTag("applications_reserved_card"))
-        composeTestRule.onNodeWithText("Applications Reserved").assertIsDisplayed()
+            .performScrollToNode(hasTestTag("category_lot_table"))
+        composeTestRule.onNodeWithTag("applications_reserved_card").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("reservation_category_card").assertDoesNotExist()
         val middleAdBounds = composeTestRule
             .onNodeWithTag("detail_middle_banner_container")
             .fetchSemanticsNode()
             .boundsInRoot
         assertEquals(0, middleAdBounds.height.toInt())
 
-        // 4. Reservation Category Wise, Know Before Investing (Strengths | Risks), Registrar & Disclaimer
-        composeTestRule.onNodeWithTag("detail_lazy_column")
-            .performScrollToNode(hasTestTag("reservation_category_card"))
-        composeTestRule.onNodeWithText("Reservation Category Wise").assertIsDisplayed()
+        // 4. Know Before Investing (Strengths | Risks), Registrar & Disclaimer
 
         composeTestRule.onNodeWithTag("detail_lazy_column")
             .performScrollToNode(hasTestTag("know_before_investing_card"))

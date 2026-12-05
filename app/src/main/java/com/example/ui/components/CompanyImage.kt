@@ -92,6 +92,45 @@ fun rememberIpoImageLoader(): ImageLoader {
     return remember(context) { IpoImageLoader.get(context) }
 }
 
+internal fun isGenericExchangePlaceholderLogo(url: String): Boolean {
+    val trimmed = url.trim()
+    if (trimmed.isBlank()) return true
+    val lower = trimmed.lowercase()
+    return lower.contains("bombay_stock_exchange_logo") ||
+        lower.contains("bse_logo") ||
+        lower.contains("bse-logo")
+}
+
+internal fun isGenericExchangePlaceholderBanner(url: String, companyName: String): Boolean {
+    val trimmed = url.trim()
+    if (trimmed.isBlank()) return true
+    val lower = trimmed.lowercase()
+    val nameLower = companyName.lowercase()
+    if (nameLower.contains("bse") || nameLower.contains("bombay stock exchange")) {
+        return false
+    }
+    return lower.contains("bombay_stock_exchange.jpg") ||
+        lower.contains("bombay-stock-exchange.jpg") ||
+        lower.contains("bse_-_bombay_stock_exchange")
+}
+
+private val COMPANY_BANNER_PALETTES: List<List<Color>> = listOf(
+    listOf(Color(0xFF0C1C3C), Color(0xFF173673)),
+    listOf(Color(0xFF0B2929), Color(0xFF115E59)),
+    listOf(Color(0xFF1E1B4B), Color(0xFF3730A3)),
+    listOf(Color(0xFF27173A), Color(0xFF6B21A8)),
+    listOf(Color(0xFF0F2942), Color(0xFF0369A1)),
+    listOf(Color(0xFF1C261F), Color(0xFF166534)),
+    listOf(Color(0xFF2E1A16), Color(0xFF9A3412)),
+    listOf(Color(0xFF1F2430), Color(0xFF334155)),
+)
+
+private fun companyBannerGradient(seed: String): Brush {
+    val key = seed.trim().lowercase().ifBlank { "ipo" }
+    val idx = (key.hashCode() and Int.MAX_VALUE) % COMPANY_BANNER_PALETTES.size
+    return Brush.linearGradient(colors = COMPANY_BANNER_PALETTES[idx])
+}
+
 @Composable
 fun CompanyLogo(
     logoUrl: String,
@@ -106,11 +145,15 @@ fun CompanyLogo(
     val marketColors = LocalMarketColors.current
     val context = LocalContext.current
     val imageLoader = rememberIpoImageLoader()
+    val effectiveLogoUrl = remember(logoUrl) {
+        logoUrl.trim().takeUnless { isGenericExchangePlaceholderLogo(it) }.orEmpty()
+    }
 
-    if (logoUrl.isBlank()) {
+    if (effectiveLogoUrl.isBlank()) {
         CompanyMonogram(
             shortCode = shortCode,
             boardType = boardType,
+            companyName = companyName,
             modifier = modifier
                 .size(width = width, height = height)
                 .testTag("company_logo_$shortCode"),
@@ -128,7 +171,7 @@ fun CompanyLogo(
     ) {
         SubcomposeAsyncImage(
             model = ImageRequest.Builder(context)
-                .data(logoUrl)
+                .data(effectiveLogoUrl)
                 .crossfade(true)
                 .build(),
             imageLoader = imageLoader,
@@ -141,6 +184,7 @@ fun CompanyLogo(
                 CompanyMonogram(
                     shortCode = shortCode,
                     boardType = boardType,
+                    companyName = companyName,
                     modifier = Modifier.fillMaxSize(),
                 )
             },
@@ -148,6 +192,7 @@ fun CompanyLogo(
                 CompanyMonogram(
                     shortCode = shortCode,
                     boardType = boardType,
+                    companyName = companyName,
                     modifier = Modifier.fillMaxSize(),
                 )
             },
@@ -166,12 +211,14 @@ fun CompanyBannerImage(
 ) {
     val context = LocalContext.current
     val imageLoader = rememberIpoImageLoader()
-    val fallbackBrush = Brush.linearGradient(
-        colors = listOf(
-            Color(0xFF0C1C3C),
-            Color(0xFF173673),
-        ),
-    )
+    val effectiveBannerUrl = remember(bannerUrl, contentDescriptionName) {
+        bannerUrl.trim()
+            .takeUnless { isGenericExchangePlaceholderBanner(it, contentDescriptionName) }
+            .orEmpty()
+    }
+    val fallbackBrush = remember(contentDescriptionName) {
+        companyBannerGradient(contentDescriptionName)
+    }
 
     Box(
         modifier = modifier
@@ -181,10 +228,10 @@ fun CompanyBannerImage(
             .background(fallbackBrush)
             .testTag("company_banner_image"),
     ) {
-        if (bannerUrl.isNotBlank()) {
+        if (effectiveBannerUrl.isNotBlank()) {
             SubcomposeAsyncImage(
                 model = ImageRequest.Builder(context)
-                    .data(bannerUrl)
+                    .data(effectiveBannerUrl)
                     .crossfade(true)
                     .build(),
                 imageLoader = imageLoader,
