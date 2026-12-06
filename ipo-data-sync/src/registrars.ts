@@ -1,3 +1,7 @@
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
+import { canonicalComparisonName } from "./normalize.js";
+
 export interface RegistrarEntry {
   name: string;
   aliases: readonly string[];
@@ -42,6 +46,16 @@ export const REGISTRARS: readonly RegistrarEntry[] = [
   }
 ];
 
+/** Static map of Indian IPO registrars keyed by canonical registrar name. */
+export const REGISTRAR_MAP: Readonly<Record<string, RegistrarEntry>> = Object.freeze(
+  Object.fromEntries(REGISTRARS.map((entry) => [entry.name, entry]))
+);
+
+/** Default path to `registrars/overrides.json` at the `ipo-data-sync` repo root. */
+export const DEFAULT_REGISTRAR_OVERRIDES_PATH = fileURLToPath(
+  new URL("../registrars/overrides.json", import.meta.url)
+);
+
 const BLOCKED_REGISTRAR_DOMAINS: readonly string[] = [
   "chittorgarh.com",
   "investorgain.com",
@@ -72,6 +86,20 @@ function isBlockedHost(hostname: string): boolean {
   return BLOCKED_REGISTRAR_DOMAINS.some(
     (domain) => lower === domain || lower.endsWith(`.${domain}`)
   );
+}
+
+/**
+ * Looks up a registrar strictly by its exact key in `REGISTRAR_MAP`.
+ * Returns `null` if the key does not exist in the map.
+ */
+export function registrarByName(name: string | undefined | null): RegistrarEntry | null {
+  if (typeof name !== "string") return null;
+  const trimmed = name.trim();
+  if (!trimmed) return null;
+  if (!Object.prototype.hasOwnProperty.call(REGISTRAR_MAP, trimmed)) {
+    return null;
+  }
+  return REGISTRAR_MAP[trimmed] ?? null;
 }
 
 /**
@@ -180,4 +208,96 @@ export function resolveRegistrarFromFields(
   }
 
   return null;
+}
+
+export interface RawRegistrarOverrideEntry {
+  registrar?: unknown;
+}
+
+export type RawRegistrarOverridesFile = Record<string, RawRegistrarOverrideEntry>;
+
+export interface UnknownRegistrarOverride {
+  companyKey: string;
+  value: unknown;
+}
+
+export interface LoadedRegistrarOverrides {
+  /** Map from `canonicalComparisonName(companyKey)` to the validated `RegistrarEntry`. */
+  byCanonicalName: Map<string, RegistrarEntry>;
+  /** Entries whose `registrar` value was not a key in `REGISTRAR_MAP`. */
+  unknownEntries: UnknownRegistrarOverride[];
+}
+
+export function isLoadedRegistrarOverrides(
+  value: unknown
+): value is LoadedRegistrarOverrides {
+  return (
+    Boolean(value) &&
+    typeof value === "object" &&
+    (value as LoadedRegistrarOverrides).byCanonicalName instanceof Map &&
+    Array.isArray((value as LoadedRegistrarOverrides).unknownEntries)
+  );
+}
+
+/**
+ * Parses and validates an overrides object (from `registrars/overrides.json`).
+ * - Canonicalizes EVERY override key on load using `canonicalComparisonName`.
+ * - Accepts only exact keys of `REGISTRAR_MAP`; skips unknown values and logs
+ *   `registrarOverrideUnknown` with the invalid value.
+ */
+export function parseRegistrarOverrides(
+  raw: unknown,
+  log?: (line: string) => void
+): LoadedRegistrarOverrides {
+  const byCanonicalName = new Map<string, RegistrarEntry>();
+  const unknownEntries: UnknownRegistrarOverride[] = [];
+
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { byCanonicalName, unknownEntries };
+  }
+
+  for (const [companyKey, entry] of Object.entries(raw as Record<string, unknown>)) {
+    const value =
+      entry && typeof entry === "object" && !Array.isArray(entry)
+        ? (entry as Record<string, unknown>).registrar
+        : entry;
+
+    const matched = typeof value === "string" ? registrarByName(value) : null;
+    if (!matched) {
+      unknownEntries.push({ companyKey, value });
+      if (log) {
+        log(
+          JSON.stringify({
+            event: "registrarOverrideUnknown",
+            companyKey,
+            value: value ?? null
+          })
+        );
+      }
+      continue;
+    }
+
+    const canonicalKey = canonicalComparisonName(companyKey);
+    if (canonicalKey) {
+      byCanonicalName.set(canonicalKey, matched);
+    }
+  }
+
+  return { byCanonicalName, unknownEntries };
+}
+
+/**
+ * Loads `registrars/overrides.json` from disk and canonicalizes every key on load.
+ * Missing files return an empty map without throwing.
+ */
+export function loadRegistrarOverridesFromFile(
+  filePath: string = DEFAULT_REGISTRAR_OVERRIDES_PATH,
+  log?: (line: string) => void
+): LoadedRegistrarOverrides {
+  if (!fs.existsSync(filePath)) {
+    return { byCanonicalName: new Map(), unknownEntries: [] };
+  }
+  const contents = fs.readFileSync(filePath, "utf8");
+  const parsed: unknown = JSON.parse(contents);
+  return parseRegistrarOverrides(parsed, log);
 }

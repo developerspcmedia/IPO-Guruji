@@ -8,9 +8,14 @@ import {
 import { canonicalComparisonName } from "../src/normalize.js";
 import { parseHtmlCatalogTables } from "../src/parsers/htmlTables.js";
 import {
+  DEFAULT_REGISTRAR_OVERRIDES_PATH,
   detectRegistrar,
   isBlockedRegistrarUrl,
+  loadRegistrarOverridesFromFile,
+  parseRegistrarOverrides,
+  REGISTRAR_MAP,
   REGISTRARS,
+  registrarByName,
   registrarFromUrl
 } from "../src/registrars.js";
 import { runSyncPipeline } from "../src/syncRunner.js";
@@ -362,6 +367,7 @@ describe("Registrar merge, ipo_overrides precedence, blocked URLs, and registrar
     expect(regSummaries).toHaveLength(1);
     expect(regSummaries[0]).toEqual({
       event: "registrar_summary",
+      overridesApplied: 2,
       resolvedCount: 2,
       missingCompanies: ["Gamma Infra Ltd"]
     });
@@ -449,6 +455,7 @@ describe("Registrar merge, ipo_overrides precedence, blocked URLs, and registrar
       .filter((obj): obj is Record<string, unknown> => obj?.event === "registrar_summary");
 
     expect(regSummaries).toHaveLength(1);
+    expect(regSummaries[0].overridesApplied).toBe(0);
     expect(regSummaries[0].resolvedCount).toBe(0);
     expect(Array.isArray(regSummaries[0].missingCompanies)).toBe(true);
     expect((regSummaries[0].missingCompanies as string[]).length).toBe(30);
@@ -556,8 +563,260 @@ describe("Registrar merge, ipo_overrides precedence, blocked URLs, and registrar
       .find((obj) => obj?.event === "registrar_summary");
     expect(regSummary).toEqual({
       event: "registrar_summary",
+      overridesApplied: 1,
       resolvedCount: 1,
       missingCompanies: []
     });
+  });
+});
+
+describe("registrars/overrides.json file overrides", () => {
+  it("loads registrars/overrides.json from repo root cleanly and exposes REGISTRAR_MAP keys", () => {
+    const loaded = loadRegistrarOverridesFromFile(DEFAULT_REGISTRAR_OVERRIDES_PATH);
+    expect(loaded.byCanonicalName).toBeInstanceOf(Map);
+    expect(loaded.unknownEntries).toEqual([]);
+
+    expect(Object.keys(REGISTRAR_MAP)).toEqual([
+      "Link Intime (MUFG)",
+      "KFin Technologies",
+      "Bigshare Services",
+      "Skyline Financial",
+      "Maashitla Securities",
+      "Cameo Corporate",
+      "Purva Sharegistry"
+    ]);
+    expect(registrarByName("Link Intime (MUFG)")?.portalUrl).toBe(
+      "https://in.mpms.mufg.com/Initial_Offer/public-issues.html"
+    );
+    expect(registrarByName("Unknown Registrar")).toBeNull();
+    expect(registrarByName("toString")).toBeNull();
+  });
+
+  it('matches "Foodlink F&B Holdings" override to "Foodlink F&B Holdings (India) Limited", beats text detection, skips+logs unknown registrar keys, and leaves unmatched IPOs empty', async () => {
+    const store = new InMemoryOverrideStore();
+    const logs: string[] = [];
+
+    const summary = await runSyncPipeline({
+      store,
+      runMode: "catalog",
+      nowMs: NOW_MS,
+      log: (line) => logs.push(line),
+      registrarOverrides: {
+        // Human company name must canonicalize to match "Foodlink F&B Holdings (India) Limited"
+        "Foodlink F&B Holdings": { registrar: "Link Intime (MUFG)" },
+        // Override must beat text detection ("Link Intime India Pvt Ltd")
+        "Override Beats Text": { registrar: "KFin Technologies" },
+        // Unknown registrar key must be skipped and logged as registrarOverrideUnknown
+        "Bad Override Corp": { registrar: "Not In Registrar Map Ltd" },
+        // Non-map raw URL as registrar value must also be rejected and logged
+        "Bad Url Override": { registrar: "https://example.com/custom-registrar" }
+      },
+      fetchSources: async () => [
+        {
+          sourceName: "nse_current",
+          kind: "catalog",
+          ok: true,
+          ipoRecords: [
+            {
+              companyName: "Foodlink F&B Holdings (India) Limited",
+              boardType: "MAINBOARD",
+              source: "nse_current",
+              isAuthoritative: true,
+              openDate: "25 Nov 2026",
+              closeDate: "27 Nov 2026",
+              priceLow: 100,
+              priceHigh: 110,
+              lotSize: 100
+              // No text detection
+            },
+            {
+              companyName: "Override Beats Text (India) Pvt. Ltd. IPO",
+              boardType: "MAINBOARD",
+              source: "nse_current",
+              isAuthoritative: true,
+              openDate: "25 Nov 2026",
+              closeDate: "27 Nov 2026",
+              priceLow: 200,
+              priceHigh: 210,
+              lotSize: 70,
+              // Source text names Link Intime, but override pins KFin Technologies
+              registrarName: "Link Intime India Pvt Ltd",
+              registrarUrl: "https://in.mpms.mufg.com/Initial_Offer/public-issues.html"
+            },
+            {
+              companyName: "Bad Override Corp Limited",
+              boardType: "MAINBOARD",
+              source: "nse_current",
+              isAuthoritative: true,
+              openDate: "25 Nov 2026",
+              closeDate: "27 Nov 2026",
+              priceLow: 120,
+              priceHigh: 130,
+              lotSize: 100
+            },
+            {
+              companyName: "Bad Url Override SME Ltd",
+              boardType: "SME",
+              source: "nse_current",
+              isAuthoritative: true,
+              openDate: "25 Nov 2026",
+              closeDate: "27 Nov 2026",
+              priceLow: 80,
+              priceHigh: 85,
+              lotSize: 1600
+            },
+            {
+              companyName: "No Match Company Ltd",
+              boardType: "MAINBOARD",
+              source: "nse_current",
+              isAuthoritative: true,
+              openDate: "25 Nov 2026",
+              closeDate: "27 Nov 2026",
+              priceLow: 150,
+              priceHigh: 160,
+              lotSize: 90
+            }
+          ],
+          subscriptionRecords: []
+        }
+      ]
+    });
+
+    expect(summary.wroteBundle).toBe(true);
+    const ipos = store.bundle?.ipos ?? [];
+
+    // 1. Human name override matches "Foodlink F&B Holdings (India) Limited"
+    const foodlink = ipos.find((i) => i.companyName === "Foodlink F&B Holdings (India) Limited")!;
+    expect(foodlink.registrarName).toBe("Link Intime (MUFG)");
+    expect(foodlink.registrarUrl).toBe("https://in.mpms.mufg.com/Initial_Offer/public-issues.html");
+
+    // 2. Override beats text detection
+    const beatsText = ipos.find((i) => i.companyName.startsWith("Override Beats Text"))!;
+    expect(beatsText).toBeDefined();
+    expect(beatsText.registrarName).toBe("KFin Technologies");
+    expect(beatsText.registrarUrl).toBe("https://kosmic.kfintech.com/ipostatus/");
+
+    // 3. Unknown registrar keys are skipped (never write non-map URLs)
+    const badOverride = ipos.find((i) => i.companyName === "Bad Override Corp Limited")!;
+    expect(badOverride).toBeDefined();
+    expect(badOverride.registrarName).toBe("");
+    expect(badOverride.registrarUrl).toBe("");
+
+    const badUrlOverride = ipos.find((i) => i.companyName.startsWith("Bad Url Override"))!;
+    expect(badUrlOverride).toBeDefined();
+    expect(badUrlOverride.registrarName).toBe("");
+    expect(badUrlOverride.registrarUrl).toBe("");
+
+    // 4. Company with no override and no text match gets empty registrar
+    const noMatch = ipos.find((i) => i.companyName === "No Match Company Ltd")!;
+    expect(noMatch).toBeDefined();
+    expect(noMatch.registrarName).toBe("");
+    expect(noMatch.registrarUrl).toBe("");
+
+    // Verify parsed log events
+    const parsedLogs = logs
+      .map((line) => {
+        try {
+          return JSON.parse(line) as Record<string, unknown>;
+        } catch {
+          return null;
+        }
+      })
+      .filter((obj): obj is Record<string, unknown> => obj !== null);
+
+    // Unknown registrar values logged with registrarOverrideUnknown
+    const unknownEvents = parsedLogs.filter((e) => e.event === "registrarOverrideUnknown");
+    expect(unknownEvents).toEqual([
+      {
+        event: "registrarOverrideUnknown",
+        companyKey: "Bad Override Corp",
+        value: "Not In Registrar Map Ltd"
+      },
+      {
+        event: "registrarOverrideUnknown",
+        companyKey: "Bad Url Override",
+        value: "https://example.com/custom-registrar"
+      }
+    ]);
+
+    // ONE registrar_summary event per run with overridesApplied, resolvedCount, and missingCompanies
+    const regSummaries = parsedLogs.filter((e) => e.event === "registrar_summary");
+    expect(regSummaries).toHaveLength(1);
+    expect(regSummaries[0]).toEqual({
+      event: "registrar_summary",
+      overridesApplied: 2,
+      resolvedCount: 2,
+      missingCompanies: [
+        badOverride.companyName,
+        badUrlOverride.companyName,
+        noMatch.companyName
+      ]
+    });
+  });
+
+  it("parseRegistrarOverrides skips unknown values and never resolves non-map URLs in applyRegistrarOverrides", () => {
+    const logged: string[] = [];
+    const parsed = parseRegistrarOverrides(
+      {
+        "Foodlink F&B Holdings": { registrar: "Bigshare Services" },
+        "Unknown Co": { registrar: "Fake Registrar" }
+      },
+      (line) => logged.push(line)
+    );
+
+    expect(parsed.byCanonicalName.size).toBe(1);
+    expect(
+      parsed.byCanonicalName.get(canonicalComparisonName("Foodlink F&B Holdings (India) Limited"))
+        ?.name
+    ).toBe("Bigshare Services");
+    expect(parsed.unknownEntries).toEqual([
+      { companyKey: "Unknown Co", value: "Fake Registrar" }
+    ]);
+    expect(logged).toHaveLength(1);
+    expect(JSON.parse(logged[0])).toEqual({
+      event: "registrarOverrideUnknown",
+      companyKey: "Unknown Co",
+      value: "Fake Registrar"
+    });
+
+    // Even a Firestore override with a non-map URL must never write a URL outside REGISTRAR_MAP
+    const out = applyRegistrarOverrides(
+      [
+        {
+          id: "custom-url-mainboard",
+          companyName: "Custom Url Ltd",
+          normalizedKey: "custom url",
+          boardType: "MAINBOARD",
+          status: "LIVE",
+          openDate: "25 Nov 2026",
+          closeDate: "27 Nov 2026",
+          allotmentDate: "",
+          listingDate: "",
+          priceLow: 100,
+          priceHigh: 110,
+          lotSize: 100,
+          issueSizeCr: 100,
+          qibSubX: null,
+          bNiiSubX: null,
+          sNiiSubX: null,
+          niiSubX: null,
+          retailSubX: null,
+          employeeSubX: null,
+          totalSubX: null,
+          subUpdatedAtMs: null,
+          registrarName: "",
+          registrarUrl: "",
+          sources: ["nse_current"]
+        }
+      ],
+      [
+        {
+          id: "Custom Url Ltd",
+          registrarUrl: "https://not-in-registrar-map.example.com/status"
+        }
+      ]
+    );
+    expect(out[0].registrarName).toBe("");
+    expect(out[0].registrarUrl).toBe("");
   });
 });

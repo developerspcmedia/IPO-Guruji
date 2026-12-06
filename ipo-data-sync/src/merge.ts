@@ -29,8 +29,10 @@ import {
 import {
   detectRegistrar,
   isBlockedRegistrarUrl,
+  registrarByName,
   registrarFromUrl,
   resolveRegistrarFromFields,
+  type LoadedRegistrarOverrides,
   type RegistrarEntry
 } from "./registrars.js";
 import type {
@@ -2528,23 +2530,46 @@ function findMatchingOverride(
   return undefined;
 }
 
+export interface ApplyRegistrarOverridesResult {
+  items: IpoBundleItem[];
+  overridesApplied: number;
+}
+
 /**
- * Enforces registrar invariants across the final item list:
- * - Admin overrides from `ipo_overrides` always win (keeping non-empty admin values even
- *   when live scraping detects nothing). Override keys are canonicalized with
- *   `canonicalComparisonName` so human company names match merged items.
- * - Blocked aggregator domains (chittorgarh.com, investorgain.com, ipowatch.in) are NEVER
- *   written as `registrarUrl`.
+ * Enforces registrar invariants across the final selected IPO list:
+ * - File overrides from `registrars/overrides.json` (keyed by canonicalComparisonName)
+ *   and admin overrides from `ipo_overrides` always win over text detection.
+ * - Blocked aggregator domains (chittorgarh.com, investorgain.com, ipowatch.in) and any
+ *   URL not present in `REGISTRAR_MAP` are NEVER written as `registrarUrl`.
  * - For non-overridden items, `registrarName` and `registrarUrl` are written ONLY when both
  *   come from the same static registrar map entry; otherwise both are `""`.
  */
-export function applyRegistrarOverrides(
+export function applyRegistrarOverridesWithStats(
   items: IpoBundleItem[],
-  overrides: readonly IpoOverrideRecord[] = []
-): IpoBundleItem[] {
+  overrides: readonly IpoOverrideRecord[] = [],
+  fileOverrides?: LoadedRegistrarOverrides
+): ApplyRegistrarOverridesResult {
   const lookup = buildOverrideLookup(overrides);
+  let overridesApplied = 0;
 
-  return items.map((item) => {
+  const updated = items.map((item) => {
+    // 1. Repo-level registrars/overrides.json (canonicalized on load) always wins over text detection
+    if (fileOverrides && fileOverrides.byCanonicalName.size > 0) {
+      const itemCanonical = canonicalComparisonName(item.companyName || item.normalizedKey);
+      const fileMatched = itemCanonical
+        ? fileOverrides.byCanonicalName.get(itemCanonical)
+        : undefined;
+      if (fileMatched) {
+        overridesApplied += 1;
+        return {
+          ...item,
+          registrarName: fileMatched.name,
+          registrarUrl: fileMatched.portalUrl
+        };
+      }
+    }
+
+    // 2. Firestore ipo_overrides fallback (strictly resolved to a REGISTRAR_MAP entry; never writes non-map URLs)
     const matchedOverride = findMatchingOverride(item, lookup);
     const overrideName = matchedOverride?.registrarName?.trim() ?? "";
     const rawOverrideUrl = matchedOverride?.registrarUrl?.trim() ?? "";
@@ -2552,25 +2577,21 @@ export function applyRegistrarOverrides(
       rawOverrideUrl && !isBlockedRegistrarUrl(rawOverrideUrl) ? rawOverrideUrl : "";
 
     if (overrideName || overrideUrl) {
-      let finalName = overrideName;
-      let finalUrl = overrideUrl;
-      if (!finalName && finalUrl) {
-        finalName = registrarFromUrl(finalUrl)?.name ?? item.registrarName ?? "";
+      const resolvedOverride =
+        (overrideName ? registrarByName(overrideName) : null) ??
+        (overrideUrl ? registrarFromUrl(overrideUrl) : null) ??
+        (overrideName ? detectRegistrar(overrideName) : null);
+      if (resolvedOverride) {
+        overridesApplied += 1;
+        return {
+          ...item,
+          registrarName: resolvedOverride.name,
+          registrarUrl: resolvedOverride.portalUrl
+        };
       }
-      if (!finalUrl && finalName) {
-        finalUrl =
-          detectRegistrar(finalName)?.portalUrl ??
-          (item.registrarUrl && !isBlockedRegistrarUrl(item.registrarUrl)
-            ? item.registrarUrl
-            : "");
-      }
-      return {
-        ...item,
-        registrarName: finalName,
-        registrarUrl: finalUrl
-      };
     }
 
+    // 3. Text/field detection from scraped sources (must resolve to a REGISTRAR_MAP entry)
     const mapped = resolveRegistrarFromFields(item.registrarName, item.registrarUrl);
     if (mapped) {
       return {
@@ -2589,6 +2610,16 @@ export function applyRegistrarOverrides(
     }
     return item;
   });
+
+  return { items: updated, overridesApplied };
+}
+
+export function applyRegistrarOverrides(
+  items: IpoBundleItem[],
+  overrides: readonly IpoOverrideRecord[] = [],
+  fileOverrides?: LoadedRegistrarOverrides
+): IpoBundleItem[] {
+  return applyRegistrarOverridesWithStats(items, overrides, fileOverrides).items;
 }
 
 function deduplicateBundleItems(

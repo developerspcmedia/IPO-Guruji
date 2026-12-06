@@ -10,7 +10,7 @@ import {
 } from "./dates.js";
 import type { SyncStore } from "./firestore.js";
 import {
-  applyRegistrarOverrides,
+  applyRegistrarOverridesWithStats,
   assertNoDuplicatesBeforeWrite,
   canonicalizeOverridesOnLoad,
   cleanAndDedupeBaseList,
@@ -28,6 +28,13 @@ import {
   trimBundleToByteLimit
 } from "./merge.js";
 import { areSameCompany } from "./normalize.js";
+import {
+  isLoadedRegistrarOverrides,
+  loadRegistrarOverridesFromFile,
+  parseRegistrarOverrides,
+  type LoadedRegistrarOverrides,
+  type RawRegistrarOverridesFile
+} from "./registrars.js";
 import {
   DISABLED_SOURCES,
   getRememberedNseSmeSeries,
@@ -278,6 +285,8 @@ export interface RunSyncDependencies {
   maxIpos?: number;
   maxIposActive?: number;
   maxIposListed?: number;
+  registrarOverrides?: RawRegistrarOverridesFile | LoadedRegistrarOverrides;
+  registrarOverridesPath?: string;
   log?: (line: string) => void;
 }
 
@@ -313,6 +322,12 @@ export async function runSyncPipeline(
     deps.store.readOverrides ? deps.store.readOverrides() : Promise.resolve([])
   ]);
   const overrides = canonicalizeOverridesOnLoad(rawOverrides);
+  const fileRegistrarOverrides: LoadedRegistrarOverrides =
+    deps.registrarOverrides !== undefined
+      ? isLoadedRegistrarOverrides(deps.registrarOverrides)
+        ? deps.registrarOverrides
+        : parseRegistrarOverrides(deps.registrarOverrides, log)
+      : loadRegistrarOverridesFromFile(deps.registrarOverridesPath, log);
   const rawBaseList = existingBundle?.ipos ?? [];
   const existingHadLegacyGmpFields =
     hasLegacyGmpFields(rawBaseList) ||
@@ -632,11 +647,14 @@ export async function runSyncPipeline(
         maxIposListed
       );
   // Final write step ONLY: strip any legacy GMP fields, normalize incomplete price bands,
-  // and enforce registrar invariants (with admin ipo_overrides always winning)
-  const finalizedIpos = applyRegistrarOverrides(
+  // and enforce registrar invariants (with registrars/overrides.json and ipo_overrides always winning)
+  const registrarResult = applyRegistrarOverridesWithStats(
     finalizePriceBandsForWrite(mergeResult.ipos),
-    overrides
+    overrides,
+    fileRegistrarOverrides
   );
+  const finalizedIpos = registrarResult.items;
+  const overridesApplied = registrarResult.overridesApplied;
   const selectionStats = mergeResult.stats;
   const totalJunkPurged = baseCleanup.junkPurged;
   const totalDuplicatesMerged = baseCleanup.duplicatesMerged + mergeResult.duplicatesMerged;
@@ -791,7 +809,7 @@ export async function runSyncPipeline(
     })
   );
 
-  // ONE registrar_summary event per run: resolved count and company names with no registrar (max 30)
+  // ONE registrar_summary event per run: overridesApplied count, resolved count, and company names with no registrar (max 30)
   const registrarResolvedCount = finalizedIpos.filter((item) =>
     Boolean(item.registrarUrl.trim())
   ).length;
@@ -802,6 +820,7 @@ export async function runSyncPipeline(
   log(
     JSON.stringify({
       event: "registrar_summary",
+      overridesApplied,
       resolvedCount: registrarResolvedCount,
       missingCompanies: registrarMissingCompanies
     })
