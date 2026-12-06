@@ -5,10 +5,8 @@ import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -27,7 +25,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.FactCheck
@@ -79,7 +76,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.ads.AdBannerSlot
 import com.example.ads.BannerAdPlacement
@@ -435,9 +431,6 @@ fun IpoDetailScreen(
                                 onVerifySubscriptionOnline = openVerifySubscriptionWeb,
                             )
                         }
-                        item(key = "sub_daily") {
-                            DailySubscriptionTableCard(ipo = ipo)
-                        }
                         item(key = "app_breakup") {
                             ApplicationBreakupCard(ipo = ipo)
                         }
@@ -457,6 +450,14 @@ fun IpoDetailScreen(
                                     containerTag = "detail_middle_banner_container",
                                 )
                             }
+                        }
+                        item(key = "offer_documents") {
+                            OfferDocumentsCard(
+                                ipo = ipo,
+                                onOpenUrl = { url ->
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                },
+                            )
                         }
                         if (BuildConfig.AI_SUMMARY_ENABLED) {
                             item(key = "ai_ipo_analyst") {
@@ -595,9 +596,6 @@ fun IpoDetailScreen(
                                 onRefreshSubscription = onRefreshSubscription,
                                 onVerifySubscriptionOnline = openVerifySubscriptionWeb,
                             )
-                        }
-                        item(key = "sub_daily") {
-                            DailySubscriptionTableCard(ipo = ipo)
                         }
                         item(key = "app_breakup_and_middle_ad") {
                             Column(modifier = Modifier.fillMaxWidth()) {
@@ -1583,17 +1581,18 @@ private fun BreakupMetricBox(
 }
 
 @Composable
-private fun DailySubscriptionTableCard(ipo: IpoEntity) {
+private fun OfferDocumentsCard(
+    ipo: IpoEntity,
+    onOpenUrl: (String) -> Unit,
+) {
     val marketColors = LocalMarketColors.current
     val glass = LocalGlassStyle.current
-
-    val isEodSubtitle = ipo.isClosedOrListed() ||
-        ipo.dailySubscriptions.lastOrNull()?.timeLabel.equals("05:00 PM", ignoreCase = true)
+    val isSme = ipo.boardType == BoardType.SME
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("daily_subscription_table_card"),
+            .testTag("offer_documents_card"),
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
             containerColor = glass.cardFill,
@@ -1605,344 +1604,163 @@ private fun DailySubscriptionTableCard(ipo: IpoEntity) {
         ),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Day-Wise Subscription",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                if (ipo.dailySubscriptions.isNotEmpty()) {
-                    Text(
-                        text = "${ipo.dailySubscriptions.size} ${if (ipo.dailySubscriptions.size == 1) "Day" else "Days"}",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = marketColors.mutedText,
-                    )
-                }
-            }
+            Text(
+                text = "Offer Documents",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+            )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = if (isEodSubtitle) {
-                    "Updated at End of the Day"
-                } else {
-                    "Updated live • Day-by-day demand"
-                },
-                style = MaterialTheme.typography.labelSmall,
+                text = "Official prospectus and filing documents sourced directly from SEBI, NSE, and BSE.",
+                style = MaterialTheme.typography.bodySmall,
                 color = marketColors.mutedText,
             )
             Spacer(modifier = Modifier.height(12.dp))
 
-            if (ipo.dailySubscriptions.isEmpty()) {
-                val emptyDailyText = if (ipo.isClosedOrListed() && !ipo.hasSubscriptionData) {
-                    "Final subscription was not tracked for this IPO"
-                } else if (ipo.isClosedOrListed()) {
-                    "Day-by-day breakdown is not available for this closed IPO."
-                } else {
-                    "Bidding opens on ${ipo.openDate}. Day-by-day QIB, NII (bHNI/sHNI), and Retail demand will appear here once exchange bidding begins."
+            val rows = mutableListOf<Triple<String, String, String>>().apply {
+                add(Triple("RHP - Red Herring Prospectus", "Final offer document for this IPO", ipo.rhpUrl))
+                add(Triple("DRHP - Draft Red Herring Prospectus", "Draft filed before the IPO", ipo.drhpUrl))
+                if (ipo.prospectusUrl.isNotBlank()) {
+                    add(Triple("Final Prospectus", "Approved final prospectus", ipo.prospectusUrl))
                 }
-                Text(
-                    text = emptyDailyText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = marketColors.mutedText,
-                )
-            } else {
-                // Header band — 5 balanced columns fitting phone width with zero horizontal scroll
+            }
+
+            val sourceLabel = ipo.documentsSource.ifBlank { "SEBI" }
+
+            rows.forEachIndexed { idx, (title, caption, url) ->
+                val safe = com.example.data.model.isSafeDocumentUrl(url)
+                val rowTag = when {
+                    title.contains("RHP", ignoreCase = true) && !title.contains("DRHP", ignoreCase = true) -> "doc_row_rhp"
+                    title.contains("DRHP", ignoreCase = true) -> "doc_row_drhp"
+                    else -> "doc_row_prospectus"
+                }
+                val actionTag = when {
+                    title.contains("RHP", ignoreCase = true) && !title.contains("DRHP", ignoreCase = true) -> "doc_open_rhp"
+                    title.contains("DRHP", ignoreCase = true) -> "doc_open_drhp"
+                    else -> "doc_open_prospectus"
+                }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                        .testTag(rowTag)
+                        .padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "As on",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = marketColors.mutedText,
-                        textAlign = TextAlign.Start,
-                        maxLines = 1,
-                        modifier = Modifier.weight(1.16f),
-                    )
-                    Text(
-                        text = "QIB",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        modifier = Modifier.weight(0.84f),
-                    )
-                    Column(
-                        modifier = Modifier.weight(1.56f),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            text = "NII",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                        )
-                        HorizontalDivider(
-                            modifier = Modifier
-                                .fillMaxWidth(0.88f)
-                                .padding(vertical = 3.dp),
-                            thickness = 0.6.dp,
-                            color = marketColors.border.copy(alpha = 0.7f),
-                        )
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
-                                text = "bHNI",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                fontWeight = FontWeight.Medium,
-                                color = marketColors.mutedText,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("daily_sub_header_bnii"),
+                                text = title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                            ) {
+                                Text(
+                                    text = sourceLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = caption,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = marketColors.mutedText,
+                        )
+                    }
+
+                    if (safe) {
+                        OutlinedButton(
+                            onClick = { onOpenUrl(url) },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag(actionTag),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
                             Text(
-                                text = "sHNI",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                fontWeight = FontWeight.Medium,
-                                color = marketColors.mutedText,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("daily_sub_header_snii"),
+                                text = "Open",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
                             )
                         }
+                    } else {
+                        Text(
+                            text = "Not found yet",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = marketColors.mutedText,
+                            modifier = Modifier.testTag(actionTag),
+                        )
                     }
-                    Text(
-                        text = "Retail",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        modifier = Modifier.weight(0.84f),
-                    )
-                    Text(
-                        text = "Total",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.End,
-                        maxLines = 1,
-                        modifier = Modifier.weight(0.90f),
-                    )
                 }
 
-                Spacer(modifier = Modifier.height(4.dp))
-
-                ipo.dailySubscriptions.forEachIndexed { idx, day ->
-                    val isLatest = idx == ipo.dailySubscriptions.lastIndex
-                    val hasSplit = day.bNiiX > 0.0 || day.sNiiX > 0.0
-                    val overallNii = if (day.niiX > 0.0) {
-                        day.niiX
-                    } else if (hasSplit) {
-                        ((day.bNiiX * 2.0) + day.sNiiX) / 3.0
-                    } else {
-                        0.0
-                    }
-                    val showDashAfterDay = day.dateLabel.isNotBlank() || day.timeLabel.isNotBlank()
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(
-                                if (isLatest) {
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f)
-                                } else {
-                                    Color.Transparent
-                                },
-                            )
-                            .padding(horizontal = 8.dp, vertical = 10.dp)
-                            .testTag("daily_sub_row_$idx"),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        // Col 1: As on (3-line stack: Day N -, DD-MM-YY, hh:mm AM/PM)
-                        Column(
-                            modifier = Modifier.weight(1.16f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = day.dayLabel,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                                    fontWeight = if (isLatest) FontWeight.Bold else FontWeight.SemiBold,
-                                    color = if (isLatest) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (showDashAfterDay) {
-                                    Text(
-                                        text = " -",
-                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                                        fontWeight = if (isLatest) FontWeight.Bold else FontWeight.SemiBold,
-                                        color = if (isLatest) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface
-                                        },
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                            if (day.dateLabel.isNotBlank()) {
-                                Text(
-                                    text = day.dateLabel,
-                                    style = MonoNumericStyle.copy(fontSize = 11.sp),
-                                    color = marketColors.mutedText,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            if (day.timeLabel.isNotBlank()) {
-                                Text(
-                                    text = day.timeLabel,
-                                    style = MonoNumericStyle.copy(fontSize = 10.sp),
-                                    color = marketColors.mutedText,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-
-                        // Col 2: QIB
-                        Text(
-                            text = formatSubX(day.qibX),
-                            style = MonoNumericStyle.copy(
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(0.84f),
-                        )
-
-                        // Col 3: Stacked NII (overall NII on top, divider, bHNI & sHNI below)
-                        Column(
-                            modifier = Modifier.weight(1.56f),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text(
-                                text = formatSubX(overallNii),
-                                style = MonoNumericStyle.copy(
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (hasSplit) {
-                                HorizontalDivider(
-                                    modifier = Modifier
-                                        .fillMaxWidth(0.88f)
-                                        .padding(vertical = 3.dp),
-                                    thickness = 0.6.dp,
-                                    color = marketColors.border.copy(alpha = 0.6f),
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = formatSubX(day.bNiiX),
-                                        style = MonoNumericStyle.copy(
-                                            fontSize = 9.5.sp,
-                                            fontWeight = FontWeight.Normal,
-                                        ),
-                                        color = marketColors.mutedText,
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Text(
-                                        text = formatSubX(day.sNiiX),
-                                        style = MonoNumericStyle.copy(
-                                            fontSize = 9.5.sp,
-                                            fontWeight = FontWeight.Normal,
-                                        ),
-                                        color = marketColors.mutedText,
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                            }
-                        }
-
-                        // Col 4: Retail
-                        Text(
-                            text = formatSubX(day.retailX),
-                            style = MonoNumericStyle.copy(
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(0.84f),
-                        )
-
-                        // Col 5: Total
-                        Text(
-                            text = formatSubX(day.totalX),
-                            style = MonoNumericStyle.copy(
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = MaterialTheme.colorScheme.primary,
-                            textAlign = TextAlign.End,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(0.90f),
-                        )
-                    }
-
-                    if (idx < ipo.dailySubscriptions.lastIndex) {
-                        HorizontalDivider(
-                            color = marketColors.border.copy(alpha = 0.5f),
-                            thickness = 0.6.dp,
-                        )
-                    }
+                if (idx < rows.lastIndex) {
+                    HorizontalDivider(
+                        color = marketColors.border.copy(alpha = 0.5f),
+                        thickness = 0.6.dp,
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    )
                 }
             }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(color = marketColors.border, thickness = 0.8.dp)
+            Spacer(modifier = Modifier.height(12.dp))
+
+            val fallbackText = if (isSme) "Open NSE IPO page" else "Search on SEBI"
+            val fallbackUrl = if (isSme) {
+                "https://www.nseindia.in/market-data/all-upcoming-issues-ipo"
+            } else {
+                "https://www.sebi.gov.in/filings/public-issues.html"
+            }
+            val fallbackSafe = com.example.data.model.isSafeDocumentUrl(fallbackUrl)
+
+            OutlinedButton(
+                onClick = { if (fallbackSafe) onOpenUrl(fallbackUrl) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .testTag("doc_fallback_btn"),
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Text(
+                    text = fallbackText,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "Documents open on the official SEBI or exchange website. IPO Guruji does not host or edit them.",
+                style = MaterialTheme.typography.labelSmall,
+                color = marketColors.mutedText,
+            )
         }
     }
 }
@@ -2148,24 +1966,6 @@ private fun TableHeaderCell(
         fontWeight = FontWeight.SemiBold,
         color = marketColors.mutedText,
         textAlign = align,
-        modifier = modifier,
-    )
-}
-
-@Composable
-private fun TableValueCell(
-    text: String,
-    modifier: Modifier = Modifier,
-    highlight: Boolean = false,
-) {
-    Text(
-        text = text,
-        style = MonoNumericStyle.copy(
-            fontSize = MaterialTheme.typography.bodySmall.fontSize,
-            fontWeight = if (highlight) FontWeight.Bold else FontWeight.Medium,
-        ),
-        color = if (highlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-        textAlign = TextAlign.End,
         modifier = modifier,
     )
 }

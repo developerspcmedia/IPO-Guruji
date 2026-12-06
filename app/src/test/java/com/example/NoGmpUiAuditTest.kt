@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -132,14 +133,20 @@ class NoGmpUiAuditTest {
 
     @Test
     fun ipoCards_showOfficialDataPerStatus_andNeverRenderGmpText() {
+        fun dateOffsetDays(days: Int): String {
+            val cal = java.util.Calendar.getInstance()
+            cal.add(java.util.Calendar.DAY_OF_YEAR, days)
+            return java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.ENGLISH).format(cal.time)
+        }
+
         val upcomingIpo = sampleIpo(
             id = "audit-upcoming",
             name = "Alpha Upcoming Ltd",
             status = IpoStatus.UPCOMING,
-            openDate = "15 Dec 2026",
-            closeDate = "17 Dec 2026",
-            allotmentDate = "18 Dec 2026",
-            listingDate = "22 Dec 2026",
+            openDate = dateOffsetDays(10),
+            closeDate = dateOffsetDays(12),
+            allotmentDate = dateOffsetDays(13),
+            listingDate = dateOffsetDays(17),
             priceLow = 310,
             priceHigh = 325,
             lotSize = 46,
@@ -148,10 +155,10 @@ class NoGmpUiAuditTest {
             id = "audit-live",
             name = "Foodlink F&B Holdings",
             status = IpoStatus.LIVE,
-            openDate = "28 Nov 2026",
-            closeDate = "02 Dec 2026",
-            allotmentDate = "03 Dec 2026",
-            listingDate = "05 Dec 2026",
+            openDate = dateOffsetDays(-1),
+            closeDate = dateOffsetDays(2),
+            allotmentDate = dateOffsetDays(4),
+            listingDate = dateOffsetDays(6),
             priceLow = 140,
             priceHigh = 148,
             lotSize = 100,
@@ -161,10 +168,10 @@ class NoGmpUiAuditTest {
             id = "audit-closed",
             name = "Beta Closed Corp",
             status = IpoStatus.CLOSED,
-            openDate = "20 Nov 2026",
-            closeDate = "24 Nov 2026",
-            allotmentDate = "04 Dec 2026",
-            listingDate = "08 Dec 2026",
+            openDate = dateOffsetDays(-6),
+            closeDate = dateOffsetDays(-2),
+            allotmentDate = dateOffsetDays(1),
+            listingDate = dateOffsetDays(4),
             priceLow = 200,
             priceHigh = 212,
             lotSize = 70,
@@ -174,10 +181,10 @@ class NoGmpUiAuditTest {
             id = "audit-listed",
             name = "Gamma Listed Industries",
             status = IpoStatus.CLOSED,
-            openDate = "01 Nov 2026",
-            closeDate = "04 Nov 2026",
-            allotmentDate = "05 Nov 2026",
-            listingDate = "08 Nov 2026",
+            openDate = dateOffsetDays(-25),
+            closeDate = dateOffsetDays(-22),
+            allotmentDate = dateOffsetDays(-20),
+            listingDate = dateOffsetDays(-16),
             priceLow = 95,
             priceHigh = 100,
             lotSize = 150,
@@ -209,10 +216,10 @@ class NoGmpUiAuditTest {
             hasAnyAncestor(hasTestTag("ipo_card_audit-live")) and hasText("1.49x", substring = true),
             useUnmergedTree = true,
         ).performScrollTo().assertIsDisplayed()
-        composeRule.onNode(
+        composeRule.onAllNodes(
             hasAnyAncestor(hasTestTag("ipo_card_audit-live")) and hasText("Close Date", substring = true),
             useUnmergedTree = true,
-        ).performScrollTo().assertIsDisplayed()
+        ).onFirst().performScrollTo().assertIsDisplayed()
         composeRule.onNode(
             hasAnyAncestor(hasTestTag("ipo_card_audit-closed")) and hasText("Allotment Date", substring = true),
             useUnmergedTree = true,

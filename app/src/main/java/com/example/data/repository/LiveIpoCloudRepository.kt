@@ -327,7 +327,7 @@ class LiveIpoCloudRepository(
                 totalSubX = totalSubX,
                 registrarName = registrarName,
                 registrarUrl = registrarUrl,
-                leadManagers = listOf("Refer DRHP / RHP Prospectus"),
+                leadManagers = listOf("Not available"),
                 overview = overview,
                 objectsOfIssue = emptyList(),
                 strengths = emptyList(),
@@ -354,6 +354,11 @@ class LiveIpoCloudRepository(
                 subscriptionSourceLabel = subscriptionSourceLabel,
                 subscriptionUpdatedAtMs = subUpdatedAtMs,
                 listingPrice = listingPrice,
+                drhpUrl = asCleanString(item["drhpUrl"]),
+                rhpUrl = asCleanString(item["rhpUrl"]),
+                prospectusUrl = asCleanString(item["prospectusUrl"]),
+                documentsSource = asCleanString(item["documentsSource"]),
+                documentsUpdatedAtMs = asSafeLong(item["documentsUpdatedAtMs"]),
             )
         }
 

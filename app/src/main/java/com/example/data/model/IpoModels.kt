@@ -3,6 +3,27 @@ package com.example.data.model
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import kotlinx.serialization.Serializable
+import java.util.Locale
+
+fun isSafeDocumentUrl(url: String?): Boolean {
+    if (url.isNullOrBlank()) return false
+    val uri = runCatching { android.net.Uri.parse(url.trim()) }.getOrNull() ?: return false
+    if (!uri.scheme.equals("https", ignoreCase = true)) return false
+    if (!uri.userInfo.isNullOrEmpty()) return false
+    val port = uri.port
+    if (port != -1 && port != 443) return false
+    val host = uri.host?.lowercase(Locale.US) ?: return false
+    val allowedHosts = setOf(
+        "sebi.gov.in",
+        "www.sebi.gov.in",
+        "www.nseindia.com",
+        "www.nseindia.in",
+        "nsearchives.nseindia.com",
+        "bseindia.com",
+        "www.bseindia.com",
+    )
+    return host in allowedHosts
+}
 
 @Serializable
 enum class BoardType(val displayLabel: String) {
@@ -110,6 +131,11 @@ data class IpoEntity(
     val subscriptionSourceLabel: String = "",
     val subscriptionUpdatedAtMs: Long = 0L,
     val listingPrice: Double = 0.0,
+    val drhpUrl: String = "",
+    val rhpUrl: String = "",
+    val prospectusUrl: String = "",
+    val documentsSource: String = "",
+    val documentsUpdatedAtMs: Long = 0L,
 ) {
     val minInvestment: Int
         get() = priceHigh * lotSize

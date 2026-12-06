@@ -84,6 +84,17 @@ export interface IpoBundleItem {
   priceBandIncomplete?: boolean;
 }
 
+export interface IpoOverrideRecord {
+  id: string;
+  canonicalKey?: string;
+  targetIpoId?: string;
+  normalizedKey?: string;
+  companyName?: string;
+  published?: boolean;
+  registrarName?: string;
+  registrarUrl?: string;
+}
+
 export interface DroppedByReason {
   tooOld: number;
   tooFarFuture: number;

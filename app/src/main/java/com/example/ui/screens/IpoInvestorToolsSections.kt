@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.Intent
 import android.provider.CalendarContract
 import android.widget.Toast
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -72,11 +75,14 @@ import java.util.Locale
 import kotlin.math.pow
 
 data class CategoryOddsSnapshot(
+    val id: String = "",
     val categoryLabel: String,
     val subtitle: String,
     val probabilityPercent: Double,
     val capitalRequired: Int,
     val subscriptionX: Double,
+    val hasSubscriptionData: Boolean = subscriptionX > 0.0,
+    val isApplicationBased: Boolean = false,
 )
 
 data class AllotmentProbabilityResult(
@@ -85,69 +91,143 @@ data class AllotmentProbabilityResult(
     val panCount: Int,
     val sHniPercent: Double,
     val bHniPercent: Double,
+    val singlePanSHniPercent: Double = sHniPercent,
+    val singlePanBHniPercent: Double = bHniPercent,
+    val hasRetailData: Boolean = false,
+    val hasSHniData: Boolean = false,
+    val hasBHniData: Boolean = false,
     val bestStrategyHeadline: String,
     val rows: List<CategoryOddsSnapshot>,
 )
 
 object AllotmentProbabilityCalculator {
+    private data class ResolvedCategorySub(
+        val multipleX: Double,
+        val hasData: Boolean,
+        val isApplicationBased: Boolean = false,
+        val isCombinedNiiEstimate: Boolean = false,
+    )
+
     fun calculate(ipo: IpoEntity, panCount: Int): AllotmentProbabilityResult {
         val safePans = panCount.coerceIn(1, 5)
-        val retailSub = ipo.retailSubX.coerceAtLeast(0.0)
-        val sHniSub = ipo.sNiiSubX.coerceAtLeast(0.0)
-        val bHniSub = ipo.bNiiSubX.coerceAtLeast(0.0)
+        val liveById = ipo.liveApplicationCounts.associateBy { it.categoryId }
+        val breakupById = ipo.applicationWiseBreakup.associateBy { it.id }
+        val latestDaily = ipo.dailySubscriptions.lastOrNull()
+        val combinedNiiFallback = ipo.niiCombinedSubX.takeIf { it > 0.0 } ?: 0.0
 
-        val singleRetailProb = singleChance(retailSub)
-        val multiRetailProb = if (singleRetailProb >= 1.0) {
-            1.0
-        } else {
-            1.0 - (1.0 - singleRetailProb).pow(safePans.toDouble())
-        }
-        val sHniProb = singleChance(sHniSub)
-        val bHniProb = singleChance(bHniSub)
+        val retailResolved = resolveCategorySubscription(
+            liveCount = liveById["retail"],
+            estimatedReservedApps = breakupById["retail"]?.reservedApplications ?: 0L,
+            directSubX = ipo.retailSubX,
+            dailyFallbackSubX = latestDaily?.retailX ?: 0.0,
+            combinedNiiFallbackSubX = 0.0,
+        )
+        val sHniResolved = resolveCategorySubscription(
+            liveCount = liveById["shni"],
+            estimatedReservedApps = breakupById["shni"]?.reservedApplications ?: 0L,
+            directSubX = ipo.sNiiSubX,
+            dailyFallbackSubX = latestDaily?.sNiiX ?: 0.0,
+            combinedNiiFallbackSubX = if (ipo.sNiiSubX <= 0.0 && ipo.bNiiSubX <= 0.0) combinedNiiFallback else 0.0,
+        )
+        val bHniResolved = resolveCategorySubscription(
+            liveCount = liveById["bhni"],
+            estimatedReservedApps = breakupById["bhni"]?.reservedApplications ?: 0L,
+            directSubX = ipo.bNiiSubX,
+            dailyFallbackSubX = latestDaily?.bNiiX ?: 0.0,
+            combinedNiiFallbackSubX = if (ipo.sNiiSubX <= 0.0 && ipo.bNiiSubX <= 0.0) combinedNiiFallback else 0.0,
+        )
+
+        val retailSub = retailResolved.multipleX
+        val sHniSub = sHniResolved.multipleX
+        val bHniSub = bHniResolved.multipleX
+
+        val singleRetailProb = if (retailResolved.hasData) singleChance(retailSub) else 0.0
+        val multiRetailProb = multiPanChance(singleRetailProb, safePans, retailResolved.hasData)
+
+        val singleSHniProb = if (sHniResolved.hasData) singleChance(sHniSub) else 0.0
+        val multiSHniProb = multiPanChance(singleSHniProb, safePans, sHniResolved.hasData)
+
+        val singleBHniProb = if (bHniResolved.hasData) singleChance(bHniSub) else 0.0
+        val multiBHniProb = multiPanChance(singleBHniProb, safePans, bHniResolved.hasData)
 
         val singleRetailPct = singleRetailProb * 100.0
         val multiRetailPct = multiRetailProb * 100.0
-        val sHniPct = sHniProb * 100.0
-        val bHniPct = bHniProb * 100.0
+        val singleSHniPct = singleSHniProb * 100.0
+        val sHniPct = multiSHniProb * 100.0
+        val singleBHniPct = singleBHniProb * 100.0
+        val bHniPct = multiBHniProb * 100.0
 
-        val retailCapital = ipo.minInvestment * safePans
-        val sHniCapital = ipo.minInvestment * ipo.sHniMinLots
-        val bHniCapital = ipo.minInvestment * ipo.bHniMinLots
+        val unitMinInvestment = ipo.minInvestment.coerceAtLeast(0).toLong()
+        val retailCapital = (unitMinInvestment * safePans).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        val sHniCapital = (unitMinInvestment * ipo.sHniMinLots * safePans).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        val bHniCapital = (unitMinInvestment * ipo.bHniMinLots * safePans).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
+        val panLabel = if (safePans == 1) "1 PAN" else "$safePans PANs"
+        val hasAnySubData = retailResolved.hasData || sHniResolved.hasData || bHniResolved.hasData
         val bestStrategy = when {
-            retailSub <= 1.0 && retailSub > 0.0 ->
+            !hasAnySubData && unitMinInvestment > 0L ->
+                "Live subscription data is pending. Applying across $panLabel requires ${formatRupees(retailCapital)} in Retail (${formatRupees(sHniCapital)} in sHNI, ${formatRupees(bHniCapital)} in bHNI)—allotment odds will update once bidding data arrives."
+            !hasAnySubData ->
+                "Live subscription data and price band are pending. Allotment odds and capital estimates will populate once bidding opens."
+            !retailResolved.hasData -> {
+                val leadLabel = if (bHniResolved.hasData && (!sHniResolved.hasData || bHniPct >= sHniPct)) {
+                    "Big HNI (${formatOddsPct(bHniPct)} across $panLabel)"
+                } else {
+                    "Small HNI (${formatOddsPct(sHniPct)} across $panLabel)"
+                }
+                "Retail subscription is still pending. Based on available NII bids, $leadLabel currently leads on allotment odds."
+            }
+            retailSub <= 1.0 ->
                 "Retail is under-subscribed (${formatSubX(retailSub)}): 1 lot per PAN has near-certain allotment."
-            bHniSub > 0.0 && bHniPct > multiRetailPct && bHniPct > sHniPct ->
-                "Big HNI (${formatOddsPct(bHniPct)}) currently beats $safePans-PAN Retail (${formatOddsPct(multiRetailPct)}) on odds."
-            sHniSub > 0.0 && sHniPct > multiRetailPct ->
-                "Small HNI (${formatOddsPct(sHniPct)}) offers stronger odds than $safePans-PAN Retail right now."
+            bHniResolved.hasData && bHniPct > multiRetailPct && (!sHniResolved.hasData || bHniPct >= sHniPct) ->
+                "Big HNI (${formatOddsPct(bHniPct)} across $panLabel) currently beats Retail (${formatOddsPct(multiRetailPct)}) on allotment odds."
+            sHniResolved.hasData && sHniPct > multiRetailPct ->
+                "Small HNI (${formatOddsPct(sHniPct)} across $panLabel) offers stronger odds than Retail (${formatOddsPct(multiRetailPct)}) right now."
             safePans > 1 && multiRetailPct > singleRetailPct + 0.5 ->
-                "Splitting 1 lot across $safePans Family PANs lifts allotment odds from ${formatOddsPct(singleRetailPct)} to ${formatOddsPct(multiRetailPct)}."
+                "Splitting 1 min bid across $safePans Family PANs lifts Retail odds from ${formatOddsPct(singleRetailPct)} to ${formatOddsPct(multiRetailPct)}."
             else ->
-                "Apply 1 minimum lot per unique PAN in Retail (applying multiple lots in 1 PAN does not boost lottery odds when oversubscribed)."
+                "Apply 1 minimum bid per unique PAN (applying multiple lots in 1 PAN does not boost lottery odds when oversubscribed)."
         }
 
         val rows = listOf(
             CategoryOddsSnapshot(
+                id = "retail",
                 categoryLabel = if (safePans == 1) "Retail (1 PAN)" else "Retail ($safePans PANs • 1 Lot ea)",
-                subtitle = if (retailSub > 0.0) "${formatSubX(retailSub)} sub" else "Live sub pending",
+                subtitle = formatCategorySubtitle(
+                    resolved = retailResolved,
+                    pendingFallback = "Live sub pending",
+                ),
                 probabilityPercent = multiRetailPct,
                 capitalRequired = retailCapital,
                 subscriptionX = retailSub,
+                hasSubscriptionData = retailResolved.hasData,
+                isApplicationBased = retailResolved.isApplicationBased,
             ),
             CategoryOddsSnapshot(
-                categoryLabel = "Small HNI (sHNI)",
-                subtitle = if (sHniSub > 0.0) "${formatSubX(sHniSub)} sub" else "₹2L–₹10L quota",
+                id = "shni",
+                categoryLabel = if (safePans == 1) "Small HNI (sHNI • 1 PAN)" else "Small HNI (sHNI • $safePans PANs)",
+                subtitle = formatCategorySubtitle(
+                    resolved = sHniResolved,
+                    pendingFallback = "₹2L–₹10L quota",
+                ),
                 probabilityPercent = sHniPct,
                 capitalRequired = sHniCapital,
                 subscriptionX = sHniSub,
+                hasSubscriptionData = sHniResolved.hasData,
+                isApplicationBased = sHniResolved.isApplicationBased,
             ),
             CategoryOddsSnapshot(
-                categoryLabel = "Big HNI (bHNI)",
-                subtitle = if (bHniSub > 0.0) "${formatSubX(bHniSub)} sub" else "> ₹10L quota",
+                id = "bhni",
+                categoryLabel = if (safePans == 1) "Big HNI (bHNI • 1 PAN)" else "Big HNI (bHNI • $safePans PANs)",
+                subtitle = formatCategorySubtitle(
+                    resolved = bHniResolved,
+                    pendingFallback = "> ₹10L quota",
+                ),
                 probabilityPercent = bHniPct,
                 capitalRequired = bHniCapital,
                 subscriptionX = bHniSub,
+                hasSubscriptionData = bHniResolved.hasData,
+                isApplicationBased = bHniResolved.isApplicationBased,
             ),
         )
 
@@ -157,21 +237,83 @@ object AllotmentProbabilityCalculator {
             panCount = safePans,
             sHniPercent = sHniPct,
             bHniPercent = bHniPct,
+            singlePanSHniPercent = singleSHniPct,
+            singlePanBHniPercent = singleBHniPct,
+            hasRetailData = retailResolved.hasData,
+            hasSHniData = sHniResolved.hasData,
+            hasBHniData = bHniResolved.hasData,
             bestStrategyHeadline = bestStrategy,
             rows = rows,
         )
     }
 
+    private fun multiPanChance(singleProb: Double, panCount: Int, hasData: Boolean): Double = when {
+        !hasData -> 0.0
+        panCount <= 1 -> singleProb
+        singleProb >= 1.0 -> 1.0
+        else -> 1.0 - (1.0 - singleProb).pow(panCount.toDouble())
+    }
+
+    private fun resolveCategorySubscription(
+        liveCount: com.example.data.model.LiveApplicationCount?,
+        estimatedReservedApps: Long,
+        directSubX: Double,
+        dailyFallbackSubX: Double,
+        combinedNiiFallbackSubX: Double,
+    ): ResolvedCategorySub {
+        val effectiveReserved = liveCount?.reservedApplications?.takeIf { it > 0L } ?: estimatedReservedApps
+        if (liveCount != null && liveCount.appliedApplications > 0L && effectiveReserved > 0L) {
+            val appMultiple = liveCount.appliedApplications.toDouble() / effectiveReserved.toDouble()
+            if (appMultiple > 0.0) {
+                return ResolvedCategorySub(
+                    multipleX = appMultiple,
+                    hasData = true,
+                    isApplicationBased = true,
+                )
+            }
+        }
+        val liveSub = liveCount?.subscriptionX?.takeIf { it > 0.0 }
+        if (liveSub != null) {
+            return ResolvedCategorySub(multipleX = liveSub, hasData = true)
+        }
+        if (directSubX > 0.0) {
+            return ResolvedCategorySub(multipleX = directSubX, hasData = true)
+        }
+        if (dailyFallbackSubX > 0.0) {
+            return ResolvedCategorySub(multipleX = dailyFallbackSubX, hasData = true)
+        }
+        if (combinedNiiFallbackSubX > 0.0) {
+            return ResolvedCategorySub(
+                multipleX = combinedNiiFallbackSubX,
+                hasData = true,
+                isCombinedNiiEstimate = true,
+            )
+        }
+        return ResolvedCategorySub(multipleX = 0.0, hasData = false)
+    }
+
+    private fun formatCategorySubtitle(
+        resolved: ResolvedCategorySub,
+        pendingFallback: String,
+    ): String = when {
+        !resolved.hasData -> pendingFallback
+        resolved.isApplicationBased -> "${formatSubX(resolved.multipleX)} app-wise"
+        resolved.isCombinedNiiEstimate -> "${formatSubX(resolved.multipleX)} NII est."
+        else -> "${formatSubX(resolved.multipleX)} sub"
+    }
+
     private fun singleChance(subscriptionX: Double): Double {
+        if (subscriptionX <= 0.0) return 0.0
         if (subscriptionX <= 1.0) return 1.0
         return (1.0 / subscriptionX).coerceIn(0.0, 1.0)
     }
 
     fun formatOddsPct(percent: Double): String {
         return when {
-            percent >= 99.9 -> "100%"
+            percent <= 0.0 -> "Pending"
+            percent >= 99.95 -> "100%"
             percent < 0.1 -> "<0.1%"
-            percent < 10.0 -> String.format(Locale.US, "%.1f%%", percent)
+            percent < 9.95 -> String.format(Locale.US, "%.1f%%", percent)
             else -> String.format(Locale.US, "%.0f%%", percent)
         }
     }
@@ -434,7 +576,20 @@ fun AllotmentProbabilityCard(
     val marketColors = LocalMarketColors.current
     val glass = LocalGlassStyle.current
     var selectedPans by remember(ipo.id) { mutableIntStateOf(1) }
-    val result = remember(ipo.id, ipo.retailSubX, ipo.sNiiSubX, ipo.bNiiSubX, selectedPans) {
+    val result = remember(
+        ipo.id,
+        ipo.priceHigh,
+        ipo.lotSize,
+        ipo.issueSizeCr,
+        ipo.boardType,
+        ipo.retailSubX,
+        ipo.sNiiSubX,
+        ipo.bNiiSubX,
+        ipo.totalSubX,
+        ipo.liveApplicationCounts,
+        ipo.dailySubscriptions,
+        selectedPans,
+    ) {
         AllotmentProbabilityCalculator.calculate(ipo, selectedPans)
     }
 
@@ -451,13 +606,16 @@ fun AllotmentProbabilityCard(
         },
     ) {
         Text(
-            text = "How many Family PAN accounts will you apply from? (1 min Retail lot per PAN)",
+            text = "How many Family PAN accounts will you apply from? (1 min bid per PAN across Retail, sHNI & bHNI)",
             style = MaterialTheme.typography.bodySmall,
             color = marketColors.mutedText,
         )
         Spacer(modifier = Modifier.height(8.dp))
 
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyRow(
+            modifier = Modifier.testTag("odds_pan_row"),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             items((1..5).toList()) { pan ->
                 val selected = selectedPans == pan
                 FilterChip(
@@ -487,14 +645,38 @@ fun AllotmentProbabilityCard(
         Spacer(modifier = Modifier.height(12.dp))
 
         result.rows.forEachIndexed { idx, row ->
+            val hasData = row.hasSubscriptionData
             val pctColor = when {
+                !hasData -> marketColors.mutedText
                 row.probabilityPercent >= 50.0 -> marketColors.bullish
                 row.probabilityPercent >= 15.0 -> MaterialTheme.colorScheme.primary
                 else -> marketColors.smeBadge
             }
+            val badgeBg = if (hasData) {
+                pctColor.copy(alpha = 0.16f)
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant
+            }
+            val capitalText = if (row.capitalRequired > 0) {
+                formatRupees(row.capitalRequired)
+            } else {
+                "TBA"
+            }
+            val targetFill = if (hasData) {
+                (row.probabilityPercent / 100.0).toFloat().coerceIn(0.02f, 1f)
+            } else {
+                0f
+            }
+            val animatedFill by animateFloatAsState(
+                targetValue = targetFill,
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                label = "odds_fill_${row.id}",
+            )
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .testTag("odds_row_${row.id}")
                     .padding(vertical = 6.dp),
             ) {
                 Row(
@@ -510,17 +692,22 @@ fun AllotmentProbabilityCard(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "${row.subtitle} • Capital: ${formatRupees(row.capitalRequired)}",
+                            text = "${row.subtitle} • Capital: $capitalText",
                             style = MaterialTheme.typography.labelSmall,
                             color = marketColors.mutedText,
                         )
                     }
                     Surface(
                         shape = RoundedCornerShape(99.dp),
-                        color = pctColor.copy(alpha = 0.16f),
+                        color = badgeBg,
+                        modifier = Modifier.testTag("odds_pct_${row.id}"),
                     ) {
                         Text(
-                            text = AllotmentProbabilityCalculator.formatOddsPct(row.probabilityPercent),
+                            text = if (hasData) {
+                                AllotmentProbabilityCalculator.formatOddsPct(row.probabilityPercent)
+                            } else {
+                                "Pending"
+                            },
                             style = MonoNumericStyle.copy(
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
@@ -538,14 +725,15 @@ fun AllotmentProbabilityCard(
                         .clip(RoundedCornerShape(99.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                 ) {
-                    val fill = (row.probabilityPercent / 100.0).toFloat().coerceIn(0.02f, 1f)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(fill)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(99.dp))
-                            .background(pctColor),
-                    )
+                    if (animatedFill > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(animatedFill)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(pctColor),
+                        )
+                    }
                 }
             }
             if (idx < result.rows.lastIndex) {
@@ -577,6 +765,7 @@ fun AllotmentProbabilityCard(
                     text = result.bestStrategyHeadline,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.testTag("odds_strategy_text"),
                 )
             }
         }

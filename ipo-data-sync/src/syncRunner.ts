@@ -10,7 +10,9 @@ import {
 } from "./dates.js";
 import type { SyncStore } from "./firestore.js";
 import {
+  applyRegistrarOverrides,
   assertNoDuplicatesBeforeWrite,
+  canonicalizeOverridesOnLoad,
   cleanAndDedupeBaseList,
   computeIposHash,
   finalizePriceBandsForWrite,
@@ -305,10 +307,12 @@ export async function runSyncPipeline(
   const log = deps.log ?? console.log;
 
   // 1. Always load existing ipo_live_bundle/current ipos array as the base list regardless of phases
-  const [existingBundle, existingMeta] = await Promise.all([
+  const [existingBundle, existingMeta, rawOverrides] = await Promise.all([
     deps.store.readBundle(),
-    deps.store.readMeta()
+    deps.store.readMeta(),
+    deps.store.readOverrides ? deps.store.readOverrides() : Promise.resolve([])
   ]);
+  const overrides = canonicalizeOverridesOnLoad(rawOverrides);
   const rawBaseList = existingBundle?.ipos ?? [];
   const existingHadLegacyGmpFields =
     hasLegacyGmpFields(rawBaseList) ||
@@ -616,7 +620,8 @@ export async function runSyncPipeline(
         nowMs,
         maxIposActive,
         phases.runSubscription,
-        maxIposListed
+        maxIposListed,
+        overrides
       )
     : patchCatalogWithIncrementalUpdates(
         baseList,
@@ -626,8 +631,12 @@ export async function runSyncPipeline(
         phases.runSubscription,
         maxIposListed
       );
-  // Final write step ONLY: strip any legacy GMP fields and normalize incomplete price bands
-  const finalizedIpos = finalizePriceBandsForWrite(mergeResult.ipos);
+  // Final write step ONLY: strip any legacy GMP fields, normalize incomplete price bands,
+  // and enforce registrar invariants (with admin ipo_overrides always winning)
+  const finalizedIpos = applyRegistrarOverrides(
+    finalizePriceBandsForWrite(mergeResult.ipos),
+    overrides
+  );
   const selectionStats = mergeResult.stats;
   const totalJunkPurged = baseCleanup.junkPurged;
   const totalDuplicatesMerged = baseCleanup.duplicatesMerged + mergeResult.duplicatesMerged;
@@ -779,6 +788,22 @@ export async function runSyncPipeline(
       droppedByReason: selectionStats.droppedByReason,
       fieldCoverage: selectionStats.fieldCoverage,
       source: selectionStats.source
+    })
+  );
+
+  // ONE registrar_summary event per run: resolved count and company names with no registrar (max 30)
+  const registrarResolvedCount = finalizedIpos.filter((item) =>
+    Boolean(item.registrarUrl.trim())
+  ).length;
+  const registrarMissingCompanies = finalizedIpos
+    .filter((item) => !item.registrarUrl.trim())
+    .map((item) => item.companyName)
+    .slice(0, 30);
+  log(
+    JSON.stringify({
+      event: "registrar_summary",
+      resolvedCount: registrarResolvedCount,
+      missingCompanies: registrarMissingCompanies
     })
   );
 

@@ -26,6 +26,13 @@ import {
   makeIpoId,
   normalizeCompanyKey
 } from "./normalize.js";
+import {
+  detectRegistrar,
+  isBlockedRegistrarUrl,
+  registrarFromUrl,
+  resolveRegistrarFromFields,
+  type RegistrarEntry
+} from "./registrars.js";
 import type {
   BoardType,
   BoardTypeConflict,
@@ -34,6 +41,7 @@ import type {
   FieldCoverageCounts,
   IpoBundleItem,
   IpoLiveBundleDoc,
+  IpoOverrideRecord,
   IpoStatus,
   ItemSourceCounts,
   MergeConflict,
@@ -2334,8 +2342,7 @@ export function mergeDuplicateBundleItems(rawA: IpoBundleItem, rawB: IpoBundleIt
       ? { subNextMorningRefreshed: true }
       : {}),
     ...(primary.subFrozen || secondary.subFrozen ? { subFrozen: true } : {}),
-    registrarName: primary.registrarName || secondary.registrarName,
-    registrarUrl: primary.registrarUrl || secondary.registrarUrl,
+    ...mergeRegistrarPair(primary, secondary),
     ...(primary.nseSymbol || secondary.nseSymbol
       ? { nseSymbol: primary.nseSymbol || secondary.nseSymbol }
       : {}),
@@ -2393,6 +2400,195 @@ export function deduplicateBundleItemsWithStats(
   }
 
   return { items: deduped, duplicatesMerged };
+}
+
+function mergeRegistrarPair(
+  primary: Pick<IpoBundleItem, "registrarName" | "registrarUrl">,
+  secondary: Pick<IpoBundleItem, "registrarName" | "registrarUrl">
+): { registrarName: string; registrarUrl: string } {
+  const fromPrimary = resolveRegistrarFromFields(primary.registrarName, primary.registrarUrl);
+  if (fromPrimary) {
+    return { registrarName: fromPrimary.name, registrarUrl: fromPrimary.portalUrl };
+  }
+  const fromSecondary = resolveRegistrarFromFields(secondary.registrarName, secondary.registrarUrl);
+  if (fromSecondary) {
+    return { registrarName: fromSecondary.name, registrarUrl: fromSecondary.portalUrl };
+  }
+  return { registrarName: "", registrarUrl: "" };
+}
+
+function resolveRegistrarFromRecords(records: RawIpoRecord[]): RegistrarEntry | null {
+  const ordered = [...records].sort((a, b) => {
+    const prioDiff =
+      getSourcePriority(a.source, a.isAuthoritative) -
+      getSourcePriority(b.source, b.isAuthoritative);
+    if (prioDiff !== 0) return prioDiff;
+    return a.source.localeCompare(b.source);
+  });
+
+  for (const rec of ordered) {
+    const matched = resolveRegistrarFromFields(rec.registrarName, rec.registrarUrl);
+    if (matched) return matched;
+  }
+  return null;
+}
+
+/**
+ * Canonicalizes every override key on load using the same `canonicalComparisonName`
+ * used by the merge so human company names like "Foodlink F&B Holdings" match
+ * "Foodlink F&B Holdings (India) Limited".
+ */
+export function canonicalizeOverridesOnLoad(
+  overrides: readonly IpoOverrideRecord[]
+): IpoOverrideRecord[] {
+  return overrides.map((ov) => {
+    const rawKey =
+      ov.canonicalKey?.trim() ||
+      ov.companyName?.trim() ||
+      ov.normalizedKey?.trim() ||
+      ov.targetIpoId?.trim() ||
+      ov.id?.trim() ||
+      "";
+    const canonicalKey = canonicalComparisonName(rawKey) || undefined;
+    return canonicalKey ? { ...ov, canonicalKey } : ov;
+  });
+}
+
+interface OverrideLookup {
+  byExactId: Map<string, IpoOverrideRecord>;
+  byCanonicalKey: Map<string, IpoOverrideRecord>;
+  byCompactCanonicalKey: Map<string, IpoOverrideRecord>;
+  publishedList: IpoOverrideRecord[];
+}
+
+function buildOverrideLookup(overrides: readonly IpoOverrideRecord[]): OverrideLookup {
+  const byExactId = new Map<string, IpoOverrideRecord>();
+  const byCanonicalKey = new Map<string, IpoOverrideRecord>();
+  const byCompactCanonicalKey = new Map<string, IpoOverrideRecord>();
+  const publishedList: IpoOverrideRecord[] = [];
+
+  for (const ov of canonicalizeOverridesOnLoad(overrides)) {
+    if (ov.published === false) continue;
+    publishedList.push(ov);
+
+    const exactIds = [ov.targetIpoId, ov.id];
+    for (const rawId of exactIds) {
+      const trimmed = rawId?.trim();
+      if (trimmed && !byExactId.has(trimmed)) {
+        byExactId.set(trimmed, ov);
+      }
+    }
+
+    const nameKeys = [ov.canonicalKey, ov.companyName, ov.normalizedKey, ov.targetIpoId, ov.id];
+    for (const rawKey of nameKeys) {
+      const trimmed = rawKey?.trim();
+      if (!trimmed) continue;
+      const canonical = canonicalComparisonName(trimmed);
+      if (canonical) {
+        if (!byCanonicalKey.has(canonical)) {
+          byCanonicalKey.set(canonical, ov);
+        }
+        const compact = canonical.replace(/\s+/g, "");
+        if (compact && !byCompactCanonicalKey.has(compact)) {
+          byCompactCanonicalKey.set(compact, ov);
+        }
+      }
+    }
+  }
+
+  return { byExactId, byCanonicalKey, byCompactCanonicalKey, publishedList };
+}
+
+function findMatchingOverride(
+  item: IpoBundleItem,
+  lookup: OverrideLookup
+): IpoOverrideRecord | undefined {
+  if (item.id) {
+    const exact = lookup.byExactId.get(item.id);
+    if (exact) return exact;
+  }
+
+  const itemCanonical = canonicalComparisonName(item.companyName || item.normalizedKey);
+  if (itemCanonical) {
+    const byCanon = lookup.byCanonicalKey.get(itemCanonical);
+    if (byCanon) return byCanon;
+    const byCompact = lookup.byCompactCanonicalKey.get(itemCanonical.replace(/\s+/g, ""));
+    if (byCompact) return byCompact;
+  }
+
+  for (const ov of lookup.publishedList) {
+    const ovName = ov.companyName?.trim() || ov.id?.trim() || "";
+    if (
+      ovName &&
+      areSameCompanyName({ companyName: ovName, normalizedKey: ov.normalizedKey }, item)
+    ) {
+      return ov;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Enforces registrar invariants across the final item list:
+ * - Admin overrides from `ipo_overrides` always win (keeping non-empty admin values even
+ *   when live scraping detects nothing). Override keys are canonicalized with
+ *   `canonicalComparisonName` so human company names match merged items.
+ * - Blocked aggregator domains (chittorgarh.com, investorgain.com, ipowatch.in) are NEVER
+ *   written as `registrarUrl`.
+ * - For non-overridden items, `registrarName` and `registrarUrl` are written ONLY when both
+ *   come from the same static registrar map entry; otherwise both are `""`.
+ */
+export function applyRegistrarOverrides(
+  items: IpoBundleItem[],
+  overrides: readonly IpoOverrideRecord[] = []
+): IpoBundleItem[] {
+  const lookup = buildOverrideLookup(overrides);
+
+  return items.map((item) => {
+    const matchedOverride = findMatchingOverride(item, lookup);
+    const overrideName = matchedOverride?.registrarName?.trim() ?? "";
+    const rawOverrideUrl = matchedOverride?.registrarUrl?.trim() ?? "";
+    const overrideUrl =
+      rawOverrideUrl && !isBlockedRegistrarUrl(rawOverrideUrl) ? rawOverrideUrl : "";
+
+    if (overrideName || overrideUrl) {
+      let finalName = overrideName;
+      let finalUrl = overrideUrl;
+      if (!finalName && finalUrl) {
+        finalName = registrarFromUrl(finalUrl)?.name ?? item.registrarName ?? "";
+      }
+      if (!finalUrl && finalName) {
+        finalUrl =
+          detectRegistrar(finalName)?.portalUrl ??
+          (item.registrarUrl && !isBlockedRegistrarUrl(item.registrarUrl)
+            ? item.registrarUrl
+            : "");
+      }
+      return {
+        ...item,
+        registrarName: finalName,
+        registrarUrl: finalUrl
+      };
+    }
+
+    const mapped = resolveRegistrarFromFields(item.registrarName, item.registrarUrl);
+    if (mapped) {
+      return {
+        ...item,
+        registrarName: mapped.name,
+        registrarUrl: mapped.portalUrl
+      };
+    }
+
+    if (item.registrarName || item.registrarUrl) {
+      return {
+        ...item,
+        registrarName: "",
+        registrarUrl: ""
+      };
+    }
+    return item;
+  });
 }
 
 function deduplicateBundleItems(
@@ -3132,7 +3328,8 @@ export function mergeIpoCatalogWithStats(
   nowMs: number = Date.now(),
   maxIposActive: number = parseMaxIposActive(),
   didRunSubscriptionRefresh: boolean = newSubRecords.length > 0,
-  maxIposListed: number = parseMaxIposListed()
+  maxIposListed: number = parseMaxIposListed(),
+  overrides: readonly IpoOverrideRecord[] = []
 ): {
   ipos: IpoBundleItem[];
   stats: SelectionStats;
@@ -3550,23 +3747,25 @@ export function mergeIpoCatalogWithStats(
       target.issueSizeCr = resolvedIssueSize;
     }
 
-    // Registrar (never overwrite non-empty with empty)
-    const regNameRec =
-      group.records.find(
-        (r) =>
-          isAuthoritativeSource(r.source, r.isAuthoritative) &&
-          r.registrarName &&
-          r.registrarName.trim().length > 0
-      ) ?? group.records.find((r) => r.registrarName && r.registrarName.trim().length > 0);
-    if (regNameRec?.registrarName) {
-      target.registrarName = regNameRec.registrarName.trim();
-    }
-
-    const regUrlRec = group.records.find(
-      (r) => r.registrarUrl && r.registrarUrl.trim().length > 0
-    );
-    if (regUrlRec?.registrarUrl) {
-      target.registrarUrl = regUrlRec.registrarUrl.trim();
+    // Registrar: write ONLY when detected from a source naming a known registrar
+    // (both registrarName and registrarUrl must come from the same map entry; never guess
+    // from companyName, never write a default, never write blocked aggregator URLs).
+    const detectedRegistrar = resolveRegistrarFromRecords(group.records);
+    if (detectedRegistrar) {
+      target.registrarName = detectedRegistrar.name;
+      target.registrarUrl = detectedRegistrar.portalUrl;
+    } else {
+      const existingRegistrar = resolveRegistrarFromFields(
+        target.registrarName,
+        target.registrarUrl
+      );
+      if (existingRegistrar) {
+        target.registrarName = existingRegistrar.name;
+        target.registrarUrl = existingRegistrar.portalUrl;
+      } else {
+        target.registrarName = "";
+        target.registrarUrl = "";
+      }
     }
 
     // Preserve SME exchange badge ("NSE_SME" vs "BSE_SME") when boardType is SME
@@ -3686,11 +3885,13 @@ export function mergeIpoCatalogWithStats(
     maxIposListed
   );
 
+  const selectedIpos = applyRegistrarOverrides(selection.ipos, overrides);
+
   // Compute source breakdown: newlySelected vs carriedOverUnchanged vs updated vs dropped
   let newlySelected = 0;
   let carriedOverUnchanged = 0;
   let updated = 0;
-  for (const item of selection.ipos) {
+  for (const item of selectedIpos) {
     const prev =
       existingItems.find((e) => areSameCompany(e, item)) ??
       existingItems.find((e) => areCanonicalSameCompanyWithDates(e, item, nowMs));
@@ -3717,7 +3918,7 @@ export function mergeIpoCatalogWithStats(
   };
 
   return {
-    ipos: selection.ipos,
+    ipos: selectedIpos,
     stats,
     conflicts,
     boardTypeConflicts,
@@ -3738,7 +3939,8 @@ export function mergeIpoCatalog(
   newSubRecords: RawSubscriptionRecord[],
   nowMs: number = Date.now(),
   maxIposActive: number = parseMaxIposActive(),
-  maxIposListed: number = parseMaxIposListed()
+  maxIposListed: number = parseMaxIposListed(),
+  overrides: readonly IpoOverrideRecord[] = []
 ): IpoBundleItem[] {
   return mergeIpoCatalogWithStats(
     existingItems,
@@ -3747,6 +3949,7 @@ export function mergeIpoCatalog(
     nowMs,
     maxIposActive,
     newSubRecords.length > 0,
-    maxIposListed
+    maxIposListed,
+    overrides
   ).ipos;
 }

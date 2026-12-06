@@ -261,9 +261,9 @@ class ReleaseFixesVerificationTest {
             v9Db.close()
         }
 
-        // 2. Open with Room at version 10 using MIGRATION_9_10
+        // 2. Open with Room at latest version (11) using MIGRATION_9_10 -> MIGRATION_10_11
         val migratedDb = Room.databaseBuilder(context, IpoDatabase::class.java, dbName)
-            .addMigrations(IpoDatabase.MIGRATION_9_10)
+            .addMigrations(IpoDatabase.MIGRATION_9_10, IpoDatabase.MIGRATION_10_11)
             .allowMainThreadQueries()
             .build()
         try {

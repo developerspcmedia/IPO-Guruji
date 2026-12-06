@@ -66,9 +66,9 @@ class IpoDetailLayoutRedesignTest {
             "ipo_details_breakdown_card",
             "fresh_ofs_visual_card",
             "live_subscription_card",
-            "daily_subscription_table_card",
             "application_breakup_card",
             "category_lot_table",
+            "offer_documents_card",
             "detail_track_allotment_btn",
             "ipo_disclaimer_card",
         )
@@ -80,6 +80,7 @@ class IpoDetailLayoutRedesignTest {
         }
 
         // Deleted cards must not exist anywhere on the All tab
+        composeRule.onNodeWithTag("daily_subscription_table_card").assertDoesNotExist()
         composeRule.onNodeWithTag("applications_reserved_card").assertDoesNotExist()
         composeRule.onNodeWithTag("reservation_category_card").assertDoesNotExist()
     }

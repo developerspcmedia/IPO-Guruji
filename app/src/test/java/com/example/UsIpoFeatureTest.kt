@@ -1699,7 +1699,7 @@ class UsIpoFeatureTest {
     }
 
     @Test
-    fun `ipo detail subscription tab renders 6-column Day 1 2 3 table and switches LIVE EXCHANGE vs ESTIMATED application breakup badge`() {
+    fun `ipo detail subscription tab renders live subscription and switches LIVE EXCHANGE vs ESTIMATED application breakup badge`() {
         val baseIpo = IpoSeedData.createInitialCatalog().first().copy(
             qibSubX = 18.40,
             bNiiSubX = 14.20,
@@ -1743,21 +1743,7 @@ class UsIpoFeatureTest {
         composeTestRule.onNodeWithTag("application_breakup_source_badge").assertExists()
         composeTestRule.onNodeWithText("ESTIMATED", useUnmergedTree = true).assertExists()
 
-        // 3. DailySubscriptionTableCard renders 6-column Day 1 / Day 2 / Day 3 table with bNII, sNII & dates
-        composeTestRule.onNodeWithTag("detail_lazy_column").performScrollToNode(
-            androidx.compose.ui.test.hasTestTag("daily_subscription_table_card"),
-        )
-        composeTestRule.onNodeWithTag("daily_sub_header_bnii").assertExists()
-        composeTestRule.onNodeWithTag("daily_sub_header_snii").assertExists()
-        composeTestRule.onNodeWithTag("daily_sub_row_0").assertExists()
-        composeTestRule.onNodeWithTag("daily_sub_row_1").assertExists()
-        composeTestRule.onNodeWithTag("daily_sub_row_2").assertExists()
-        composeTestRule.onNodeWithText("Day 1", useUnmergedTree = true).assertExists()
-        composeTestRule.onNodeWithText("18 Nov", useUnmergedTree = true).assertExists()
-        composeTestRule.onNodeWithText("Day 3", useUnmergedTree = true).assertExists()
-        composeTestRule.onNodeWithText("20 Nov", useUnmergedTree = true).assertExists()
-
-        // 4. Switching to live exchange application counts immediately flips badge to LIVE EXCHANGE
+        // 3. Switching to live exchange application counts immediately flips badge to LIVE EXCHANGE
         ipoState.value = baseIpo.copy(
             liveApplicationCounts = listOf(
                 com.example.data.model.LiveApplicationCount("retail", "Retail", 210_000L, 1_879_500L, 8.95),

@@ -23,6 +23,7 @@ import {
   normalizeCompanyKey,
   parseInvestorGainNameBadge
 } from "../normalize.js";
+import { isBlockedRegistrarUrl } from "../registrars.js";
 import type {
   BoardType,
   BoardTypeConfidence,
@@ -449,6 +450,7 @@ export function parseIpoWatchUpcomingHtml(
     const colLot = normHeaders.findIndex((h) => h.includes("lot") || h.includes("min qty"));
     const colSub = normHeaders.findIndex((h) => h.includes("sub"));
     const colStatus = normHeaders.findIndex((h) => h.includes("status"));
+    const colRegistrar = normHeaders.findIndex((h) => h.includes("registrar"));
 
     if (colCompany === -1 || (colDates === -1 && colPrice === -1)) return;
 
@@ -506,6 +508,21 @@ export function parseIpoWatchUpcomingHtml(
       const statusHint = mapStatusHint(statusCell);
       const isWithdrawn = isWithdrawnOrCancelled(rawName, statusCell) || undefined;
 
+      let registrarName: string | undefined;
+      let registrarUrl: string | undefined;
+      if (colRegistrar !== -1 && colRegistrar < cells.length) {
+        const $regCell = $(cells[colRegistrar]);
+        const text = $regCell.text().replace(/\s+/g, " ").trim();
+        if (text && !/^([\-–—]+|na|n\/a|tba)$/i.test(text)) {
+          registrarName = text;
+        }
+        const href = $regCell.find("a").first().attr("href");
+        const sanitized = sanitizeHttpUrl(href);
+        if (sanitized && !isBlockedRegistrarUrl(sanitized)) {
+          registrarUrl = sanitized;
+        }
+      }
+
       ipoRecords.push({
         companyName,
         boardType,
@@ -518,7 +535,9 @@ export function parseIpoWatchUpcomingHtml(
         closeDate,
         priceLow,
         priceHigh,
-        lotSize
+        lotSize,
+        ...(registrarName ? { registrarName } : {}),
+        ...(registrarUrl ? { registrarUrl } : {})
       });
 
       // Subscription: "—" means unknown, NOT 0
@@ -1721,7 +1740,8 @@ export function parseHtmlCatalogTables(
           registrarName = text;
         }
         const href = $regCell.find("a").first().attr("href");
-        registrarUrl = sanitizeHttpUrl(href);
+        const sanitized = sanitizeHttpUrl(href);
+        registrarUrl = sanitized && !isBlockedRegistrarUrl(sanitized) ? sanitized : undefined;
       }
 
       const statusText =

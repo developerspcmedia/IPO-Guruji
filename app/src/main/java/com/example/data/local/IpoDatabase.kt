@@ -22,7 +22,7 @@ import com.example.security.CryptoBox
         UsIpoEntity::class,
         CachedAdminOverrideEntity::class,
     ],
-    version = 10,
+    version = 11,
     exportSchema = false,
 )
 @TypeConverters(IpoTypeConverters::class)
@@ -335,6 +335,102 @@ abstract class IpoDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_10_11: Migration = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `ipos_new` (
+                        `id` TEXT NOT NULL,
+                        `companyName` TEXT NOT NULL,
+                        `shortCode` TEXT NOT NULL,
+                        `sector` TEXT NOT NULL,
+                        `boardType` TEXT NOT NULL,
+                        `exchange` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `openDate` TEXT NOT NULL,
+                        `closeDate` TEXT NOT NULL,
+                        `allotmentDate` TEXT NOT NULL,
+                        `listingDate` TEXT NOT NULL,
+                        `priceLow` INTEGER NOT NULL,
+                        `priceHigh` INTEGER NOT NULL,
+                        `faceValue` INTEGER NOT NULL,
+                        `lotSize` INTEGER NOT NULL,
+                        `issueSizeCr` REAL NOT NULL,
+                        `freshIssueCr` REAL NOT NULL,
+                        `ofsCr` REAL NOT NULL,
+                        `qibSubX` REAL NOT NULL,
+                        `bNiiSubX` REAL NOT NULL,
+                        `sNiiSubX` REAL NOT NULL,
+                        `retailSubX` REAL NOT NULL,
+                        `employeeSubX` REAL NOT NULL,
+                        `totalSubX` REAL NOT NULL,
+                        `registrarName` TEXT NOT NULL,
+                        `registrarUrl` TEXT NOT NULL,
+                        `leadManagers` TEXT NOT NULL,
+                        `overview` TEXT NOT NULL,
+                        `objectsOfIssue` TEXT NOT NULL,
+                        `strengths` TEXT NOT NULL,
+                        `risks` TEXT NOT NULL,
+                        `financialYears` TEXT NOT NULL,
+                        `dailySubscriptions` TEXT NOT NULL,
+                        `valuation` TEXT NOT NULL,
+                        `isWatchlisted` INTEGER NOT NULL,
+                        `userLots` INTEGER NOT NULL,
+                        `updatedAgoLabel` TEXT NOT NULL,
+                        `dataSourceLabel` TEXT NOT NULL,
+                        `sortOrder` INTEGER NOT NULL,
+                        `logoUrl` TEXT NOT NULL,
+                        `bannerImageUrl` TEXT NOT NULL,
+                        `liveApplicationCounts` TEXT NOT NULL,
+                        `subscriptionSourceLabel` TEXT NOT NULL,
+                        `subscriptionUpdatedAtMs` INTEGER NOT NULL,
+                        `listingPrice` REAL NOT NULL,
+                        `drhpUrl` TEXT NOT NULL,
+                        `rhpUrl` TEXT NOT NULL,
+                        `prospectusUrl` TEXT NOT NULL,
+                        `documentsSource` TEXT NOT NULL,
+                        `documentsUpdatedAtMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO `ipos_new` (
+                        `id`, `companyName`, `shortCode`, `sector`, `boardType`, `exchange`,
+                        `status`, `openDate`, `closeDate`, `allotmentDate`, `listingDate`,
+                        `priceLow`, `priceHigh`, `faceValue`, `lotSize`, `issueSizeCr`,
+                        `freshIssueCr`, `ofsCr`, `qibSubX`, `bNiiSubX`, `sNiiSubX`,
+                        `retailSubX`, `employeeSubX`, `totalSubX`, `registrarName`,
+                        `registrarUrl`, `leadManagers`, `overview`, `objectsOfIssue`,
+                        `strengths`, `risks`, `financialYears`, `dailySubscriptions`,
+                        `valuation`, `isWatchlisted`, `userLots`, `updatedAgoLabel`,
+                        `dataSourceLabel`, `sortOrder`, `logoUrl`, `bannerImageUrl`,
+                        `liveApplicationCounts`, `subscriptionSourceLabel`,
+                        `subscriptionUpdatedAtMs`, `listingPrice`,
+                        `drhpUrl`, `rhpUrl`, `prospectusUrl`, `documentsSource`, `documentsUpdatedAtMs`
+                    )
+                    SELECT
+                        `id`, `companyName`, `shortCode`, `sector`, `boardType`, `exchange`,
+                        `status`, `openDate`, `closeDate`, `allotmentDate`, `listingDate`,
+                        `priceLow`, `priceHigh`, `faceValue`, `lotSize`, `issueSizeCr`,
+                        `freshIssueCr`, `ofsCr`, `qibSubX`, `bNiiSubX`, `sNiiSubX`,
+                        `retailSubX`, `employeeSubX`, `totalSubX`, `registrarName`,
+                        `registrarUrl`, `leadManagers`, `overview`, `objectsOfIssue`,
+                        `strengths`, `risks`, `financialYears`, `dailySubscriptions`,
+                        `valuation`, `isWatchlisted`, `userLots`, `updatedAgoLabel`,
+                        `dataSourceLabel`, `sortOrder`, `logoUrl`, `bannerImageUrl`,
+                        `liveApplicationCounts`, `subscriptionSourceLabel`,
+                        `subscriptionUpdatedAtMs`, `listingPrice`,
+                        '', '', '', '', 0
+                    FROM `ipos`
+                    """.trimIndent(),
+                )
+                db.execSQL("DROP TABLE `ipos`")
+                db.execSQL("ALTER TABLE `ipos_new` RENAME TO `ipos`")
+            }
+        }
+
         fun getInstance(context: Context): IpoDatabase {
             return INSTANCE ?: synchronized(this) {
                 // private_user_profiles and allotment_watches hold user data and must never be dropped
@@ -351,6 +447,7 @@ abstract class IpoDatabase : RoomDatabase() {
                         MIGRATION_7_8,
                         MIGRATION_8_9,
                         MIGRATION_9_10,
+                        MIGRATION_10_11,
                     )
                     .fallbackToDestructiveMigrationFrom(true, 1, 2, 3)
                     .build()
