@@ -68,7 +68,13 @@ data class NewsNotificationPreferencesSnapshot(
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "ipo_pulse_prefs")
 
-class UserPreferencesRepository(private val context: Context) {
+class UserPreferencesRepository(
+    private val context: Context,
+    private val dataStoreOverride: DataStore<Preferences>? = null,
+) {
+
+    private val store: DataStore<Preferences>
+        get() = dataStoreOverride ?: context.dataStore
 
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
@@ -94,74 +100,74 @@ class UserPreferencesRepository(private val context: Context) {
         val LAST_BUNDLE_SUCCESS_AT_MS = longPreferencesKey("last_bundle_success_at_ms")
     }
 
-    val themePreference: Flow<ThemePreference> = context.dataStore.data.map { prefs ->
+    val themePreference: Flow<ThemePreference> = store.data.map { prefs ->
         val stored = prefs[Keys.THEME_MODE] ?: ThemePreference.SYSTEM.name
         runCatching { ThemePreference.valueOf(stored) }.getOrDefault(ThemePreference.SYSTEM)
     }
 
-    val adImpressionCount: Flow<Int> = context.dataStore.data.map { prefs ->
+    val adImpressionCount: Flow<Int> = store.data.map { prefs ->
         prefs[Keys.AD_IMPRESSIONS] ?: 0
     }
 
-    val detailOpenCount: Flow<Int> = context.dataStore.data.map { prefs ->
+    val detailOpenCount: Flow<Int> = store.data.map { prefs ->
         prefs[Keys.DETAIL_OPENS] ?: 0
     }
 
-    val notifyNewIpoEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+    val notifyNewIpoEnabled: Flow<Boolean> = store.data.map { prefs ->
         prefs[Keys.NOTIFY_NEW_IPO] ?: true
     }
 
-    val notifyOpenIpoEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+    val notifyOpenIpoEnabled: Flow<Boolean> = store.data.map { prefs ->
         prefs[Keys.NOTIFY_OPEN_IPO] ?: true
     }
 
-    val notifyAllotmentEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+    val notifyAllotmentEnabled: Flow<Boolean> = store.data.map { prefs ->
         prefs[Keys.NOTIFY_ALLOTMENT] ?: true
     }
 
-    val notifyNewsAlertsEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+    val notifyNewsAlertsEnabled: Flow<Boolean> = store.data.map { prefs ->
         prefs[Keys.NOTIFY_NEWS_ALERTS] ?: true
     }
 
-    val newsAlertCategories: Flow<Set<NewsCategory>> = context.dataStore.data.map { prefs ->
+    val newsAlertCategories: Flow<Set<NewsCategory>> = store.data.map { prefs ->
         parseNewsCategories(prefs[Keys.NEWS_ALERT_CATEGORIES])
     }
 
-    val unreadNewsIds: Flow<Set<String>> = context.dataStore.data.map { prefs ->
+    val unreadNewsIds: Flow<Set<String>> = store.data.map { prefs ->
         prefs[Keys.UNREAD_NEWS_IDS] ?: emptySet()
     }
 
-    val day3ReminderIpoIds: Flow<Set<String>> = context.dataStore.data.map { prefs ->
+    val day3ReminderIpoIds: Flow<Set<String>> = store.data.map { prefs ->
         prefs[Keys.DAY3_REMINDER_IPO_IDS] ?: emptySet()
     }
 
-    val bookmarkedIpoIds: Flow<Set<String>> = context.dataStore.data.map { prefs ->
+    val bookmarkedIpoIds: Flow<Set<String>> = store.data.map { prefs ->
         prefs[Keys.BOOKMARKED_IPO_IDS] ?: emptySet()
     }
 
-    val compactCardsEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+    val compactCardsEnabled: Flow<Boolean> = store.data.map { prefs ->
         prefs[Keys.COMPACT_CARDS_ENABLED] ?: false
     }
 
-    val biometricLockEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+    val biometricLockEnabled: Flow<Boolean> = store.data.map { prefs ->
         prefs[Keys.BIOMETRIC_LOCK_ENABLED] ?: false
     }
 
-    val lastCloudReadSuccessMs: Flow<Long> = context.dataStore.data.map { prefs ->
+    val lastCloudReadSuccessMs: Flow<Long> = store.data.map { prefs ->
         prefs[Keys.LAST_CLOUD_READ_SUCCESS_MS] ?: 0L
     }
 
-    val lastBundleSuccessAtMs: Flow<Long> = context.dataStore.data.map { prefs ->
+    val lastBundleSuccessAtMs: Flow<Long> = store.data.map { prefs ->
         prefs[Keys.LAST_BUNDLE_SUCCESS_AT_MS] ?: 0L
     }
 
     suspend fun getLastCloudReadSuccessMs(): Long {
-        val prefs = context.dataStore.data.first()
+        val prefs = store.data.first()
         return prefs[Keys.LAST_CLOUD_READ_SUCCESS_MS] ?: 0L
     }
 
     suspend fun getLastBundleSuccessAtMs(): Long {
-        val prefs = context.dataStore.data.first()
+        val prefs = store.data.first()
         return prefs[Keys.LAST_BUNDLE_SUCCESS_AT_MS] ?: 0L
     }
 
@@ -169,7 +175,7 @@ class UserPreferencesRepository(private val context: Context) {
         readAtMs: Long,
         bundleSuccessAtMs: Long,
     ) {
-        context.dataStore.edit { prefs ->
+        store.edit { prefs ->
             if (readAtMs > 0L) {
                 prefs[Keys.LAST_CLOUD_READ_SUCCESS_MS] = readAtMs
             }
@@ -180,7 +186,7 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     suspend fun getNotificationSnapshot(): NotificationPreferencesSnapshot {
-        val prefs = context.dataStore.data.first()
+        val prefs = store.data.first()
         return NotificationPreferencesSnapshot(
             notifyNewIpoEnabled = prefs[Keys.NOTIFY_NEW_IPO] ?: true,
             notifyOpenIpoEnabled = prefs[Keys.NOTIFY_OPEN_IPO] ?: true,
@@ -192,7 +198,7 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     suspend fun getNewsNotificationSnapshot(): NewsNotificationPreferencesSnapshot {
-        val prefs = context.dataStore.data.first()
+        val prefs = store.data.first()
         return NewsNotificationPreferencesSnapshot(
             notifyNewsAlertsEnabled = prefs[Keys.NOTIFY_NEWS_ALERTS] ?: true,
             enabledCategories = parseNewsCategories(prefs[Keys.NEWS_ALERT_CATEGORIES]),
@@ -203,7 +209,7 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     suspend fun getSmartAlertSnapshot(): SmartAlertPreferencesSnapshot {
-        val prefs = context.dataStore.data.first()
+        val prefs = store.data.first()
         return SmartAlertPreferencesSnapshot(
             day3ReminderIpoIds = prefs[Keys.DAY3_REMINDER_IPO_IDS] ?: emptySet(),
             notifiedDay3ReminderIds = prefs[Keys.NOTIFIED_DAY3_REMINDER_IDS] ?: emptySet(),
@@ -211,31 +217,31 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     suspend fun setThemePreference(preference: ThemePreference) {
-        context.dataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[Keys.THEME_MODE] = preference.name
         }
     }
 
     suspend fun setNotifyNewIpoEnabled(enabled: Boolean) {
-        context.dataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[Keys.NOTIFY_NEW_IPO] = enabled
         }
     }
 
     suspend fun setNotifyOpenIpoEnabled(enabled: Boolean) {
-        context.dataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[Keys.NOTIFY_OPEN_IPO] = enabled
         }
     }
 
     suspend fun setNotifyAllotmentEnabled(enabled: Boolean) {
-        context.dataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[Keys.NOTIFY_ALLOTMENT] = enabled
         }
     }
 
     suspend fun setNotifyNewsAlertsEnabled(enabled: Boolean) {
-        context.dataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[Keys.NOTIFY_NEWS_ALERTS] = enabled
         }
     }
@@ -243,13 +249,13 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setNewsAlertCategories(categories: Set<NewsCategory>) {
         val cleaned = categories.filter { it != NewsCategory.ALL }.toSet()
         val toStore = cleaned.ifEmpty { NewsNotificationPreferencesSnapshot.DEFAULT_NEWS_ALERT_CATEGORIES }
-        context.dataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[Keys.NEWS_ALERT_CATEGORIES] = toStore.map { it.name }.toSet()
         }
     }
 
     suspend fun setDay3Reminder(ipoId: String, enabled: Boolean) {
-        context.dataStore.edit { prefs ->
+        store.edit { prefs ->
             val current = (prefs[Keys.DAY3_REMINDER_IPO_IDS] ?: emptySet()).toMutableSet()
             val notified = (prefs[Keys.NOTIFIED_DAY3_REMINDER_IDS] ?: emptySet()).toMutableSet()
             if (enabled) {
@@ -266,13 +272,13 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun updateSmartAlertTracking(
         notifiedDay3ReminderIds: Set<String>,
     ) {
-        context.dataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[Keys.NOTIFIED_DAY3_REMINDER_IDS] = notifiedDay3ReminderIds
         }
     }
 
     suspend fun toggleBookmarkIpo(ipoId: String) {
-        context.dataStore.edit { prefs ->
+        store.edit { prefs ->
             val current = (prefs[Keys.BOOKMARKED_IPO_IDS] ?: emptySet()).toMutableSet()
             if (!current.add(ipoId)) {
                 current.remove(ipoId)
@@ -282,18 +288,18 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     suspend fun setBookmarkedIpoIds(ids: Set<String>) {
-        context.dataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[Keys.BOOKMARKED_IPO_IDS] = ids.take(200).toSet()
         }
     }
 
     suspend fun getBookmarkedIpoIdsSnapshot(): Set<String> {
-        val prefs = context.dataStore.data.first()
+        val prefs = store.data.first()
         return prefs[Keys.BOOKMARKED_IPO_IDS] ?: emptySet()
     }
 
     suspend fun getCurrentThemeAndAlertSnapshot(): CloudSyncedPrefsSnapshot {
-        val prefs = context.dataStore.data.first()
+        val prefs = store.data.first()
         val storedTheme = prefs[Keys.THEME_MODE] ?: ThemePreference.SYSTEM.name
         val theme = runCatching { ThemePreference.valueOf(storedTheme) }.getOrDefault(ThemePreference.SYSTEM)
         return CloudSyncedPrefsSnapshot(
@@ -307,7 +313,7 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     suspend fun applyCloudPreferences(snapshot: CloudSyncedPrefsSnapshot) {
-        context.dataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[Keys.THEME_MODE] = snapshot.themePreference.name
             prefs[Keys.COMPACT_CARDS_ENABLED] = snapshot.compactCards
             prefs[Keys.NOTIFY_NEW_IPO] = snapshot.notifyNewIpo
@@ -318,13 +324,13 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     suspend fun setCompactCardsEnabled(enabled: Boolean) {
-        context.dataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[Keys.COMPACT_CARDS_ENABLED] = enabled
         }
     }
 
     suspend fun setBiometricLockEnabled(enabled: Boolean) {
-        context.dataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[Keys.BIOMETRIC_LOCK_ENABLED] = enabled
         }
     }
@@ -333,7 +339,7 @@ class UserPreferencesRepository(private val context: Context) {
         knownIpoIds: Set<String>,
         notifiedOpenedIpoIds: Set<String>,
     ) {
-        context.dataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[Keys.HAS_NOTIFICATION_BASELINE] = true
             prefs[Keys.KNOWN_IPO_IDS] = knownIpoIds
             prefs[Keys.NOTIFIED_OPENED_IPO_IDS] = notifiedOpenedIpoIds
@@ -344,7 +350,7 @@ class UserPreferencesRepository(private val context: Context) {
         knownNewsIds: Set<String>,
         unreadNewsIds: Set<String>,
     ) {
-        context.dataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[Keys.HAS_NEWS_BASELINE] = true
             prefs[Keys.KNOWN_NEWS_IDS] = knownNewsIds.take(200).toSet()
             prefs[Keys.UNREAD_NEWS_IDS] = unreadNewsIds.take(50).toSet()
@@ -352,20 +358,20 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     suspend fun markAllNewsRead() {
-        context.dataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[Keys.UNREAD_NEWS_IDS] = emptySet()
         }
     }
 
     suspend fun recordAdImpression() {
-        context.dataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[Keys.AD_IMPRESSIONS] = (prefs[Keys.AD_IMPRESSIONS] ?: 0) + 1
         }
     }
 
     suspend fun incrementDetailOpen(): Int {
         var newCount = 0
-        context.dataStore.edit { prefs ->
+        store.edit { prefs ->
             newCount = (prefs[Keys.DETAIL_OPENS] ?: 0) + 1
             prefs[Keys.DETAIL_OPENS] = newCount
         }

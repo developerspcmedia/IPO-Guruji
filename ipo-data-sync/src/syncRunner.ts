@@ -3,6 +3,7 @@ import {
   countTradingDaysInclusiveIst,
   DAY_MS,
   getSubscriptionRefreshPhase,
+  isIpoListed,
   isSubscriptionWindowIst,
   parseFlexibleDateMs,
   startOfIstDayMs,
@@ -10,6 +11,7 @@ import {
 } from "./dates.js";
 import type { SyncStore } from "./firestore.js";
 import {
+  applyPriceOverridesWithStats,
   applyRegistrarOverridesWithStats,
   assertNoDuplicatesBeforeWrite,
   canonicalizeOverridesOnLoad,
@@ -24,6 +26,8 @@ import {
   parseMaxIposActive,
   parseMaxIposListed,
   patchCatalogWithIncrementalUpdates,
+  reconcileIssueSizeChanges,
+  resolveStoredLastRealBand,
   sanitizeSourceName,
   stripLegacyGmpFields,
   trimBundleToByteLimit
@@ -42,8 +46,10 @@ import {
   type SyncPhases
 } from "./sources.js";
 import type {
+  BandRestoredNotice,
   CatalogTriggerReason,
   InvestorGainDailyTarget,
+  IpoBundleItem,
   IpoLiveBundleDoc,
   LiveNseSymbolTarget,
   RawIpoRecord,
@@ -386,10 +392,31 @@ export async function runSyncPipeline(
   // Outside subscription hours when catalog is fresh: nothing to fetch,
   // EXCEPT if existing stored items carried legacy GMP fields, junk, or duplicates, persist the cleaned bundle.
   if (!phases.runCatalog && !phases.runSubscription) {
+    const hasRestorablePriceBand = baseList.some((item) => {
+      const { lastRealPriceLow, lastRealPriceHigh } = resolveStoredLastRealBand(item);
+      const hasCurrentReal = item.priceLow > 0 && item.priceHigh > item.priceLow;
+      return (
+        (!hasCurrentReal && lastRealPriceLow > 0 && lastRealPriceHigh > lastRealPriceLow) ||
+        (hasCurrentReal && Boolean(item.priceBandIncomplete))
+      );
+    });
+    const previewPriceOverride = applyPriceOverridesWithStats(baseList, overrides);
+    const hasOverridePriceChange = previewPriceOverride.items.some((next, idx) => {
+      const prev = baseList[idx];
+      return (
+        next.priceLow !== prev.priceLow ||
+        next.priceHigh !== prev.priceHigh ||
+        Boolean(next.priceBandIncomplete) !== Boolean(prev.priceBandIncomplete) ||
+        (next.lastRealPriceLow ?? 0) !== (prev.lastRealPriceLow ?? 0) ||
+        (next.lastRealPriceHigh ?? 0) !== (prev.lastRealPriceHigh ?? 0)
+      );
+    });
     const needsCleanupWrite =
       existingHadLegacyGmpFields ||
       baseCleanup.junkPurged > 0 ||
-      baseCleanup.duplicatesMerged > 0;
+      baseCleanup.duplicatesMerged > 0 ||
+      hasRestorablePriceBand ||
+      hasOverridePriceChange;
 
     if (existingBundle && needsCleanupWrite && baseList.length > 0) {
       log(
@@ -399,7 +426,31 @@ export async function runSyncPipeline(
           junkPurged: baseCleanup.junkPurged
         })
       );
-      const cleanedIpos = finalizePriceBandsForWrite(baseList);
+      const cleanupRestored: BandRestoredNotice[] = [];
+      const cleanedBands = finalizePriceBandsForWrite(baseList, (notice) =>
+        cleanupRestored.push(notice)
+      );
+      const cleanupPriceOverrides = applyPriceOverridesWithStats(cleanedBands, overrides);
+      const cleanedIpos = cleanupPriceOverrides.items;
+      for (const restored of cleanupRestored) {
+        log(
+          JSON.stringify({
+            event: "bandRestoredFromHistory",
+            ...restored
+          })
+        );
+      }
+      for (const applied of cleanupPriceOverrides.applied) {
+        log(
+          JSON.stringify({
+            event: "overridePriceApplied",
+            id: applied.id,
+            companyName: applied.companyName,
+            priceLow: applied.priceLow,
+            priceHigh: applied.priceHigh
+          })
+        );
+      }
       const sanitizedPrevOk = Array.from(
         new Set((existingBundle.sourcesOk ?? []).map(sanitizeSourceName))
       ).sort();
@@ -647,14 +698,33 @@ export async function runSyncPipeline(
         phases.runSubscription,
         maxIposListed
       );
-  // Final write step ONLY: strip any legacy GMP fields, normalize incomplete price bands,
-  // and enforce registrar invariants (with registrars/overrides.json and ipo_overrides always winning)
+  // Final write step ONLY: strip any legacy GMP fields, restore/normalize price bands,
+  // apply published admin price overrides (ipo_overrides), and enforce registrar invariants
+  // (with registrars/overrides.json and ipo_overrides always winning)
+  const finalizeBandRestored: BandRestoredNotice[] = [];
+  const finalizedBands = finalizePriceBandsForWrite(mergeResult.ipos, (notice) =>
+    finalizeBandRestored.push(notice)
+  );
+  const priceOverrideResult = applyPriceOverridesWithStats(finalizedBands, overrides);
   const registrarResult = applyRegistrarOverridesWithStats(
-    finalizePriceBandsForWrite(mergeResult.ipos),
+    priceOverrideResult.items,
     overrides,
     fileRegistrarOverrides
   );
-  const finalizedIpos = registrarResult.items;
+  const issueSizeReconciled = reconcileIssueSizeChanges({
+    previousItems: baseList,
+    nextItems: registrarResult.items,
+    recordedChanges: mergeResult.issueSizeChanged,
+    ipoRecords: allIpoRecords,
+    subRecords: allSubRecords,
+    nowMs
+  });
+  const finalizedIpos = issueSizeReconciled.items;
+  const finalIssueSizeChanged = issueSizeReconciled.issueSizeChanged;
+  const finalKeptStoredValue = [
+    ...mergeResult.keptStoredValue,
+    ...issueSizeReconciled.keptStoredValue
+  ];
   const overridesApplied = registrarResult.overridesApplied;
   const selectionStats = mergeResult.stats;
   const totalJunkPurged = baseCleanup.junkPurged;
@@ -708,6 +778,19 @@ export async function runSyncPipeline(
     );
   }
 
+  // Log explicit subscriptionNseIgnored events whenever NSE subscription records are excluded from headline
+  for (const ignored of mergeResult.subscriptionNseIgnored) {
+    log(
+      JSON.stringify({
+        event: "subscriptionNseIgnored",
+        id: ignored.id,
+        companyName: ignored.companyName,
+        source: ignored.source,
+        values: ignored.values
+      })
+    );
+  }
+
   // Log explicit boardTypeConflict events whenever sources disagree on MAINBOARD vs SME
   for (const btConflict of mergeResult.boardTypeConflicts) {
     log(
@@ -718,14 +801,76 @@ export async function runSyncPipeline(
     );
   }
 
-  // ONE summary line per run for incomplete price bands (count + first 10 ids)
+  // Log explicit bandRestoredFromHistory events whenever a real price band is restored from history
+  const selectedFinalIds = new Set(finalizedIpos.map((item) => item.id));
+  const seenRestoredIds = new Set<string>();
+  const allBandRestored = [
+    ...mergeResult.bandRestoredFromHistory.filter((n) => selectedFinalIds.has(n.id)),
+    ...finalizeBandRestored.filter((n) => selectedFinalIds.has(n.id))
+  ].filter((n) => {
+    if (seenRestoredIds.has(n.id)) return false;
+    seenRestoredIds.add(n.id);
+    return true;
+  });
+  for (const restored of allBandRestored) {
+    log(
+      JSON.stringify({
+        event: "bandRestoredFromHistory",
+        ...restored
+      })
+    );
+  }
+
+  // Log explicit keptStoredValue events whenever a zero or blank incoming value is ignored
+  for (const kept of finalKeptStoredValue.filter((n) => selectedFinalIds.has(n.id))) {
+    log(
+      JSON.stringify({
+        event: "keptStoredValue",
+        id: kept.id,
+        companyName: kept.companyName,
+        field: kept.field,
+        stored: kept.stored,
+        incoming: kept.incoming,
+        ...(kept.source ? { source: kept.source } : {})
+      })
+    );
+  }
+
+  // Log explicit issueSizeChanged events whenever a stored issueSizeCr value is changed by a source
+  for (const changed of finalIssueSizeChanged.filter((n) => selectedFinalIds.has(n.id))) {
+    log(
+      JSON.stringify({
+        event: "issueSizeChanged",
+        id: changed.id,
+        companyName: changed.companyName,
+        oldValue: changed.oldValue,
+        newValue: changed.newValue,
+        source: changed.source
+      })
+    );
+  }
+
+  // Log explicit overridePriceApplied events for published ipo_overrides price bands applied this run
+  for (const applied of priceOverrideResult.applied) {
+    log(
+      JSON.stringify({
+        event: "overridePriceApplied",
+        id: applied.id,
+        companyName: applied.companyName,
+        priceLow: applied.priceLow,
+        priceHigh: applied.priceHigh
+      })
+    );
+  }
+
+  // ONE summary line per run for incomplete price bands (count + first 10 ids),
+  // strictly reflecting items that STILL have priceBandIncomplete after restoration & overrides
   const incompleteIds = Array.from(
-    new Set([
-      ...finalizedIpos.filter((item) => item.priceBandIncomplete).map((item) => item.id),
-      ...mergeResult.priceBandIncomplete
-        .filter((n) => finalizedIpos.some((item) => item.id === n.id))
-        .map((n) => n.id)
-    ])
+    new Set(
+      finalizedIpos
+        .filter((item) => Boolean(item.priceBandIncomplete))
+        .map((item) => item.id)
+    )
   );
   if (incompleteIds.length > 0) {
     log(
@@ -846,6 +991,36 @@ export async function runSyncPipeline(
       event: "subscriptionFrozen",
       count: frozenClosedIds.length,
       ids: frozenClosedIds
+    })
+  );
+
+  // ONE listedByDate event per run: ids of IPOs classified as listed by listingDate (IST)
+  const listedByDateIds = finalizedIpos
+    .filter((item) => isIpoListed(item, nowMs))
+    .map((item) => item.id);
+  log(
+    JSON.stringify({
+      event: "listedByDate",
+      count: listedByDateIds.length,
+      ids: listedByDateIds
+    })
+  );
+
+  // ONE carriedByListingWindow event per run: ids of recently listed IPOs (within 14 days IST) carried over without a fresh source
+  log(
+    JSON.stringify({
+      event: "carriedByListingWindow",
+      count: mergeResult.carriedByListingWindow.length,
+      ids: mergeResult.carriedByListingWindow
+    })
+  );
+
+  // ONE listedFromIpowatch event per run: ids of recently listed IPOs restored/sourced from IPOWatch listed table
+  log(
+    JSON.stringify({
+      event: "listedFromIpowatch",
+      count: mergeResult.listedFromIpowatch.length,
+      ids: mergeResult.listedFromIpowatch
     })
   );
 

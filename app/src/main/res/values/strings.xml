@@ -20,4 +20,11 @@
     <string name="ipo_card_listing_price">Listing Price</string>
     <string name="current_section_allotment_phase">Allotment phase • result awaited</string>
     <string name="current_section_bidding_open">Bidding open</string>
+    <string name="listed_tab_disclaimer_text">These IPOs have listed. Please check the listing details on NSE or BSE before you act.</string>
+    <string name="listed_tab_open_nse">Check on NSE</string>
+    <string name="listed_tab_open_bse">Check on BSE</string>
+    <string name="listed_tab_empty_state">No recently listed IPOs.</string>
+    <string name="listed_on_date">Listed on %1$s</string>
+    <string name="listed_board_mainboard">MAINBOARD</string>
+    <string name="listed_board_sme">SME</string>
 </resources>

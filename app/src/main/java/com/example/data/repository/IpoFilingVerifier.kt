@@ -285,10 +285,37 @@ object IpoFilingVerifier {
     }
 
     /**
+     * Eligibility rule for the Listed tab:
+     * - Non-blank company name (3+ characters, valid non-placeholder, not withdrawn/cancelled)
+     * - Parsable `listingDate`
+     * - Listing date has arrived in IST ([IpoDateUtils.isListingDateArrived])
+     * Does NOT require lot size, issue size, price band, or subscription.
+     */
+    fun isListedTabEligible(
+        entity: IpoEntity,
+        referenceTimeMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        val cleanName = entity.companyName.trim()
+        if (cleanName.length < 3 || !isValidCompanyName(cleanName) || isHardRejectedStatus(cleanName)) {
+            return false
+        }
+        val listMs = IpoDateUtils.parseFlexibleDateMs(entity.listingDate, referenceTimeMs) ?: return false
+        if (listMs <= 0L) return false
+        return IpoDateUtils.isListingDateArrived(
+            listingDate = entity.listingDate,
+            closeDate = entity.closeDate,
+            status = entity.status,
+            referenceTimeMs = referenceTimeMs,
+        )
+    }
+
+    /**
      * Final display gate for persisted [IpoEntity] records:
      * - Upcoming tab IPOs: display ALL fetched/discovered upcoming IPOs with a valid company name
      *   (even when price band, lot size, issue size, or exact dates are TBA).
-     * - Current & Listed IPOs: enforce confirmed filing details via [isVerifiedFiledEntity].
+     * - Listed tab IPOs: require only a valid company name (3+ chars) and a parsable arrived listingDate
+     *   via [isListedTabEligible].
+     * - Current tab IPOs: enforce strict confirmed filing details via [isVerifiedFiledEntity].
      */
     fun isDisplayableEntity(
         entity: IpoEntity,
@@ -304,6 +331,9 @@ object IpoFilingVerifier {
             status = entity.status,
             referenceTimeMs = referenceTimeMs,
         )
+        if (bucket == IpoTimelineBucket.LISTED) {
+            return isListedTabEligible(entity, referenceTimeMs)
+        }
         if (bucket == IpoTimelineBucket.UPCOMING) {
             return isValidCompanyName(entity.companyName) && !isHardRejectedStatus(entity.companyName)
         }

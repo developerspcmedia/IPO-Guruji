@@ -290,7 +290,8 @@ class IpoBoardViewModel(
         syncMetaFlow,
         userPrefsFlow,
     ) { rawIpos, filters, syncMeta, userPrefs ->
-        val ipos = rawIpos.filter { IpoFilingVerifier.isDisplayableEntity(it) }
+        val nowMs = clockMs()
+        val ipos = rawIpos.filter { IpoFilingVerifier.isDisplayableEntity(it, nowMs) }
         val query = filters.query.trim().lowercase()
         val timelineScopedIpos = when (filters.timeline) {
             BoardTimelineTab.CURRENT -> ipos.filter { ipo ->
@@ -299,6 +300,7 @@ class IpoBoardViewModel(
                     closeDate = ipo.closeDate,
                     listingDate = ipo.listingDate,
                     status = ipo.status,
+                    referenceTimeMs = nowMs,
                 ) == IpoTimelineBucket.CURRENT
             }
             BoardTimelineTab.UPCOMING -> ipos.filter { ipo ->
@@ -307,20 +309,16 @@ class IpoBoardViewModel(
                     closeDate = ipo.closeDate,
                     listingDate = ipo.listingDate,
                     status = ipo.status,
+                    referenceTimeMs = nowMs,
                 ) == IpoTimelineBucket.UPCOMING
             }
-            BoardTimelineTab.LISTED -> ipos.filter { ipo ->
-                IpoDateUtils.classifyTimelineTab(
-                    openDate = ipo.openDate,
-                    closeDate = ipo.closeDate,
-                    listingDate = ipo.listingDate,
-                    status = ipo.status,
-                ) == IpoTimelineBucket.LISTED
-            }.sortedByDescending { ipo ->
-                IpoDateUtils.parseFlexibleDateMs(ipo.listingDate)
-                    ?: IpoDateUtils.parseFlexibleDateMs(ipo.closeDate)
-                    ?: 0L
-            }
+            BoardTimelineTab.LISTED -> rawIpos.filter { ipo ->
+                IpoFilingVerifier.isListedTabEligible(ipo, nowMs)
+            }.sortedWith(
+                compareByDescending<IpoEntity> { ipo ->
+                    IpoDateUtils.parseFlexibleDateMs(ipo.listingDate, nowMs) ?: Long.MIN_VALUE
+                }.thenBy { it.companyName.lowercase() },
+            )
         }
         val filtered = timelineScopedIpos.filter { ipo ->
             val boardMatches = when (filters.board) {
@@ -336,29 +334,33 @@ class IpoBoardViewModel(
                     ipo.sector.lowercase().contains(query) ||
                     ipo.exchange.lowercase().contains(query)
             }
-            val savedMatches = if (filters.savedOnly) {
+            val savedMatches = if (filters.savedOnly && filters.timeline != BoardTimelineTab.LISTED) {
                 ipo.id in userPrefs.bookmarkedIpoIds
             } else {
                 true
             }
             boardMatches && queryMatches && savedMatches
         }.let { list ->
-            when (filters.boardSort) {
-                BoardSortMode.DEFAULT -> when (filters.timeline) {
-                    BoardTimelineTab.CURRENT -> list.sortedWith(IpoDateUtils.currentTabComparator())
-                    BoardTimelineTab.UPCOMING -> list.sortedWith(
-                        compareBy<IpoEntity> { ipo ->
-                            IpoDateUtils.parseFlexibleDateMs(ipo.openDate) ?: Long.MAX_VALUE
-                        }.thenBy { it.sortOrder }
-                            .thenBy { it.companyName.lowercase() },
-                    )
-                    BoardTimelineTab.LISTED -> list
+            if (filters.timeline == BoardTimelineTab.LISTED) {
+                list.take(MAX_LISTED_TAB_ITEMS)
+            } else {
+                when (filters.boardSort) {
+                    BoardSortMode.DEFAULT -> when (filters.timeline) {
+                        BoardTimelineTab.CURRENT -> list.sortedWith(IpoDateUtils.currentTabComparator(nowMs))
+                        BoardTimelineTab.UPCOMING -> list.sortedWith(
+                            compareBy<IpoEntity> { ipo ->
+                                IpoDateUtils.parseFlexibleDateMs(ipo.openDate, nowMs) ?: Long.MAX_VALUE
+                            }.thenBy { it.sortOrder }
+                                .thenBy { it.companyName.lowercase() },
+                        )
+                        BoardTimelineTab.LISTED -> list.take(MAX_LISTED_TAB_ITEMS)
+                    }
+                    BoardSortMode.HIGHEST_SUB -> list.sortedByDescending { it.totalSubX }
+                    BoardSortMode.CLOSING_SOON -> list.sortedBy { ipo ->
+                        IpoDateUtils.parseFlexibleDateMs(ipo.closeDate, nowMs) ?: Long.MAX_VALUE
+                    }
+                    BoardSortMode.ISSUE_SIZE -> list.sortedByDescending { it.issueSizeCr }
                 }
-                BoardSortMode.HIGHEST_SUB -> list.sortedByDescending { it.totalSubX }
-                BoardSortMode.CLOSING_SOON -> list.sortedBy { ipo ->
-                    IpoDateUtils.parseFlexibleDateMs(ipo.closeDate) ?: Long.MAX_VALUE
-                }
-                BoardSortMode.ISSUE_SIZE -> list.sortedByDescending { it.issueSizeCr }
             }
         }
 
@@ -866,6 +868,10 @@ class IpoBoardViewModel(
         val compactCardsEnabled: Boolean,
         val biometricLockEnabled: Boolean,
     )
+
+    companion object {
+        const val MAX_LISTED_TAB_ITEMS = 20
+    }
 
     class Factory(
         private val ipoRepository: IpoRepository,

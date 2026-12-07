@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -63,6 +64,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -75,6 +77,10 @@ import com.example.ads.NativeAdSlot
 import com.example.data.model.IpoDateUtils
 import com.example.data.model.IpoEntity
 import com.example.ui.components.IpoCard
+import com.example.ui.components.LISTED_BSE_URL
+import com.example.ui.components.LISTED_NSE_URL
+import com.example.ui.components.ListedIpoCard
+import com.example.ui.components.ListedTabDisclaimerCard
 import com.example.ui.components.ShareIpoBottomSheet
 import com.example.ui.components.ShareSummaryBottomSheet
 import com.example.ui.components.buildBoardShareMessage
@@ -112,8 +118,20 @@ fun IpoBoardScreen(
     onToggleSavedOnly: (Boolean) -> Unit = {},
     onToggleBookmarkIpo: (String) -> Unit = {},
     onToggleCompactCards: (Boolean) -> Unit = {},
+    onOpenExternalUrl: ((String) -> Unit)? = null,
 ) {
+    val context = LocalContext.current
+    val openUrl: (String) -> Unit = remember(context, onOpenExternalUrl) {
+        { url ->
+            if (onOpenExternalUrl != null) {
+                onOpenExternalUrl(url)
+            } else {
+                openExternalUrl(context, url)
+            }
+        }
+    }
     val marketColors = LocalMarketColors.current
+    val isListedTab = uiState.timelineTab == BoardTimelineTab.LISTED
     var shareTargetIpo by remember { mutableStateOf<IpoEntity?>(null) }
     var showBoardShareSheet by remember { mutableStateOf(false) }
     val countWord = if (uiState.filteredIpos.size == 1) "IPO" else "IPOs"
@@ -312,141 +330,190 @@ fun IpoBoardScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    // Compact Last Sync Date/Time + Data Refresh & Live Subscription Radar Strip
-                    item(key = "market_pulse") {
-                        MarketPulseBanner(
-                            lastSyncedLabel = uiState.lastSyncedLabel,
-                            isDataDelayed = uiState.isDataDelayed,
-                            subscriptionSourcesStatusLine = uiState.subscriptionSourcesStatusLine,
-                            isRefreshingCatalog = uiState.isRefreshingCatalog || uiState.isRefreshing,
-                            onRefreshCatalog = onRefreshCatalog,
-                            onOpenRadar = onOpenRadar,
-                        )
-                    }
-
-                    // Prominent Main-Screen Compare IPOs Quick Action Strip
-                    item(key = "compare_ipos_banner") {
-                        CompareIposQuickBanner(
-                            ipoCount = uiState.allIpos.size,
-                            onClick = { onOpenCompare(null) },
-                        )
-                    }
-
-                    if (uiState.isLoading && uiState.filteredIpos.isEmpty()) {
-                        items(3, key = { "shimmer_$it" }) { idx ->
-                            IpoShimmerSkeletonCard(
-                                modifier = if (idx == 0) Modifier.testTag("ipo_shimmer_skeleton") else Modifier,
+                    if (isListedTab) {
+                        item(key = "listed_tab_disclaimer") {
+                            ListedTabDisclaimerCard(
+                                onOpenNse = { openUrl(LISTED_NSE_URL) },
+                                onOpenBse = { openUrl(LISTED_BSE_URL) },
                             )
                         }
-                    } else if (uiState.filteredIpos.isEmpty() && !uiState.isLoading) {
-                        item(key = "empty_state") {
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 12.dp),
-                                shape = MaterialTheme.shapes.large,
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, marketColors.border),
-                            ) {
-                                Column(
+
+                        if (uiState.isLoading && uiState.filteredIpos.isEmpty()) {
+                            items(3, key = { "shimmer_$it" }) { idx ->
+                                IpoShimmerSkeletonCard(
+                                    modifier = if (idx == 0) Modifier.testTag("ipo_shimmer_skeleton") else Modifier,
+                                )
+                            }
+                        } else if (uiState.filteredIpos.isEmpty() && !uiState.isLoading) {
+                            item(key = "listed_empty_state") {
+                                Surface(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(28.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                        .padding(top = 8.dp)
+                                        .testTag("listed_empty_state"),
+                                    shape = MaterialTheme.shapes.large,
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, marketColors.border),
                                 ) {
-                                    Icon(
-                                        imageVector = if (uiState.savedOnlyFilter) {
-                                            Icons.Outlined.BookmarkBorder
-                                        } else {
-                                            Icons.Rounded.SearchOff
-                                        },
-                                        contentDescription = null,
-                                        tint = marketColors.mutedText,
-                                        modifier = Modifier.size(40.dp),
-                                    )
-                                    Spacer(modifier = Modifier.height(10.dp))
-                                    Text(
-                                        text = if (uiState.savedOnlyFilter) "No Saved IPOs Yet" else "No matching IPOs",
-                                        style = MaterialTheme.typography.titleMedium,
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = if (uiState.savedOnlyFilter) {
-                                            "Tap the bookmark icon on any IPO card to build your personal watchlist."
-                                        } else {
-                                            "Try switching between Current, Upcoming, Listed, or All / Mainboard / SME tabs."
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = marketColors.mutedText,
-                                    )
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                    TextButton(
-                                        onClick = {
-                                            onToggleSavedOnly(false)
-                                            onSelectBoardSortMode(BoardSortMode.DEFAULT)
-                                            onSelectTimelineTab(BoardTimelineTab.CURRENT)
-                                            onSelectBoardFilter(BoardFilter.ALL)
-                                            onSelectStatusFilter(StatusFilter.ALL)
-                                            onSearchQueryChange("")
-                                        },
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 24.dp, vertical = 28.dp),
+                                        contentAlignment = Alignment.Center,
                                     ) {
-                                        Text("Reset Filters")
+                                        Text(
+                                            text = stringResource(R.string.listed_tab_empty_state),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = marketColors.mutedText,
+                                        )
                                     }
                                 }
                             }
+                        } else {
+                            items(
+                                items = uiState.filteredIpos,
+                                key = { ipo -> ipo.id },
+                            ) { ipo ->
+                                ListedIpoCard(ipo = ipo)
+                            }
                         }
                     } else {
-                        val nativeAdInsertAfterIndex = if (uiState.filteredIpos.size >= 2) 1 else 0
-                        val showCurrentGroupLabels = uiState.timelineTab == BoardTimelineTab.CURRENT &&
-                            uiState.boardSortMode == BoardSortMode.DEFAULT
-                        val firstAllotmentIndex = if (showCurrentGroupLabels) {
-                            uiState.filteredIpos.indexOfFirst {
-                                IpoDateUtils.currentTabGroupRank(it) == IpoDateUtils.CURRENT_RANK_ALLOTMENT
-                            }
-                        } else {
-                            -1
-                        }
-                        val firstOpenIndex = if (showCurrentGroupLabels) {
-                            uiState.filteredIpos.indexOfFirst {
-                                IpoDateUtils.currentTabGroupRank(it) == IpoDateUtils.CURRENT_RANK_BIDDING_OPEN
-                            }
-                        } else {
-                            -1
-                        }
-                        itemsIndexed(
-                            items = uiState.filteredIpos,
-                            key = { _, ipo -> ipo.id },
-                        ) { index, ipo ->
-                            if (index == firstAllotmentIndex) {
-                                CurrentGroupSectionLabel(
-                                    text = stringResource(R.string.current_section_allotment_phase),
-                                    accentColor = marketColors.ctaGold,
-                                    topPaddingDp = 2,
-                                    tag = "current_section_allotment_label",
-                                )
-                            } else if (index == firstOpenIndex) {
-                                CurrentGroupSectionLabel(
-                                    text = stringResource(R.string.current_section_bidding_open),
-                                    accentColor = marketColors.liveAccent,
-                                    topPaddingDp = if (firstAllotmentIndex >= 0) 6 else 2,
-                                    tag = "current_section_open_label",
-                                )
-                            }
-                            IpoCard(
-                                ipo = ipo,
-                                onClick = { onIpoClick(ipo.id) },
-                                onShareClick = { shareTargetIpo = ipo },
-                                isListedTab = uiState.timelineTab == BoardTimelineTab.LISTED,
-                                isBookmarked = ipo.id in uiState.bookmarkedIpoIds,
-                                onToggleBookmark = { onToggleBookmarkIpo(ipo.id) },
-                                onCompareClick = { onOpenCompare(ipo.id) },
-                                compactMode = uiState.compactCardsEnabled,
+                        // Compact Last Sync Date/Time + Data Refresh & Live Subscription Radar Strip
+                        item(key = "market_pulse") {
+                            MarketPulseBanner(
+                                lastSyncedLabel = uiState.lastSyncedLabel,
+                                isDataDelayed = uiState.isDataDelayed,
+                                subscriptionSourcesStatusLine = uiState.subscriptionSourcesStatusLine,
+                                isRefreshingCatalog = uiState.isRefreshingCatalog || uiState.isRefreshing,
+                                onRefreshCatalog = onRefreshCatalog,
+                                onOpenRadar = onOpenRadar,
                             )
-                            if (index == nativeAdInsertAfterIndex) {
-                                NativeAdSlot(
-                                    topPaddingDp = 12,
-                                    onAdImpression = onAdImpression,
+                        }
+
+                        // Prominent Main-Screen Compare IPOs Quick Action Strip
+                        item(key = "compare_ipos_banner") {
+                            CompareIposQuickBanner(
+                                ipoCount = uiState.allIpos.size,
+                                onClick = { onOpenCompare(null) },
+                            )
+                        }
+
+                        if (uiState.isLoading && uiState.filteredIpos.isEmpty()) {
+                            items(3, key = { "shimmer_$it" }) { idx ->
+                                IpoShimmerSkeletonCard(
+                                    modifier = if (idx == 0) Modifier.testTag("ipo_shimmer_skeleton") else Modifier,
                                 )
+                            }
+                        } else if (uiState.filteredIpos.isEmpty() && !uiState.isLoading) {
+                            item(key = "empty_state") {
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 12.dp),
+                                    shape = MaterialTheme.shapes.large,
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, marketColors.border),
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(28.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        Icon(
+                                            imageVector = if (uiState.savedOnlyFilter) {
+                                                Icons.Outlined.BookmarkBorder
+                                            } else {
+                                                Icons.Rounded.SearchOff
+                                            },
+                                            contentDescription = null,
+                                            tint = marketColors.mutedText,
+                                            modifier = Modifier.size(40.dp),
+                                        )
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        Text(
+                                            text = if (uiState.savedOnlyFilter) "No Saved IPOs Yet" else "No matching IPOs",
+                                            style = MaterialTheme.typography.titleMedium,
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = if (uiState.savedOnlyFilter) {
+                                                "Tap the bookmark icon on any IPO card to build your personal watchlist."
+                                            } else {
+                                                "Try switching between Current, Upcoming, Listed, or All / Mainboard / SME tabs."
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = marketColors.mutedText,
+                                        )
+                                        Spacer(modifier = Modifier.height(12.dp))
+                                        TextButton(
+                                            onClick = {
+                                                onToggleSavedOnly(false)
+                                                onSelectBoardSortMode(BoardSortMode.DEFAULT)
+                                                onSelectTimelineTab(BoardTimelineTab.CURRENT)
+                                                onSelectBoardFilter(BoardFilter.ALL)
+                                                onSelectStatusFilter(StatusFilter.ALL)
+                                                onSearchQueryChange("")
+                                            },
+                                        ) {
+                                            Text("Reset Filters")
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            val nativeAdInsertAfterIndex = if (uiState.filteredIpos.size >= 2) 1 else 0
+                            val showCurrentGroupLabels = uiState.timelineTab == BoardTimelineTab.CURRENT &&
+                                uiState.boardSortMode == BoardSortMode.DEFAULT
+                            val firstAllotmentIndex = if (showCurrentGroupLabels) {
+                                uiState.filteredIpos.indexOfFirst {
+                                    IpoDateUtils.currentTabGroupRank(it) == IpoDateUtils.CURRENT_RANK_ALLOTMENT
+                                }
+                            } else {
+                                -1
+                            }
+                            val firstOpenIndex = if (showCurrentGroupLabels) {
+                                uiState.filteredIpos.indexOfFirst {
+                                    IpoDateUtils.currentTabGroupRank(it) == IpoDateUtils.CURRENT_RANK_BIDDING_OPEN
+                                }
+                            } else {
+                                -1
+                            }
+                            itemsIndexed(
+                                items = uiState.filteredIpos,
+                                key = { _, ipo -> ipo.id },
+                            ) { index, ipo ->
+                                if (index == firstAllotmentIndex) {
+                                    CurrentGroupSectionLabel(
+                                        text = stringResource(R.string.current_section_allotment_phase),
+                                        accentColor = marketColors.ctaGold,
+                                        topPaddingDp = 2,
+                                        tag = "current_section_allotment_label",
+                                    )
+                                } else if (index == firstOpenIndex) {
+                                    CurrentGroupSectionLabel(
+                                        text = stringResource(R.string.current_section_bidding_open),
+                                        accentColor = marketColors.liveAccent,
+                                        topPaddingDp = if (firstAllotmentIndex >= 0) 6 else 2,
+                                        tag = "current_section_open_label",
+                                    )
+                                }
+                                IpoCard(
+                                    ipo = ipo,
+                                    onClick = { onIpoClick(ipo.id) },
+                                    onShareClick = { shareTargetIpo = ipo },
+                                    isListedTab = false,
+                                    isBookmarked = ipo.id in uiState.bookmarkedIpoIds,
+                                    onToggleBookmark = { onToggleBookmarkIpo(ipo.id) },
+                                    onCompareClick = { onOpenCompare(ipo.id) },
+                                    compactMode = uiState.compactCardsEnabled,
+                                )
+                                if (index == nativeAdInsertAfterIndex) {
+                                    NativeAdSlot(
+                                        topPaddingDp = 12,
+                                        onAdImpression = onAdImpression,
+                                    )
+                                }
                             }
                         }
                     }

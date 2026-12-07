@@ -36,6 +36,7 @@ import {
   type RegistrarEntry
 } from "./registrars.js";
 import type {
+  BandRestoredNotice,
   BoardType,
   BoardTypeConflict,
   DailySubscriptionEntry,
@@ -45,10 +46,14 @@ import type {
   IpoLiveBundleDoc,
   IpoOverrideRecord,
   IpoStatus,
+  IssueSizeChangedNotice,
   ItemSourceCounts,
+  KeptStoredValueField,
+  KeptStoredValueNotice,
   MergeConflict,
   NseSetRejectedNotice,
   NseSubscriptionSnapshot,
+  OverridePriceAppliedNotice,
   PriceBandIncompleteNotice,
   RawIpoRecord,
   RawSubscriptionRecord,
@@ -56,6 +61,7 @@ import type {
   SmeExchange,
   SubscriptionInconsistencyNotice,
   SubscriptionKeptStoredNotice,
+  SubscriptionNseIgnoredNotice,
   SubscriptionScope,
   SubscriptionSource
 } from "./types.js";
@@ -402,12 +408,73 @@ export function mergeDailySubscriptions(
     .map(([, entry]) => entry);
 }
 
+function isRealPriceBand(low: number | undefined, high: number | undefined): boolean {
+  return (
+    typeof low === "number" &&
+    typeof high === "number" &&
+    Number.isFinite(low) &&
+    Number.isFinite(high) &&
+    low > 0 &&
+    high > low
+  );
+}
+
+function formatBandForLog(low: number | undefined, high: number | undefined): string {
+  const safeLow = typeof low === "number" && Number.isFinite(low) && low > 0 ? low : 0;
+  const safeHigh = typeof high === "number" && Number.isFinite(high) && high > 0 ? high : 0;
+  if (safeLow > 0 && safeHigh > 0) return `${safeLow}-${safeHigh}`;
+  if (safeHigh > 0) return `${safeHigh}`;
+  return "0";
+}
+
+/**
+ * Resolves the stored real price band history for an item (migration-safe):
+ * - If the item already has a real band (priceLow > 0 && priceHigh > priceLow), returns it.
+ * - Else if lastRealPriceLow > 0 and lastRealPriceHigh > lastRealPriceLow, keeps that history.
+ * - Else if lastRealPriceLow > 0 and lastRealPriceHigh is unset/0 while priceHigh > lastRealPriceLow,
+ *   pairs lastRealPriceLow with priceHigh.
+ * - Else returns { lastRealPriceLow: 0, lastRealPriceHigh: 0 } without inventing a band.
+ */
+export function resolveStoredLastRealBand(
+  item: Pick<IpoBundleItem, "priceLow" | "priceHigh" | "lastRealPriceLow" | "lastRealPriceHigh">
+): { lastRealPriceLow: number; lastRealPriceHigh: number } {
+  if (isRealPriceBand(item.priceLow, item.priceHigh)) {
+    return {
+      lastRealPriceLow: item.priceLow,
+      lastRealPriceHigh: item.priceHigh
+    };
+  }
+  if (isRealPriceBand(item.lastRealPriceLow, item.lastRealPriceHigh)) {
+    return {
+      lastRealPriceLow: item.lastRealPriceLow!,
+      lastRealPriceHigh: item.lastRealPriceHigh!
+    };
+  }
+  if (
+    typeof item.lastRealPriceLow === "number" &&
+    Number.isFinite(item.lastRealPriceLow) &&
+    item.lastRealPriceLow > 0 &&
+    (item.lastRealPriceHigh === undefined || item.lastRealPriceHigh <= 0) &&
+    typeof item.priceHigh === "number" &&
+    Number.isFinite(item.priceHigh) &&
+    item.priceHigh > item.lastRealPriceLow
+  ) {
+    return {
+      lastRealPriceLow: item.lastRealPriceLow,
+      lastRealPriceHigh: item.priceHigh
+    };
+  }
+  return { lastRealPriceLow: 0, lastRealPriceHigh: 0 };
+}
+
 /**
  * Normalizes subscription fields on a stored item so unknown/never-fetched values
  * are represented as `null` (not `0`), while real fetched `"0.00"` values stay `0`.
+ * Also migrates/defaults lastRealPriceLow and lastRealPriceHigh without inventing a band.
  */
 export function normalizeStoredSubscriptionFields(item: IpoBundleItem): IpoBundleItem {
   const stripped = stripLegacyGmpFields(item);
+  const { lastRealPriceLow, lastRealPriceHigh } = resolveStoredLastRealBand(stripped);
   const subUpdatedAtMs = toNullableTimestampMs(stripped.subUpdatedAtMs);
   const hasSubSource = Boolean(stripped.subTotalSource || stripped.subscriptionSource);
 
@@ -463,6 +530,8 @@ export function normalizeStoredSubscriptionFields(item: IpoBundleItem): IpoBundl
   if (neverFetched || !hasAnyNonNullMetric) {
     const normalized: IpoBundleItem = {
       ...stripped,
+      lastRealPriceLow,
+      lastRealPriceHigh,
       qibSubX: null,
       bNiiSubX: null,
       sNiiSubX: null,
@@ -495,6 +564,8 @@ export function normalizeStoredSubscriptionFields(item: IpoBundleItem): IpoBundl
 
   const normalized: IpoBundleItem = {
     ...stripped,
+    lastRealPriceLow,
+    lastRealPriceHigh,
     qibSubX: qib,
     bNiiSubX: bNii,
     sNiiSubX: sNii,
@@ -654,16 +725,18 @@ function resolvePrioritizedValue<T>(
  * Price band priority order when merging real bands (priceLow < priceHigh):
  * 1 = NSE / BSE
  * 2 = IPOWatch upcoming
- * 3 = InvestorGain
- * 4 = Any other source
+ * 3 = IPOWatch GMP / other IPOWatch tables
+ * 4 = InvestorGain
+ * 5 = Any other source
  */
 export function getPriceBandPriority(sourceName: string, explicitAuth?: boolean): number {
   const lower = sourceName.toLowerCase();
   const family = getSourceFamily(sourceName);
   if (explicitAuth || family === "nse" || family === "bse") return 1;
   if (lower === "ipowatch_upcoming" || lower.startsWith("ipowatch_upcoming:")) return 2;
-  if (family === "investorgain") return 3;
-  return 4;
+  if (family === "ipowatch") return 3;
+  if (family === "investorgain") return 4;
+  return 5;
 }
 
 /**
@@ -794,6 +867,16 @@ function resolvePriceBandValue(
 }
 
 /**
+ * Returns true for listed-only sources (`ipowatch_listed`) that supply ONLY
+ * `listingDate`, `listingPrice`, and issue price and must never clear or overwrite
+ * `lotSize`, `issueSizeCr`, `openDate`, `closeDate`, or `allotmentDate`.
+ */
+export function isListedOnlySource(sourceName: string): boolean {
+  const sanitized = sanitizeSourceName(sourceName).toLowerCase();
+  return sanitized === "ipowatch_listed" || sanitized.startsWith("ipowatch_listed:");
+}
+
+/**
  * Resolves total issue size (fresh issue + OFS) per Rule 3:
  * - Priority: InvestorGain (1) > IPOWatch (2) > other (3) > NSE (4).
  * - When values differ across sources, keep the LARGER value (since NSE can omit OFS)
@@ -805,7 +888,7 @@ function resolveIssueSizeValue(
     chosen: SourcedValue<number>,
     allDistinct: Array<{ source: string; value: string }>
   ) => void
-): number | undefined {
+): { value: number; source: string } | undefined {
   if (candidates.length === 0) return undefined;
 
   const sorted = [...candidates].sort((a, b) => {
@@ -839,7 +922,7 @@ function resolveIssueSizeValue(
     onConflict(chosen, distinctValues);
   }
 
-  return chosen.value;
+  return { value: chosen.value, source: chosen.source };
 }
 
 function getBoardTypeTrustRank(rec: RawIpoRecord): number {
@@ -989,6 +1072,8 @@ function createEmptyItem(
     listingDate: "",
     priceLow: 0,
     priceHigh: 0,
+    lastRealPriceLow: 0,
+    lastRealPriceHigh: 0,
     lotSize: 0,
     issueSizeCr: 0,
     qibSubX: null,
@@ -1628,7 +1713,8 @@ function mergeSubscriptionsIntoItem(
   inconsistencies?: SubscriptionInconsistencyNotice[],
   didRunSubscriptionRefresh: boolean = subRecords.length > 0,
   nseSetsRejected?: NseSetRejectedNotice[],
-  keptStored?: SubscriptionKeptStoredNotice[]
+  keptStored?: SubscriptionKeptStoredNotice[],
+  nseIgnored?: SubscriptionNseIgnoredNotice[]
 ): IpoBundleItem {
   const item = normalizeStoredSubscriptionFields(rawItem);
   const refreshPhase = getSubscriptionRefreshPhase(item, nowMs);
@@ -1675,6 +1761,37 @@ function mergeSubscriptionsIntoItem(
       incoming,
       ...(storedSourceLabel ? { storedSource: storedSourceLabel } : {}),
       ...(cleanIncomingSource ? { incomingSource: cleanIncomingSource } : {})
+    });
+  };
+
+  const nseIgnoredDedup = new Set<string>();
+  const toNseIgnoredValues = (
+    rec: Pick<
+      RawSubscriptionRecord,
+      "totalSubX" | "qibSubX" | "bNiiSubX" | "sNiiSubX" | "niiSubX" | "retailSubX"
+    >
+  ): SubscriptionNseIgnoredNotice["values"] => ({
+    totalSubX: toNullableFiniteNumber(rec.totalSubX),
+    qibSubX: toNullableFiniteNumber(rec.qibSubX),
+    bNiiSubX: toNullableFiniteNumber(rec.bNiiSubX),
+    sNiiSubX: toNullableFiniteNumber(rec.sNiiSubX),
+    niiSubX: toNullableFiniteNumber(rec.niiSubX),
+    retailSubX: toNullableFiniteNumber(rec.retailSubX)
+  });
+  const recordNseIgnored = (
+    source: string,
+    values: SubscriptionNseIgnoredNotice["values"]
+  ): void => {
+    if (!nseIgnored) return;
+    const cleanSource = sanitizeSourceName(source);
+    const dedupKey = `${item.id}:${cleanSource}:${JSON.stringify(values)}`;
+    if (nseIgnoredDedup.has(dedupKey)) return;
+    nseIgnoredDedup.add(dedupKey);
+    nseIgnored.push({
+      id: item.id,
+      companyName: item.companyName,
+      source: cleanSource,
+      values
     });
   };
 
@@ -1747,9 +1864,17 @@ function mergeSubscriptionsIntoItem(
       }
     }
 
-    // Only same-source records with a strictly newer timestamp are eligible to update frozen values
+    // Log any incoming NSE records as ignored for headline even when closed/frozen
+    for (const rec of headlineCandidates) {
+      if (getSourceFamily(rec.source) === "nse" || Boolean(rec.isAuthoritative)) {
+        recordNseIgnored(rec.source, toNseIgnoredValues(rec));
+      }
+    }
+
+    // Only same-source InvestorGain records with a strictly newer timestamp are eligible to update frozen values
     const sameSourceNewerRecords = headlineCandidates
       .filter((rec) => {
+        if (getSourceFamily(rec.source) !== "investorgain") return false;
         if (!isSameStoredSource(rec.source, item)) return false;
         if (rec.hasExplicitTimestamp === false && item.subUpdatedAtMs !== null) {
           return false;
@@ -1773,39 +1898,22 @@ function mergeSubscriptionsIntoItem(
     let winningRec: RawSubscriptionRecord | undefined;
 
     for (const rec of sameSourceNewerRecords) {
-      const family = getSourceFamily(rec.source);
-      if (family === "investorgain") {
-        if (
-          !passesSingleSourceSanity(
-            item,
-            rec,
-            storedHeadline,
-            allTotalCandidatesForLog,
-            inconsistencies
-          )
-        ) {
-          continue;
-        }
-        const set = buildSingleSourceSet(rec, storedHeadline, nowMs);
-        if (set.changed) {
-          updatedCandidate = set;
-          winningRec = rec;
-          break;
-        }
-      } else if (family === "nse") {
-        const isBidDetailsOrSm =
-          rec.source === "nse_bid_details" || rec.nseSeries?.toUpperCase() === "SM";
-        if (item.boardType === "SME" && isBidDetailsOrSm) continue;
-        const set = buildSingleSourceSet(rec, storedHeadline, nowMs);
-        if (item.boardType === "MAINBOARD") {
-          const validation = validateNseSet(set, rec, undefined);
-          if (!validation.valid) continue;
-        }
-        if (set.changed) {
-          updatedCandidate = set;
-          winningRec = rec;
-          break;
-        }
+      if (
+        !passesSingleSourceSanity(
+          item,
+          rec,
+          storedHeadline,
+          allTotalCandidatesForLog,
+          inconsistencies
+        )
+      ) {
+        continue;
+      }
+      const set = buildSingleSourceSet(rec, storedHeadline, nowMs);
+      if (set.changed) {
+        updatedCandidate = set;
+        winningRec = rec;
+        break;
       }
     }
 
@@ -1958,7 +2066,6 @@ function mergeSubscriptionsIntoItem(
     .map((r) => ({ source: sanitizeSourceName(r.source), totalSubX: r.totalSubX! }));
 
   const storedIsIg = storedHasHeadline && isSameStoredSource("investorgain_subscription", item);
-  const storedIsNse = storedHasHeadline && isSameStoredSource("nse_bid_details", item);
 
   // Split incoming records by source family (exclude investorgain_daily backfill from headline candidates)
   const rawIgRecords = subRecords.filter(
@@ -1997,16 +2104,18 @@ function mergeSubscriptionsIntoItem(
       ? storedHeadline
       : undefined;
 
-  // Evaluate NSE records (ignored completely for BSE_SME)
+  // Evaluate NSE records: NEVER used as headline on Mainboard or SME.
+  // - Mainboard: valid NSE goes ONLY to informational nseSubscription (scope: "NSE_ONLY");
+  //   always log subscriptionNseIgnored.
+  // - SME: all NSE / SM feed values are ignored as headline; raw bid counts on NSE_SME are
+  //   kept only as informational nseSubscription (scope: "NSE_BIDS_ONLY"); always log subscriptionNseIgnored.
   const isNseSme = item.boardType === "SME" && smeExchange !== "BSE_SME";
   const allowNse = item.boardType === "MAINBOARD" || isNseSme;
 
   const nseSameSourceStored: StoredSubscriptionValues | undefined =
     item.boardType === "MAINBOARD"
       ? toStoredNseSnapshotValues(item.nseSubscription)
-      : storedIsNse
-        ? storedHeadline
-        : undefined;
+      : undefined;
 
   const sortedNseRecords = allowNse
     ? [...rawNseRecords].sort((a, b) => {
@@ -2025,19 +2134,21 @@ function mergeSubscriptionsIntoItem(
   let bestNseRec: RawSubscriptionRecord | undefined;
   let validNseSet: SingleSourceSubscriptionSet | undefined;
   let smeBidsOnlyRec: RawSubscriptionRecord | undefined;
-  let smeFallbackCurrentIssueRec: RawSubscriptionRecord | undefined;
-  let smeFallbackTotalSet: SingleSourceSubscriptionSet | undefined;
 
   if (item.boardType === "MAINBOARD") {
     for (const nseRec of sortedNseRecords) {
       const candidateNseSet = buildSingleSourceSet(nseRec, nseSameSourceStored, nowMs);
       if (!hasAnySubscriptionMetric(candidateNseSet) && !hasAnyNseBidCount(nseRec)) continue;
 
+      recordNseIgnored(nseRec.source, toNseIgnoredValues(nseRec));
+
       const validation = validateNseSet(candidateNseSet, nseRec, effectiveIgRef);
       if (validation.valid) {
-        bestNseRec = nseRec;
-        validNseSet = candidateNseSet;
-        break;
+        if (!validNseSet) {
+          bestNseRec = nseRec;
+          validNseSet = candidateNseSet;
+        }
+        continue;
       }
 
       if (validation.inconsistency && inconsistencies) {
@@ -2066,64 +2177,55 @@ function mergeSubscriptionsIntoItem(
         });
       }
     }
-  } else if (isNseSme) {
-    // SME rules:
-    // - NEVER use series SM ipo-bid-details as a headline source.
-    // - Preserve informational raw bid counts inside nseSubscription (scope: "NSE_BIDS_ONLY").
-    // - Still run validateNseSet and log nseSetRejected when bids > 0 with 0/unknown multiples
-    //   or invalid NSE bid-details sets arrive.
-    // - NSE current-issue list total (`nse_subscription`) may ONLY be used as a fallback for
-    //   `totalSubX` when InvestorGain has NO row for that IPO.
-    for (const nseRec of sortedNseRecords) {
-      const isBidDetailsOrSm =
-        nseRec.source === "nse_bid_details" || nseRec.nseSeries?.toUpperCase() === "SM";
+  } else {
+    // SME (both NSE_SME and BSE_SME):
+    // - NSE SM feed values are ALWAYS ignored as a headline (the feed has no reliable multiples).
+    // - Use InvestorGain only; if InvestorGain has no row, headline stays null.
+    // - For NSE_SME, preserve raw bid counts inside nseSubscription (scope: "NSE_BIDS_ONLY")
+    //   and continue logging nseSetRejected when bid-details fail validity checks.
+    for (const nseRec of rawNseRecords) {
+      recordNseIgnored(nseRec.source, toNseIgnoredValues(nseRec));
+    }
 
-      if (isBidDetailsOrSm) {
-        if (!smeBidsOnlyRec && hasAnyNseBidCount(nseRec)) {
-          smeBidsOnlyRec = nseRec;
-        }
-        const candidateNseSet = buildSingleSourceSet(nseRec, undefined, nowMs);
-        if (hasAnySubscriptionMetric(candidateNseSet) || hasAnyNseBidCount(nseRec)) {
-          const validation = validateNseSet(candidateNseSet, nseRec, effectiveIgRef);
-          if (!validation.valid) {
-            if (validation.inconsistency && inconsistencies) {
-              inconsistencies.push({
-                id: item.id,
-                companyName: item.companyName,
-                rejectedSource: candidateNseSet.source,
-                rejectedTotalSubX: validation.inconsistency.rejectedTotalSubX,
-                minCategory: validation.inconsistency.minCategory,
-                maxCategory: validation.inconsistency.maxCategory,
-                candidates: allTotalCandidatesForLog
-              });
-            }
-            if (nseSetsRejected) {
-              nseSetsRejected.push({
-                id: item.id,
-                companyName: item.companyName,
-                ...(item.nseSymbol || nseRec.nseSymbol
-                  ? { nseSymbol: item.nseSymbol || nseRec.nseSymbol }
-                  : {}),
-                source: candidateNseSet.source,
-                reason: validation.reason ?? "invalid_nse_set",
-                nseTotalSubX: candidateNseSet.totalSubX,
-                igTotalSubX: effectiveIgRef?.totalSubX ?? null
-              });
+    if (isNseSme) {
+      for (const nseRec of sortedNseRecords) {
+        const isBidDetailsOrSm =
+          nseRec.source === "nse_bid_details" || nseRec.nseSeries?.toUpperCase() === "SM";
+
+        if (isBidDetailsOrSm) {
+          if (!smeBidsOnlyRec && hasAnyNseBidCount(nseRec)) {
+            smeBidsOnlyRec = nseRec;
+          }
+          const candidateNseSet = buildSingleSourceSet(nseRec, undefined, nowMs);
+          if (hasAnySubscriptionMetric(candidateNseSet) || hasAnyNseBidCount(nseRec)) {
+            const validation = validateNseSet(candidateNseSet, nseRec, effectiveIgRef);
+            if (!validation.valid) {
+              if (validation.inconsistency && inconsistencies) {
+                inconsistencies.push({
+                  id: item.id,
+                  companyName: item.companyName,
+                  rejectedSource: candidateNseSet.source,
+                  rejectedTotalSubX: validation.inconsistency.rejectedTotalSubX,
+                  minCategory: validation.inconsistency.minCategory,
+                  maxCategory: validation.inconsistency.maxCategory,
+                  candidates: allTotalCandidatesForLog
+                });
+              }
+              if (nseSetsRejected) {
+                nseSetsRejected.push({
+                  id: item.id,
+                  companyName: item.companyName,
+                  ...(item.nseSymbol || nseRec.nseSymbol
+                    ? { nseSymbol: item.nseSymbol || nseRec.nseSymbol }
+                    : {}),
+                  source: candidateNseSet.source,
+                  reason: validation.reason ?? "invalid_nse_set",
+                  nseTotalSubX: candidateNseSet.totalSubX,
+                  igTotalSubX: effectiveIgRef?.totalSubX ?? null
+                });
+              }
             }
           }
-        }
-        continue;
-      }
-
-      // NSE current-issue list total fallback candidate (only totalSubX, only when IG has no row)
-      if (!smeFallbackTotalSet) {
-        const candidateFallback = buildSingleSourceSet(nseRec, nseSameSourceStored, nowMs);
-        if (
-          candidateFallback.totalSubX !== null &&
-          !hasPositiveBidsWithZeroOrUnknownMultiple(candidateFallback, nseRec)
-        ) {
-          smeFallbackCurrentIssueRec = nseRec;
-          smeFallbackTotalSet = candidateFallback;
         }
       }
     }
@@ -2199,7 +2301,8 @@ function mergeSubscriptionsIntoItem(
   };
 
   if (item.boardType === "MAINBOARD") {
-    // Update NSE_ONLY snapshot whenever we have a valid NSE set
+    // Update informational NSE_ONLY snapshot whenever we have a valid NSE set.
+    // NSE NEVER becomes or replaces the headline, even when higher or newer than InvestorGain.
     if (hasValidNse && validNseSet) {
       nseSubscription = {
         totalSubX: validNseSet.totalSubX,
@@ -2213,88 +2316,12 @@ function mergeSubscriptionsIntoItem(
       };
     }
 
-    // Effective NSE reference (fresh valid NSE, or stored nseSubscription, or stored NSE headline)
-    const effectiveNseForStaleCheck: StoredSubscriptionValues | undefined = validNseSet
-      ? validNseSet
-      : nseSubscription
-        ? toStoredNseSnapshotValues(nseSubscription)
-        : storedIsNse
-          ? storedHeadline
-          : undefined;
-
-    const effIgTotal = effectiveIgRef?.totalSubX ?? null;
-    const effIgTs = effectiveIgRef?.updatedAtMs ?? null;
-    const effNseTotal = effectiveNseForStaleCheck?.totalSubX ?? null;
-    const effNseTs = effectiveNseForStaleCheck?.updatedAtMs ?? null;
-
-    // STALE COMBINED rule:
-    // Combined demand cannot be lower than NSE-only. If valid NSE totalSubX >= IG totalSubX
-    // AND NSE updatedAtMs > IG updatedAtMs, treat IG as stale -> headline = NSE with "NSE_ONLY".
-    // Switch back to IG ("COMBINED_NSE_BSE") when IG is newer again.
-    const isIgStaleVsNse =
-      effIgTotal !== null &&
-      effIgTs !== null &&
-      effNseTotal !== null &&
-      effNseTs !== null &&
-      effNseTotal >= effIgTotal &&
-      effNseTs > effIgTs;
-
-    if (isIgStaleVsNse) {
-      if (
-        hasIg &&
-        igSet &&
-        storedHasHeadline &&
-        !isSameStoredSource(igSet.source, item) &&
-        item.totalSubX !== null &&
-        igSet.totalSubX !== null &&
-        igSet.totalSubX < item.totalSubX
-      ) {
-        recordKeptStored("totalSubX", item.totalSubX, igSet.totalSubX, igSet.source);
-      }
-
-      if (hasValidNse && validNseSet) {
-        applyHeadlineSet(validNseSet, "NSE_ONLY");
-      } else if (storedIsNse) {
-        // Keep the newer stored NSE headline; do not downgrade to stale IG
-        subscriptionSource = "nse";
-        subscriptionScope = "NSE_ONLY";
-      } else if (
-        nseSubscription &&
-        nseSubscription.scope === "NSE_ONLY" &&
-        nseSubscription.totalSubX !== null &&
-        (item.totalSubX === null || nseSubscription.totalSubX >= item.totalSubX)
-      ) {
-        qibSubX = nseSubscription.qibSubX !== null ? nseSubscription.qibSubX : qibSubX;
-        bNiiSubX = nseSubscription.bNiiSubX !== null ? nseSubscription.bNiiSubX : bNiiSubX;
-        sNiiSubX = nseSubscription.sNiiSubX !== null ? nseSubscription.sNiiSubX : sNiiSubX;
-        niiSubX = nseSubscription.niiSubX !== null ? nseSubscription.niiSubX : niiSubX;
-        retailSubX = nseSubscription.retailSubX !== null ? nseSubscription.retailSubX : retailSubX;
-        totalSubX = nseSubscription.totalSubX;
-        subUpdatedAtMs = nseSubscription.updatedAtMs ?? subUpdatedAtMs;
-        subTotalSource = "nse_bid_details";
-        subscriptionSource = "nse";
-        subscriptionScope = "NSE_ONLY";
-      }
-    } else {
-      if (
-        hasValidNse &&
-        validNseSet &&
-        storedHasHeadline &&
-        !isSameStoredSource(validNseSet.source, item) &&
-        item.totalSubX !== null &&
-        validNseSet.totalSubX !== null &&
-        validNseSet.totalSubX < item.totalSubX
-      ) {
-        recordKeptStored("totalSubX", item.totalSubX, validNseSet.totalSubX, validNseSet.source);
-      }
-      if (hasIg && igSet) {
-        // InvestorGain is either newer than NSE or higher than NSE -> headline is IG combined
-        applyHeadlineSet(igSet, "COMBINED_NSE_BSE");
-      }
+    if (hasIg && igSet) {
+      applyHeadlineSet(igSet, "COMBINED_NSE_BSE");
     }
 
     // Informational merge_conflict only when comparing combined IG headline vs NSE_ONLY (>10% diff)
-    if (hasValidNse && validNseSet && !isIgStaleVsNse) {
+    if (hasValidNse && validNseSet) {
       const headlineTotal = hasIg && igSet ? igSet.totalSubX : storedIsIg ? item.totalSubX : null;
       const headlineSource = sanitizeSourceName(
         igSet?.source ?? item.subTotalSource ?? "investorgain_subscription"
@@ -2322,47 +2349,15 @@ function mergeSubscriptionsIntoItem(
     }
   } else {
     // SME (both NSE SME and BSE SME):
-    // - Headline ALWAYS comes from InvestorGain page A (`investorgain_subscription`).
-    // - Series SM ipo-bid-details is NEVER used as a headline source; raw bid counts (if any)
-    //   are kept only as informational `nseSubscription` with `scope: "NSE_BIDS_ONLY"`.
-    // - NSE current-issue list total (`nse_subscription`) may be used ONLY as a fallback for
-    //   `totalSubX` when InvestorGain has NO row (neither incoming nor stored).
+    // - Headline ALWAYS comes from InvestorGain only (`subscriptionScope: "COMPLETE"`).
+    // - NSE SM feed values are ignored as a headline; if InvestorGain has no row, headline stays null.
+    // - Raw bid counts (if any) are kept only as informational `nseSubscription` with `scope: "NSE_BIDS_ONLY"`.
     if (isNseSme && smeBidsOnlyRec) {
       nseSubscription = buildNseBidsOnlySnapshot(smeBidsOnlyRec, item.nseSubscription, nowMs);
     }
 
     if (hasIg && igSet) {
       applyHeadlineSet(igSet, "COMPLETE");
-    } else if (isNseSme && smeFallbackTotalSet && smeFallbackCurrentIssueRec) {
-      if (
-        storedIsIg &&
-        item.totalSubX !== null &&
-        smeFallbackTotalSet.totalSubX !== null &&
-        smeFallbackTotalSet.totalSubX < item.totalSubX
-      ) {
-        recordKeptStored(
-          "totalSubX",
-          item.totalSubX,
-          smeFallbackTotalSet.totalSubX,
-          smeFallbackTotalSet.source
-        );
-      } else if (!storedIsIg && smeFallbackTotalSet.totalSubX !== null) {
-        if (item.totalSubX !== null && smeFallbackTotalSet.totalSubX < item.totalSubX) {
-          recordKeptStored(
-            "totalSubX",
-            item.totalSubX,
-            smeFallbackTotalSet.totalSubX,
-            smeFallbackTotalSet.source
-          );
-        } else {
-          bestNseRec = smeFallbackCurrentIssueRec;
-          totalSubX = smeFallbackTotalSet.totalSubX;
-          subUpdatedAtMs = smeFallbackTotalSet.updatedAtMs ?? subUpdatedAtMs;
-          subTotalSource = sanitizeSourceName(smeFallbackTotalSet.source);
-          subscriptionSource = "nse";
-          subscriptionScope = "NSE_ONLY";
-        }
-      }
     }
   }
 
@@ -2502,26 +2497,27 @@ function findMatchingCatalogIndex(
 
 /**
  * Returns true if a stored base-list item is junk that must be purged at the start of every run:
- * - companyName contains "[email", "protected", "@", or "%", or ends with "IPO", OR
- * - no openDate AND no closeDate AND (allotmentDate or listingDate is > 2 days in the past).
+ * - Never purges an item whose `listingDate` is on or before today (IST), or within the last 14 days.
+ * - Otherwise purges ONLY items whose `companyName` contains "[email", "protected", "@", or "%",
+ *   or ends with "IPO".
  */
 export function isJunkStoredItem(
   item: Pick<IpoBundleItem, "companyName" | "openDate" | "closeDate" | "allotmentDate" | "listingDate">,
   nowMs: number = Date.now()
 ): boolean {
-  if (isJunkCompanyName(item.companyName)) return true;
-
-  const openMs = parseFlexibleDateMs(item.openDate, nowMs);
-  const closeMs = parseFlexibleDateMs(item.closeDate, nowMs);
-  if (openMs === null && closeMs === null) {
+  const listMs = parseFlexibleDateMs(item.listingDate, nowMs);
+  if (listMs !== null) {
     const today = startOfIstDayMs(nowMs);
-    const allotMs = parseFlexibleDateMs(item.allotmentDate, nowMs);
-    const listMs = parseFlexibleDateMs(item.listingDate, nowMs);
-    if (allotMs !== null && today - allotMs > 2 * DAY_MS) return true;
-    if (listMs !== null && today - listMs > 2 * DAY_MS) return true;
+    const daysSinceListing = Math.round((today - listMs) / DAY_MS);
+    if (
+      listMs <= today ||
+      (daysSinceListing >= 0 && daysSinceListing <= RECENTLY_LISTED_WINDOW_DAYS)
+    ) {
+      return false;
+    }
   }
 
-  return false;
+  return isJunkCompanyName(item.companyName);
 }
 
 /**
@@ -2622,20 +2618,40 @@ export function mergeDuplicateBundleItems(rawA: IpoBundleItem, rawB: IpoBundleIt
   const secondary = primary === a ? b : a;
 
   const companyName = chooseLongerOfficialCompanyName(primary.companyName, secondary.companyName);
-  const primaryHasRealBand = primary.priceLow > 0 && primary.priceHigh > primary.priceLow;
-  const secondaryHasRealBand = secondary.priceLow > 0 && secondary.priceHigh > secondary.priceLow;
+  const primaryHasRealBand = isRealPriceBand(primary.priceLow, primary.priceHigh);
+  const secondaryHasRealBand = isRealPriceBand(secondary.priceLow, secondary.priceHigh);
+  const primaryHistory = resolveStoredLastRealBand(primary);
+  const secondaryHistory = resolveStoredLastRealBand(secondary);
   let priceLow: number;
   let priceHigh: number;
+  let lastRealPriceLow: number;
+  let lastRealPriceHigh: number;
   let priceBandIncomplete: boolean | undefined;
   if (primaryHasRealBand) {
     priceLow = primary.priceLow;
     priceHigh = primary.priceHigh;
+    lastRealPriceLow = primary.priceLow;
+    lastRealPriceHigh = primary.priceHigh;
   } else if (secondaryHasRealBand) {
     priceLow = secondary.priceLow;
     priceHigh = secondary.priceHigh;
+    lastRealPriceLow = secondary.priceLow;
+    lastRealPriceHigh = secondary.priceHigh;
+  } else if (primaryHistory.lastRealPriceLow > 0) {
+    priceLow = primaryHistory.lastRealPriceLow;
+    priceHigh = primaryHistory.lastRealPriceHigh;
+    lastRealPriceLow = primaryHistory.lastRealPriceLow;
+    lastRealPriceHigh = primaryHistory.lastRealPriceHigh;
+  } else if (secondaryHistory.lastRealPriceLow > 0) {
+    priceLow = secondaryHistory.lastRealPriceLow;
+    priceHigh = secondaryHistory.lastRealPriceHigh;
+    lastRealPriceLow = secondaryHistory.lastRealPriceLow;
+    lastRealPriceHigh = secondaryHistory.lastRealPriceHigh;
   } else {
     priceLow = primary.priceLow > 0 ? primary.priceLow : secondary.priceLow;
     priceHigh = primary.priceHigh > 0 ? primary.priceHigh : secondary.priceHigh;
+    lastRealPriceLow = 0;
+    lastRealPriceHigh = 0;
     priceBandIncomplete =
       primary.priceBandIncomplete || secondary.priceBandIncomplete || undefined;
   }
@@ -2727,6 +2743,8 @@ export function mergeDuplicateBundleItems(rawA: IpoBundleItem, rawB: IpoBundleIt
     listingDate: primary.listingDate || secondary.listingDate,
     priceLow,
     priceHigh,
+    lastRealPriceLow,
+    lastRealPriceHigh,
     ...(resolvedListingPrice !== undefined ? { listingPrice: resolvedListingPrice } : {}),
     lotSize: primary.lotSize > 0 ? primary.lotSize : secondary.lotSize,
     issueSizeCr:
@@ -2881,14 +2899,21 @@ interface OverrideLookup {
   publishedList: IpoOverrideRecord[];
 }
 
-function buildOverrideLookup(overrides: readonly IpoOverrideRecord[]): OverrideLookup {
+function buildOverrideLookup(
+  overrides: readonly IpoOverrideRecord[],
+  options: { requireExplicitPublished?: boolean } = {}
+): OverrideLookup {
   const byExactId = new Map<string, IpoOverrideRecord>();
   const byCanonicalKey = new Map<string, IpoOverrideRecord>();
   const byCompactCanonicalKey = new Map<string, IpoOverrideRecord>();
   const publishedList: IpoOverrideRecord[] = [];
 
   for (const ov of canonicalizeOverridesOnLoad(overrides)) {
-    if (ov.published === false) continue;
+    if (options.requireExplicitPublished) {
+      if (ov.published !== true) continue;
+    } else if (ov.published === false) {
+      continue;
+    }
     publishedList.push(ov);
 
     const exactIds = [ov.targetIpoId, ov.id];
@@ -2899,7 +2924,15 @@ function buildOverrideLookup(overrides: readonly IpoOverrideRecord[]): OverrideL
       }
     }
 
-    const nameKeys = [ov.canonicalKey, ov.companyName, ov.normalizedKey, ov.targetIpoId, ov.id];
+    const nameKeys = [
+      ov.canonicalKey,
+      ov.companyName,
+      ov.normalizedKey,
+      ov.targetIpoId?.replace(/-(?:mainboard|sme)$/i, ""),
+      ov.id?.replace(/-(?:mainboard|sme)$/i, ""),
+      ov.targetIpoId,
+      ov.id
+    ];
     for (const rawKey of nameKeys) {
       const trimmed = rawKey?.trim();
       if (!trimmed) continue;
@@ -3040,6 +3073,113 @@ export function applyRegistrarOverrides(
   return applyRegistrarOverridesWithStats(items, overrides, fileOverrides).items;
 }
 
+function parsePositiveOverridePrice(raw: unknown): number | undefined {
+  if (typeof raw === "number") {
+    return Number.isFinite(raw) && raw > 0 ? raw : undefined;
+  }
+  if (typeof raw === "string") {
+    const cleaned = raw.replace(/[₹,\s]/g, "").trim();
+    if (!cleaned) return undefined;
+    const parsed = Number.parseFloat(cleaned);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+  }
+  return undefined;
+}
+
+export interface ApplyPriceOverridesResult {
+  items: IpoBundleItem[];
+  applied: OverridePriceAppliedNotice[];
+}
+
+/**
+ * Applies published admin price band overrides (`ipo_overrides` with `published == true`
+ * and `pricing.priceLow` / `pricing.priceHigh`) to the selected IPO list:
+ * - Both `priceLow` and `priceHigh` set: sets both, clears `priceBandIncomplete`, sets
+ *   `lastRealPriceLow`/`lastRealPriceHigh`, and records `overridePriceApplied`.
+ * - Only `priceLow` set: sets `priceLow`, keeps stored `priceHigh`, and clears
+ *   `priceBandIncomplete` / updates `lastRealPriceLow`/`lastRealPriceHigh` when `priceHigh > priceLow`.
+ */
+export function applyPriceOverridesWithStats(
+  items: IpoBundleItem[],
+  overrides: readonly IpoOverrideRecord[] = []
+): ApplyPriceOverridesResult {
+  const pricingOverrides = overrides.filter((ov) => {
+    if (ov.published !== true) return false;
+    const low = parsePositiveOverridePrice(ov.pricing?.priceLow ?? ov.priceLow);
+    const high = parsePositiveOverridePrice(ov.pricing?.priceHigh ?? ov.priceHigh);
+    return low !== undefined || high !== undefined;
+  });
+
+  if (pricingOverrides.length === 0) {
+    return { items, applied: [] };
+  }
+
+  const lookup = buildOverrideLookup(pricingOverrides, { requireExplicitPublished: true });
+  const applied: OverridePriceAppliedNotice[] = [];
+
+  const updated = items.map((item) => {
+    const matched = findMatchingOverride(item, lookup);
+    if (!matched) return item;
+
+    const ovLow = parsePositiveOverridePrice(matched.pricing?.priceLow ?? matched.priceLow);
+    const ovHigh = parsePositiveOverridePrice(matched.pricing?.priceHigh ?? matched.priceHigh);
+
+    if (ovLow !== undefined && ovHigh !== undefined) {
+      if (ovHigh < ovLow) return item;
+      const next: IpoBundleItem = {
+        ...item,
+        priceLow: ovLow,
+        priceHigh: ovHigh,
+        lastRealPriceLow: ovLow,
+        lastRealPriceHigh: ovHigh
+      };
+      delete next.priceBandIncomplete;
+      applied.push({
+        id: next.id,
+        companyName: next.companyName,
+        priceLow: ovLow,
+        priceHigh: ovHigh,
+        overrideId: matched.id
+      });
+      return next;
+    }
+
+    if (ovLow !== undefined && ovHigh === undefined) {
+      const effectiveHigh = item.priceHigh > 0 ? item.priceHigh : ovLow;
+      if (effectiveHigh < ovLow) return item;
+      const next: IpoBundleItem = {
+        ...item,
+        priceLow: ovLow,
+        priceHigh: effectiveHigh
+      };
+      if (effectiveHigh > ovLow) {
+        next.lastRealPriceLow = ovLow;
+        next.lastRealPriceHigh = effectiveHigh;
+        delete next.priceBandIncomplete;
+      }
+      applied.push({
+        id: next.id,
+        companyName: next.companyName,
+        priceLow: ovLow,
+        priceHigh: effectiveHigh,
+        overrideId: matched.id
+      });
+      return next;
+    }
+
+    return item;
+  });
+
+  return { items: updated, applied };
+}
+
+export function applyPriceOverrides(
+  items: IpoBundleItem[],
+  overrides: readonly IpoOverrideRecord[] = []
+): IpoBundleItem[] {
+  return applyPriceOverridesWithStats(items, overrides).items;
+}
+
 function deduplicateBundleItems(
   items: IpoBundleItem[],
   nowMs: number = Date.now()
@@ -3107,6 +3247,7 @@ export function assertNoDuplicatesBeforeWrite(items: IpoBundleItem[]): void {
 }
 
 function canonicalItemPayload(item: IpoBundleItem): string {
+  const { lastRealPriceLow, lastRealPriceHigh } = resolveStoredLastRealBand(item);
   return JSON.stringify({
     id: item.id,
     companyName: item.companyName,
@@ -3120,6 +3261,8 @@ function canonicalItemPayload(item: IpoBundleItem): string {
     listingDate: item.listingDate,
     priceLow: item.priceLow,
     priceHigh: item.priceHigh,
+    lastRealPriceLow,
+    lastRealPriceHigh,
     listingPrice: item.listingPrice ?? 0,
     priceBandIncomplete: Boolean(item.priceBandIncomplete),
     lotSize: item.lotSize,
@@ -3324,19 +3467,16 @@ export function selectRelevantIpos(
 
     const hasPriceBand = item.priceLow > 0 && item.priceHigh >= item.priceLow;
     const listed = isIpoListed(item, nowMs);
+    const hasInconsistentEarlierListingOnLive =
+      status === "LIVE" &&
+      listingMs !== null &&
+      closeMs !== null &&
+      listingMs < closeMs;
 
-    // 1. LIVE: bidding open today (requires at least openDate or closeDate)
-    if (status === "LIVE" && (openMs !== null || closeMs !== null)) {
-      liveBucket.push({
-        item,
-        sortPrimary: closeMs ?? Number.MAX_SAFE_INTEGER,
-        sortSecondary: openMs ?? Number.MAX_SAFE_INTEGER
-      });
-      continue;
-    }
-
-    // 2. Recently listed: listingDate (or T+3 fallback) already reached and within last 14 days
-    if (listed) {
+    // 1. Recently listed by listingDate (IST), not by status string:
+    //    listingDate before today, or today at/after 10:00 IST (or T+3 fallback if listingDate missing).
+    //    Within last 14 days -> Listed group (capped at MAX_IPOS_LISTED=8), never counts toward active cap.
+    if (listed && !hasInconsistentEarlierListingOnLive) {
       const effectiveListingMs =
         listingMs ?? (closeMs !== null ? addWorkingDaysIst(closeMs, 3) : null);
       if (effectiveListingMs !== null) {
@@ -3351,6 +3491,16 @@ export function selectRelevantIpos(
         }
       }
       droppedByReason.tooOld += 1;
+      continue;
+    }
+
+    // 2. LIVE: bidding open today (requires at least openDate or closeDate)
+    if (status === "LIVE" && (openMs !== null || closeMs !== null)) {
+      liveBucket.push({
+        item,
+        sortPrimary: closeMs ?? Number.MAX_SAFE_INTEGER,
+        sortSecondary: openMs ?? Number.MAX_SAFE_INTEGER
+      });
       continue;
     }
 
@@ -3512,9 +3662,16 @@ export function patchCatalogWithIncrementalUpdates(
   conflicts: MergeConflict[];
   boardTypeConflicts: BoardTypeConflict[];
   priceBandIncomplete: PriceBandIncompleteNotice[];
+  bandRestoredFromHistory: BandRestoredNotice[];
+  overridePriceApplied: OverridePriceAppliedNotice[];
+  keptStoredValue: KeptStoredValueNotice[];
+  issueSizeChanged: IssueSizeChangedNotice[];
   subscriptionInconsistencies: SubscriptionInconsistencyNotice[];
   nseSetsRejected: NseSetRejectedNotice[];
   subscriptionKeptStored: SubscriptionKeptStoredNotice[];
+  subscriptionNseIgnored: SubscriptionNseIgnoredNotice[];
+  carriedByListingWindow: string[];
+  listedFromIpowatch: string[];
   subscriptionRowsMatched: number;
   duplicatesMerged: number;
 } {
@@ -3536,6 +3693,7 @@ export function patchCatalogWithIncrementalUpdates(
   const subscriptionInconsistencies: SubscriptionInconsistencyNotice[] = [];
   const nseSetsRejected: NseSetRejectedNotice[] = [];
   const subscriptionKeptStored: SubscriptionKeptStoredNotice[] = [];
+  const subscriptionNseIgnored: SubscriptionNseIgnoredNotice[] = [];
   let subscriptionRowsMatched = 0;
 
   const { items: workingList, duplicatesMerged } = deduplicateBundleItemsWithStats(
@@ -3595,7 +3753,8 @@ export function patchCatalogWithIncrementalUpdates(
         subscriptionInconsistencies,
         didRunSubscriptionRefresh,
         nseSetsRejected,
-        subscriptionKeptStored
+        subscriptionKeptStored,
+        subscriptionNseIgnored
       );
     }
 
@@ -3639,9 +3798,16 @@ export function patchCatalogWithIncrementalUpdates(
     conflicts,
     boardTypeConflicts: [],
     priceBandIncomplete: [],
+    bandRestoredFromHistory: [],
+    overridePriceApplied: [],
+    keptStoredValue: [],
+    issueSizeChanged: [],
     subscriptionInconsistencies,
     nseSetsRejected,
     subscriptionKeptStored,
+    subscriptionNseIgnored,
+    carriedByListingWindow: [],
+    listedFromIpowatch: [],
     subscriptionRowsMatched,
     duplicatesMerged
   };
@@ -3693,23 +3859,73 @@ export function trimBundleToByteLimit(
 /**
  * Final write-step normalization:
  * 1. Strips any legacy GMP or GMP-derived fields so they are never written to Firestore.
- * 2. If `priceLow` is still unknown (`<= 0`) while `priceHigh > 0`, sets `priceLow = priceHigh`
- *    and marks `priceBandIncomplete: true`. Merge logic itself never copies `priceHigh` into `priceLow`.
+ * 2. Restores real price band from lastRealPriceLow/lastRealPriceHigh whenever priceLow is
+ *    unknown (<= 0) or equal to priceHigh and lastRealPriceLow > 0, clearing priceBandIncomplete
+ *    and notifying via onBandRestored.
+ * 3. If a real band is present, ensures lastRealPriceLow/lastRealPriceHigh are set and clears priceBandIncomplete.
+ * 4. If no real band history exists and only a single price is present, writes priceLow = priceHigh
+ *    and marks priceBandIncomplete: true.
  */
-export function finalizePriceBandItemForWrite(item: IpoBundleItem): IpoBundleItem {
+export function finalizePriceBandItemForWrite(
+  item: IpoBundleItem,
+  onBandRestored?: (notice: BandRestoredNotice) => void
+): IpoBundleItem {
   const clean = normalizeStoredSubscriptionFields(item);
-  if (clean.priceHigh > 0 && clean.priceLow <= 0) {
+  const { lastRealPriceLow, lastRealPriceHigh } = resolveStoredLastRealBand(clean);
+  const hasCurrentRealBand = isRealPriceBand(clean.priceLow, clean.priceHigh);
+
+  if (!hasCurrentRealBand && lastRealPriceLow > 0 && lastRealPriceHigh > lastRealPriceLow) {
+    const wrongBand = formatBandForLog(clean.priceLow, clean.priceHigh);
+    const restoredBand = `${lastRealPriceLow}-${lastRealPriceHigh}`;
+    const next: IpoBundleItem = {
+      ...clean,
+      priceLow: lastRealPriceLow,
+      priceHigh: lastRealPriceHigh,
+      lastRealPriceLow,
+      lastRealPriceHigh
+    };
+    delete next.priceBandIncomplete;
+    onBandRestored?.({
+      id: next.id,
+      companyName: next.companyName,
+      wrongBand,
+      restoredBand
+    });
+    return next;
+  }
+
+  if (hasCurrentRealBand) {
+    const next: IpoBundleItem = {
+      ...clean,
+      lastRealPriceLow: clean.priceLow,
+      lastRealPriceHigh: clean.priceHigh
+    };
+    delete next.priceBandIncomplete;
+    return next;
+  }
+
+  if (clean.priceHigh > 0 && (clean.priceLow <= 0 || clean.priceLow === clean.priceHigh)) {
     return {
       ...clean,
       priceLow: clean.priceHigh,
+      lastRealPriceLow: 0,
+      lastRealPriceHigh: 0,
       priceBandIncomplete: true
     };
   }
-  return clean;
+
+  return {
+    ...clean,
+    lastRealPriceLow,
+    lastRealPriceHigh
+  };
 }
 
-export function finalizePriceBandsForWrite(ipos: IpoBundleItem[]): IpoBundleItem[] {
-  return ipos.map(finalizePriceBandItemForWrite);
+export function finalizePriceBandsForWrite(
+  ipos: IpoBundleItem[],
+  onBandRestored?: (notice: BandRestoredNotice) => void
+): IpoBundleItem[] {
+  return ipos.map((item) => finalizePriceBandItemForWrite(item, onBandRestored));
 }
 
 /**
@@ -3719,45 +3935,50 @@ export function finalizePriceBandsForWrite(ipos: IpoBundleItem[]): IpoBundleItem
 export function computeIposHash(ipos: IpoBundleItem[]): string {
   const canonical = [...ipos]
     .sort((a, b) => a.id.localeCompare(b.id))
-    .map((item) => ({
-      id: item.id,
-      companyName: item.companyName,
-      normalizedKey: item.normalizedKey,
-      boardType: item.boardType,
-      smeExchange: item.smeExchange ?? "",
-      status: item.status,
-      openDate: item.openDate,
-      closeDate: item.closeDate,
-      allotmentDate: item.allotmentDate,
-      listingDate: item.listingDate,
-      priceLow: item.priceLow,
-      priceHigh: item.priceHigh,
-      listingPrice: item.listingPrice ?? 0,
-      priceBandIncomplete: Boolean(item.priceBandIncomplete),
-      lotSize: item.lotSize,
-      issueSizeCr: item.issueSizeCr,
-      qibSubX: item.qibSubX,
-      bNiiSubX: item.bNiiSubX,
-      sNiiSubX: item.sNiiSubX,
-      niiSubX: item.niiSubX,
-      retailSubX: item.retailSubX,
-      employeeSubX: item.employeeSubX,
-      totalSubX: item.totalSubX,
-      subUpdatedAtMs: item.subUpdatedAtMs,
-      subscriptionSource: item.subscriptionSource ?? null,
-      subscriptionScope: normalizeSubscriptionScope(item.subscriptionScope) ?? "",
-      nseSubscription: item.nseSubscription ?? null,
-      dailySubscriptions: item.dailySubscriptions ?? [],
-      subPostCloseEveningRefreshed: Boolean(item.subPostCloseEveningRefreshed),
-      subNextMorningRefreshed: Boolean(item.subNextMorningRefreshed),
-      subFrozen: Boolean(item.subFrozen),
-      registrarName: item.registrarName,
-      registrarUrl: item.registrarUrl,
-      nseSymbol: item.nseSymbol ?? "",
-      investorgainId: item.investorgainId ?? "",
-      subscriptionPagePath: item.subscriptionPagePath ?? "",
-      sources: [...item.sources].map(sanitizeSourceName).sort()
-    }));
+    .map((item) => {
+      const { lastRealPriceLow, lastRealPriceHigh } = resolveStoredLastRealBand(item);
+      return {
+        id: item.id,
+        companyName: item.companyName,
+        normalizedKey: item.normalizedKey,
+        boardType: item.boardType,
+        smeExchange: item.smeExchange ?? "",
+        status: item.status,
+        openDate: item.openDate,
+        closeDate: item.closeDate,
+        allotmentDate: item.allotmentDate,
+        listingDate: item.listingDate,
+        priceLow: item.priceLow,
+        priceHigh: item.priceHigh,
+        lastRealPriceLow,
+        lastRealPriceHigh,
+        listingPrice: item.listingPrice ?? 0,
+        priceBandIncomplete: Boolean(item.priceBandIncomplete),
+        lotSize: item.lotSize,
+        issueSizeCr: item.issueSizeCr,
+        qibSubX: item.qibSubX,
+        bNiiSubX: item.bNiiSubX,
+        sNiiSubX: item.sNiiSubX,
+        niiSubX: item.niiSubX,
+        retailSubX: item.retailSubX,
+        employeeSubX: item.employeeSubX,
+        totalSubX: item.totalSubX,
+        subUpdatedAtMs: item.subUpdatedAtMs,
+        subscriptionSource: item.subscriptionSource ?? null,
+        subscriptionScope: normalizeSubscriptionScope(item.subscriptionScope) ?? "",
+        nseSubscription: item.nseSubscription ?? null,
+        dailySubscriptions: item.dailySubscriptions ?? [],
+        subPostCloseEveningRefreshed: Boolean(item.subPostCloseEveningRefreshed),
+        subNextMorningRefreshed: Boolean(item.subNextMorningRefreshed),
+        subFrozen: Boolean(item.subFrozen),
+        registrarName: item.registrarName,
+        registrarUrl: item.registrarUrl,
+        nseSymbol: item.nseSymbol ?? "",
+        investorgainId: item.investorgainId ?? "",
+        subscriptionPagePath: item.subscriptionPagePath ?? "",
+        sources: [...item.sources].map(sanitizeSourceName).sort()
+      };
+    });
 
   return createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
 }
@@ -3789,9 +4010,16 @@ export function mergeIpoCatalogWithStats(
   conflicts: MergeConflict[];
   boardTypeConflicts: BoardTypeConflict[];
   priceBandIncomplete: PriceBandIncompleteNotice[];
+  bandRestoredFromHistory: BandRestoredNotice[];
+  overridePriceApplied: OverridePriceAppliedNotice[];
+  keptStoredValue: KeptStoredValueNotice[];
+  issueSizeChanged: IssueSizeChangedNotice[];
   subscriptionInconsistencies: SubscriptionInconsistencyNotice[];
   nseSetsRejected: NseSetRejectedNotice[];
   subscriptionKeptStored: SubscriptionKeptStoredNotice[];
+  subscriptionNseIgnored: SubscriptionNseIgnoredNotice[];
+  carriedByListingWindow: string[];
+  listedFromIpowatch: string[];
   subscriptionRowsMatched: number;
   duplicatesMerged: number;
 } {
@@ -3899,9 +4127,13 @@ export function mergeIpoCatalogWithStats(
   const conflicts: MergeConflict[] = [];
   const boardTypeConflicts: BoardTypeConflict[] = [];
   const priceBandIncomplete: PriceBandIncompleteNotice[] = [];
+  const bandRestoredFromHistory: BandRestoredNotice[] = [];
+  const keptStoredValue: KeptStoredValueNotice[] = [];
+  const issueSizeChanged: IssueSizeChangedNotice[] = [];
   const subscriptionInconsistencies: SubscriptionInconsistencyNotice[] = [];
   const nseSetsRejected: NseSetRejectedNotice[] = [];
   const subscriptionKeptStored: SubscriptionKeptStoredNotice[] = [];
+  const subscriptionNseIgnored: SubscriptionNseIgnoredNotice[] = [];
 
   for (const group of groups) {
     if (group.hasWithdrawn) {
@@ -3918,23 +4150,53 @@ export function mergeIpoCatalogWithStats(
     const listingPriceCandidates: SourcedValue<number>[] = [];
     const lotCandidates: SourcedValue<number>[] = [];
     const issueSizeCandidates: SourcedValue<number>[] = [];
+    const zeroOrBlankIncoming: Partial<
+      Record<KeptStoredValueField, { value: number | string; source: string }>
+    > = {};
+    const recordZeroOrBlank = (
+      field: KeptStoredValueField,
+      value: number | string,
+      source: string
+    ): void => {
+      if (!zeroOrBlankIncoming[field]) {
+        zeroOrBlankIncoming[field] = { value, source };
+      }
+    };
 
     for (const r of group.records) {
       const family = getSourceFamily(r.source);
       const authoritative = isAuthoritativeSource(r.source, r.isAuthoritative);
       const priority = getSourcePriority(r.source, r.isAuthoritative);
+      const listedOnly = isListedOnlySource(r.source);
 
-      if (r.openDate && parseFlexibleDateMs(r.openDate, nowMs) !== null) {
+      // Run keptStoredValue zero/blank capture BEFORE listed-only source filtering so any
+      // incoming 0 or blank from ipowatch_listed preserves stored catalog fields AND logs keptStoredValue.
+      if (r.openDate !== undefined && r.openDate.trim() === "") {
+        recordZeroOrBlank("openDate", "", r.source);
+      } else if (!listedOnly && r.openDate && parseFlexibleDateMs(r.openDate, nowMs) !== null) {
         openCandidates.push({ value: r.openDate, source: r.source, family, priority, authoritative });
       }
-      if (r.closeDate && parseFlexibleDateMs(r.closeDate, nowMs) !== null) {
+
+      if (r.closeDate !== undefined && r.closeDate.trim() === "") {
+        recordZeroOrBlank("closeDate", "", r.source);
+      } else if (!listedOnly && r.closeDate && parseFlexibleDateMs(r.closeDate, nowMs) !== null) {
         closeCandidates.push({ value: r.closeDate, source: r.source, family, priority, authoritative });
       }
-      if (r.allotmentDate && parseFlexibleDateMs(r.allotmentDate, nowMs) !== null) {
+
+      if (r.allotmentDate !== undefined && r.allotmentDate.trim() === "") {
+        recordZeroOrBlank("allotmentDate", "", r.source);
+      } else if (
+        !listedOnly &&
+        r.allotmentDate &&
+        parseFlexibleDateMs(r.allotmentDate, nowMs) !== null
+      ) {
         allotCandidates.push({ value: r.allotmentDate, source: r.source, family, priority, authoritative });
       }
+
       if (r.listingDate && parseFlexibleDateMs(r.listingDate, nowMs) !== null) {
         listCandidates.push({ value: r.listingDate, source: r.source, family, priority, authoritative });
+      } else if (r.listingDate !== undefined && r.listingDate.trim() === "") {
+        recordZeroOrBlank("listingDate", "", r.source);
       }
 
       // Price band candidate:
@@ -3950,6 +4212,11 @@ export function mergeIpoCatalogWithStats(
           source: r.source,
           bandPriority: getPriceBandPriority(r.source, r.isAuthoritative)
         });
+      } else if (r.priceHigh !== undefined && r.priceHigh <= 0) {
+        recordZeroOrBlank("priceHigh", r.priceHigh, r.source);
+      }
+      if (r.priceLow !== undefined && r.priceLow <= 0) {
+        recordZeroOrBlank("priceLow", r.priceLow, r.source);
       }
 
       if (r.listingPrice !== undefined && r.listingPrice > 0) {
@@ -3960,13 +4227,19 @@ export function mergeIpoCatalogWithStats(
           priority,
           authoritative
         });
+      } else if (r.listingPrice !== undefined && r.listingPrice <= 0) {
+        recordZeroOrBlank("listingPrice", r.listingPrice, r.source);
       }
 
-      if (r.lotSize !== undefined && r.lotSize > 0) {
+      if (r.lotSize !== undefined && r.lotSize <= 0) {
+        recordZeroOrBlank("lotSize", r.lotSize, r.source);
+      } else if (!listedOnly && r.lotSize !== undefined && r.lotSize > 0) {
         lotCandidates.push({ value: r.lotSize, source: r.source, family, priority, authoritative });
       }
 
-      if (r.issueSizeCr !== undefined && r.issueSizeCr > 0) {
+      if (r.issueSizeCr !== undefined && r.issueSizeCr <= 0) {
+        recordZeroOrBlank("issueSizeCr", r.issueSizeCr, r.source);
+      } else if (!listedOnly && r.issueSizeCr !== undefined && r.issueSizeCr > 0) {
         issueSizeCandidates.push({
           value: r.issueSizeCr,
           source: r.source,
@@ -4033,7 +4306,7 @@ export function mergeIpoCatalogWithStats(
       resolvedLot,
       resolvedPrice?.high
     );
-    const resolvedBoardType = boardResolution.boardType;
+    let resolvedBoardType = boardResolution.boardType;
 
     // 3) Match existing stored item (prefer investorgainId, then exact name+boardType, fallback to name-only)
     const groupIgId = group.records
@@ -4063,10 +4336,35 @@ export function mergeIpoCatalogWithStats(
         )
       );
 
-    // Per-field fallback from existing item is allowed ONLY if lastSeenAtMs is within 24 hours
-    const freshExisting = canMergeFromExisting(matchedExisting, nowMs)
-      ? matchedExisting
-      : undefined;
+    // If all incoming records only have weak_hint boardType confidence (e.g., ipowatch_listed),
+    // preserve the stored boardType so a previously known SME IPO is not flipped to MAINBOARD.
+    if (
+      matchedExisting &&
+      group.records.length > 0 &&
+      group.records.every((r) => (r.boardTypeConfidence ?? "weak_hint") === "weak_hint")
+    ) {
+      resolvedBoardType = matchedExisting.boardType;
+    }
+
+    // Per-field fallback from existing item is allowed if lastSeenAtMs is within 24 hours,
+    // if the stored item is a listed IPO within the 14-day window, or if incoming records are
+    // listed-only (ipowatch_listed) / mark the IPO as listed so stored catalog fields are never cleared.
+    const allIncomingListedOnly =
+      group.records.length > 0 && group.records.every((r) => isListedOnlySource(r.source));
+    const incomingMarksListed =
+      resolvedListing !== undefined &&
+      isIpoListed(
+        { listingDate: resolvedListing, closeDate: resolvedClose ?? matchedExisting?.closeDate ?? "" },
+        nowMs
+      );
+    const freshExisting =
+      matchedExisting &&
+      (canMergeFromExisting(matchedExisting, nowMs) ||
+        isIpoListed(matchedExisting, nowMs) ||
+        allIncomingListedOnly ||
+        incomingMarksListed)
+        ? matchedExisting
+        : undefined;
 
     const baseName =
       group.records.length > 0
@@ -4100,8 +4398,15 @@ export function mergeIpoCatalogWithStats(
     } else {
       target = createEmptyItem(baseName, group.normalizedKey, resolvedBoardType, nowMs);
       // Even when catalog fields from matchedExisting are stale (>24h / missing lastSeenAtMs),
-      // NEVER wipe stored non-null subscription values (e.g., closed IPOs dropped from IG sub table).
+      // NEVER wipe a stored real price band (priceLow < priceHigh) or stored non-null subscription values.
       if (matchedExisting) {
+        const existingHistory = resolveStoredLastRealBand(matchedExisting);
+        if (existingHistory.lastRealPriceLow > 0) {
+          target.lastRealPriceLow = existingHistory.lastRealPriceLow;
+          target.lastRealPriceHigh = existingHistory.lastRealPriceHigh;
+          target.priceLow = matchedExisting.priceLow;
+          target.priceHigh = matchedExisting.priceHigh;
+        }
         const normalizedExisting = normalizeStoredSubscriptionFields(matchedExisting);
         if (hasAnySubscriptionMetric(normalizedExisting)) {
           target.qibSubX = normalizedExisting.qibSubX;
@@ -4180,8 +4485,29 @@ export function mergeIpoCatalogWithStats(
       });
     }
 
+    const recordKeptStored = (
+      field: KeptStoredValueField,
+      stored: number | string,
+      incoming: number | string,
+      source?: string
+    ): void => {
+      keptStoredValue.push({
+        id: target.id,
+        companyName: target.companyName,
+        field,
+        stored,
+        incoming,
+        ...(source ? { source } : {})
+      });
+    };
+
+    const storedOpen = matchedExisting?.openDate?.trim() ?? "";
+    const storedClose = matchedExisting?.closeDate?.trim() ?? "";
+    const storedAllot = matchedExisting?.allotmentDate?.trim() ?? "";
+    const storedListing = matchedExisting?.listingDate?.trim() ?? "";
+
     // 4) Apply resolved values (Rule 4: stored stale values MUST NOT block corrections;
-    //    keep stored values ONLY when fresh sources gave empty/zero)
+    //    keep stored values whenever fresh sources gave empty/zero)
     if (resolvedOpen && resolvedClose) {
       if (areDatesConsistent(resolvedOpen, resolvedClose, nowMs)) {
         target.openDate = resolvedOpen;
@@ -4199,49 +4525,216 @@ export function mergeIpoCatalogWithStats(
       }
     }
 
+    if (!resolvedOpen && storedOpen && zeroOrBlankIncoming.openDate) {
+      if (
+        !target.openDate &&
+        (!target.closeDate || areDatesConsistent(storedOpen, target.closeDate, nowMs))
+      ) {
+        target.openDate = storedOpen;
+      }
+      if (target.openDate === storedOpen) {
+        recordKeptStored(
+          "openDate",
+          storedOpen,
+          zeroOrBlankIncoming.openDate.value,
+          zeroOrBlankIncoming.openDate.source
+        );
+      }
+    }
+
+    if (!resolvedClose && storedClose && zeroOrBlankIncoming.closeDate) {
+      if (
+        !target.closeDate &&
+        (!target.openDate || areDatesConsistent(target.openDate, storedClose, nowMs))
+      ) {
+        target.closeDate = storedClose;
+      }
+      if (target.closeDate === storedClose) {
+        recordKeptStored(
+          "closeDate",
+          storedClose,
+          zeroOrBlankIncoming.closeDate.value,
+          zeroOrBlankIncoming.closeDate.source
+        );
+      }
+    }
+
     if (resolvedAllot) {
       target.allotmentDate = resolvedAllot;
+    } else if (storedAllot && zeroOrBlankIncoming.allotmentDate) {
+      target.allotmentDate = storedAllot;
+      recordKeptStored(
+        "allotmentDate",
+        storedAllot,
+        zeroOrBlankIncoming.allotmentDate.value,
+        zeroOrBlankIncoming.allotmentDate.source
+      );
     }
 
     if (resolvedListing) {
       target.listingDate = resolvedListing;
+    } else if (storedListing && zeroOrBlankIncoming.listingDate) {
+      target.listingDate = storedListing;
+      recordKeptStored(
+        "listingDate",
+        storedListing,
+        zeroOrBlankIncoming.listingDate.value,
+        zeroOrBlankIncoming.listingDate.source
+      );
     }
 
-    // Apply resolved price band (Rule 2 & Rule 4):
-    // - Real band (priceLow < priceHigh) ALWAYS overwrites stored values (including stale single priceLow).
-    // - Single-price NEVER replaces a real band.
-    // - During merge, keep priceLow = 0 (unknown) and mark priceBandIncomplete = true;
-    //   ONLY the final write step (`finalizePriceBandsForWrite`) sets priceLow = priceHigh.
+    // Apply resolved price band with lastRealPriceLow/lastRealPriceHigh history protection:
+    // - Real band (priceLow < priceHigh) from any source ALWAYS updates priceLow, priceHigh,
+    //   lastRealPriceLow, and lastRealPriceHigh.
+    // - Single-price NEVER replaces a real band: if incoming/merged priceLow is unknown or equal
+    //   to priceHigh and lastRealPriceLow > 0, restore lastRealPriceLow/lastRealPriceHigh,
+    //   clear priceBandIncomplete, and log bandRestoredFromHistory.
+    // - Only when no real band history exists: keep priceLow = 0 during merge and mark
+    //   priceBandIncomplete = true (final write sets priceLow = priceHigh).
+    const storedPriceLow = matchedExisting?.priceLow ?? 0;
+    const storedPriceHigh = matchedExisting?.priceHigh ?? 0;
+    if (!resolvedPrice && storedPriceHigh > 0 && zeroOrBlankIncoming.priceHigh && target.priceHigh <= 0) {
+      target.priceHigh = storedPriceHigh;
+      if (target.priceLow <= 0 && storedPriceLow > 0) {
+        target.priceLow = storedPriceLow;
+      }
+      if (matchedExisting?.priceBandIncomplete && !isRealPriceBand(target.priceLow, target.priceHigh)) {
+        target.priceBandIncomplete = true;
+      }
+    }
+
+    const storedHistory = resolveStoredLastRealBand(target);
+    target.lastRealPriceLow = storedHistory.lastRealPriceLow;
+    target.lastRealPriceHigh = storedHistory.lastRealPriceHigh;
+
     if (resolvedPrice) {
       if (resolvedPrice.isRealBand && resolvedPrice.low !== undefined) {
         target.priceLow = resolvedPrice.low;
         target.priceHigh = resolvedPrice.high;
+        target.lastRealPriceLow = resolvedPrice.low;
+        target.lastRealPriceHigh = resolvedPrice.high;
         delete target.priceBandIncomplete;
+      } else if (
+        target.lastRealPriceLow > 0 &&
+        target.lastRealPriceHigh > target.lastRealPriceLow
+      ) {
+        const wrongBand =
+          !isRealPriceBand(target.priceLow, target.priceHigh) && target.priceHigh > 0
+            ? formatBandForLog(target.priceLow, target.priceHigh)
+            : formatBandForLog(resolvedPrice.low, resolvedPrice.high);
+        const restoredBand = `${target.lastRealPriceLow}-${target.lastRealPriceHigh}`;
+        target.priceLow = target.lastRealPriceLow;
+        target.priceHigh = target.lastRealPriceHigh;
+        delete target.priceBandIncomplete;
+        bandRestoredFromHistory.push({
+          id: target.id,
+          companyName: target.companyName,
+          wrongBand,
+          restoredBand
+        });
       } else {
-        const storedHasRealBand =
-          target.priceLow > 0 && target.priceHigh > target.priceLow;
-        if (!storedHasRealBand) {
-          target.priceLow = 0;
-          target.priceHigh = resolvedPrice.high;
-          target.priceBandIncomplete = true;
-          priceBandIncomplete.push({
-            id: target.id,
-            companyName: target.companyName,
-            priceHigh: resolvedPrice.high,
-            sources: resolvedPrice.allSources
-          });
+        target.priceLow = 0;
+        target.priceHigh = resolvedPrice.high;
+        target.lastRealPriceLow = 0;
+        target.lastRealPriceHigh = 0;
+        target.priceBandIncomplete = true;
+        priceBandIncomplete.push({
+          id: target.id,
+          companyName: target.companyName,
+          priceHigh: resolvedPrice.high,
+          sources: resolvedPrice.allSources
+        });
+      }
+    } else if (
+      !isRealPriceBand(target.priceLow, target.priceHigh) &&
+      target.lastRealPriceLow > 0 &&
+      target.lastRealPriceHigh > target.lastRealPriceLow
+    ) {
+      const wrongBand = formatBandForLog(target.priceLow, target.priceHigh);
+      const restoredBand = `${target.lastRealPriceLow}-${target.lastRealPriceHigh}`;
+      target.priceLow = target.lastRealPriceLow;
+      target.priceHigh = target.lastRealPriceHigh;
+      delete target.priceBandIncomplete;
+      bandRestoredFromHistory.push({
+        id: target.id,
+        companyName: target.companyName,
+        wrongBand,
+        restoredBand
+      });
+    } else if (isRealPriceBand(target.priceLow, target.priceHigh)) {
+      delete target.priceBandIncomplete;
+    }
+
+    if (!resolvedPrice && storedPriceHigh > 0 && zeroOrBlankIncoming.priceHigh && target.priceHigh > 0) {
+      recordKeptStored(
+        "priceHigh",
+        storedPriceHigh,
+        zeroOrBlankIncoming.priceHigh.value,
+        zeroOrBlankIncoming.priceHigh.source
+      );
+    }
+
+    if (!(resolvedPrice?.isRealBand) && storedPriceLow > 0 && zeroOrBlankIncoming.priceLow) {
+      if (target.priceLow <= 0 && (!resolvedPrice || resolvedPrice.high >= storedPriceLow)) {
+        target.priceLow = storedPriceLow;
+        if (target.priceHigh <= 0 && storedPriceHigh > 0) {
+          target.priceHigh = storedPriceHigh;
         }
+        if (isRealPriceBand(target.priceLow, target.priceHigh)) {
+          target.lastRealPriceLow = target.priceLow;
+          target.lastRealPriceHigh = target.priceHigh;
+          delete target.priceBandIncomplete;
+        }
+      }
+      if (target.priceLow > 0) {
+        recordKeptStored(
+          "priceLow",
+          storedPriceLow,
+          zeroOrBlankIncoming.priceLow.value,
+          zeroOrBlankIncoming.priceLow.source
+        );
       }
     }
 
-    // Apply resolved lot size (Rule 4: new positive value wins over stale stored value)
+    // Apply resolved lot size (Rule 4: new positive value wins over stale stored value; 0 never overwrites stored)
+    const storedLot = matchedExisting?.lotSize ?? 0;
     if (resolvedLot !== undefined && resolvedLot > 0) {
       target.lotSize = resolvedLot;
+    } else if (storedLot > 0 && zeroOrBlankIncoming.lotSize) {
+      target.lotSize = storedLot;
+      recordKeptStored(
+        "lotSize",
+        storedLot,
+        zeroOrBlankIncoming.lotSize.value,
+        zeroOrBlankIncoming.lotSize.source
+      );
     }
 
-    // Apply resolved total issue size (Rule 3 & Rule 4: new resolved value wins over stale stored value)
-    if (resolvedIssueSize !== undefined && resolvedIssueSize > 0) {
-      target.issueSizeCr = resolvedIssueSize;
+    // Apply resolved total issue size (Rule 3 & Rule 4: new resolved value wins over stale stored value;
+    // 0 never overwrites stored; log issueSizeChanged with winning source whenever a stored value changes)
+    const storedIssueSize = matchedExisting?.issueSizeCr ?? 0;
+    if (resolvedIssueSize !== undefined && resolvedIssueSize.value > 0) {
+      if (
+        storedIssueSize > 0 &&
+        Math.abs(resolvedIssueSize.value - storedIssueSize) >= 0.005
+      ) {
+        issueSizeChanged.push({
+          id: target.id,
+          companyName: target.companyName,
+          oldValue: storedIssueSize,
+          newValue: resolvedIssueSize.value,
+          source: resolvedIssueSize.source
+        });
+      }
+      target.issueSizeCr = resolvedIssueSize.value;
+    } else if (storedIssueSize > 0 && zeroOrBlankIncoming.issueSizeCr) {
+      target.issueSizeCr = storedIssueSize;
+      recordKeptStored(
+        "issueSizeCr",
+        storedIssueSize,
+        zeroOrBlankIncoming.issueSizeCr.value,
+        zeroOrBlankIncoming.issueSizeCr.source
+      );
     }
 
     // Registrar: write ONLY when detected from a source naming a known registrar
@@ -4294,14 +4787,24 @@ export function mergeIpoCatalogWithStats(
       target.investorgainId = igIdRec.investorgainId.trim();
     }
 
-    // Official actual listing price (decoded L@price from InvestorGain):
+    // Official actual listing price (decoded L@price from InvestorGain or IPOWatch listed):
     // Keep refreshing listingPrice for listed IPOs during their first 3 days after listing
-    // (and backfill whenever missing/0); after 3 days preserve an already captured price.
+    // (and backfill whenever missing/0); after 3 days preserve an already captured price;
+    // 0 never overwrites a stored positive listingPrice.
+    const storedListingPrice = matchedExisting?.listingPrice ?? 0;
     if (resolvedListingPrice !== undefined && resolvedListingPrice > 0) {
       const withinRefreshWindow = isWithinListingPriceRefreshWindow(target, nowMs);
       if (withinRefreshWindow || !target.listingPrice || target.listingPrice <= 0) {
         target.listingPrice = resolvedListingPrice;
       }
+    } else if (storedListingPrice > 0 && zeroOrBlankIncoming.listingPrice) {
+      target.listingPrice = storedListingPrice;
+      recordKeptStored(
+        "listingPrice",
+        storedListingPrice,
+        zeroOrBlankIncoming.listingPrice.value,
+        zeroOrBlankIncoming.listingPrice.source
+      );
     }
 
     // Compute canonical status & merge source attribution
@@ -4316,6 +4819,61 @@ export function mergeIpoCatalogWithStats(
     target.lastSeenAtMs = nowMs;
 
     candidateItems.push(stripLegacyGmpFields(target));
+  }
+
+  // Carry over stored listed IPOs whose listingDate is within the last 14 days (IST)
+  // even if no source listed them in the last 24 hours.
+  const todayIst = startOfIstDayMs(nowMs);
+  const rawCarriedByListingWindowIds = new Set<string>();
+  for (const existing of existingItems) {
+    const cleanedName = cleanCompanyName(existing.companyName);
+    const normalizedKey = existing.normalizedKey || normalizeCompanyKey(cleanedName);
+    if (
+      isPlaceholderCompanyName(existing.companyName) ||
+      isPlaceholderCompanyName(cleanedName) ||
+      !normalizedKey ||
+      isWithdrawnOrCancelled(existing.companyName)
+    ) {
+      continue;
+    }
+
+    const listingMs = parseFlexibleDateMs(existing.listingDate, nowMs);
+    if (listingMs === null) continue;
+    if (!isIpoListed(existing, nowMs)) continue;
+    const daysSinceListing = Math.round((todayIst - listingMs) / DAY_MS);
+    if (daysSinceListing < 0 || daysSinceListing > RECENTLY_LISTED_WINDOW_DAYS) continue;
+
+    const alreadyPresent = candidateItems.some((cand) => {
+      if (cand.id && existing.id && cand.id === existing.id) return true;
+      if (
+        cand.investorgainId &&
+        existing.investorgainId &&
+        cand.investorgainId.trim() === existing.investorgainId.trim()
+      ) {
+        return true;
+      }
+      return (
+        areSameCompany(cand, existing) ||
+        areCanonicalSameCompanyWithDates(cand, existing, nowMs)
+      );
+    });
+    if (alreadyPresent) continue;
+
+    const carried = stripLegacyGmpFields(
+      normalizeStoredSubscriptionFields({
+        ...existing,
+        companyName: cleanedName,
+        normalizedKey,
+        id: existing.id || makeIpoId(normalizedKey, existing.boardType),
+        status: "CLOSED",
+        sources: [...existing.sources].map(sanitizeSourceName).sort()
+      })
+    );
+    if (isRealPriceBand(carried.priceLow, carried.priceHigh)) {
+      delete carried.priceBandIncomplete;
+    }
+    candidateItems.push(carried);
+    rawCarriedByListingWindowIds.add(carried.id);
   }
 
   // Collapse any remaining canonical duplicates among candidate items before matching subscriptions
@@ -4360,7 +4918,7 @@ export function mergeIpoCatalogWithStats(
     }
   }
 
-  // Apply subscription records with NSE validity checks, stale combined rule & post-close freezing
+  // Apply subscription records with InvestorGain-only headlines, NSE informational snapshot & post-close freezing
   const withSubscriptions = dedupedCandidates.map((item, idx) => {
     const matchingSubs = matchedSubByCandidate.get(idx) ?? [];
     return mergeSubscriptionsIntoItem(
@@ -4371,7 +4929,8 @@ export function mergeIpoCatalogWithStats(
       subscriptionInconsistencies,
       didRunSubscriptionRefresh,
       nseSetsRejected,
-      subscriptionKeptStored
+      subscriptionKeptStored,
+      subscriptionNseIgnored
     );
   });
 
@@ -4383,7 +4942,36 @@ export function mergeIpoCatalogWithStats(
     maxIposListed
   );
 
-  const selectedIpos = applyRegistrarOverrides(selection.ipos, overrides);
+  const priceOverrideResult = applyPriceOverridesWithStats(selection.ipos, overrides);
+  const registrarAppliedIpos = applyRegistrarOverrides(priceOverrideResult.items, overrides);
+  const issueSizeReconciled = reconcileIssueSizeChanges({
+    previousItems: existingItems,
+    nextItems: registrarAppliedIpos,
+    recordedChanges: issueSizeChanged,
+    ipoRecords: newIpoRecords,
+    subRecords: newSubRecords,
+    nowMs
+  });
+  const selectedIpos = issueSizeReconciled.items;
+  const finalIssueSizeChanged = issueSizeReconciled.issueSizeChanged;
+  const finalKeptStoredValue = [...keptStoredValue, ...issueSizeReconciled.keptStoredValue];
+  const selectedIncompleteIds = new Set(
+    selectedIpos.filter((item) => Boolean(item.priceBandIncomplete)).map((item) => item.id)
+  );
+  const finalPriceBandIncomplete = priceBandIncomplete.filter((n) =>
+    selectedIncompleteIds.has(n.id)
+  );
+  const carriedByListingWindow = selectedIpos
+    .filter((item) => rawCarriedByListingWindowIds.has(item.id))
+    .map((item) => item.id);
+  const hasIncomingIpoWatchListed = newIpoRecords.some(
+    (r) => sanitizeSourceName(r.source) === "ipowatch_listed"
+  );
+  const listedFromIpowatch = hasIncomingIpoWatchListed
+    ? selectedIpos
+        .filter((item) => isIpoListed(item, nowMs) && item.sources.includes("ipowatch_listed"))
+        .map((item) => item.id)
+    : [];
 
   // Compute source breakdown: newlySelected vs carriedOverUnchanged vs updated vs dropped
   let newlySelected = 0;
@@ -4420,13 +5008,179 @@ export function mergeIpoCatalogWithStats(
     stats,
     conflicts,
     boardTypeConflicts,
-    priceBandIncomplete,
+    priceBandIncomplete: finalPriceBandIncomplete,
+    bandRestoredFromHistory,
+    overridePriceApplied: priceOverrideResult.applied,
+    keptStoredValue: finalKeptStoredValue,
+    issueSizeChanged: finalIssueSizeChanged,
     subscriptionInconsistencies,
     nseSetsRejected,
     subscriptionKeptStored,
+    subscriptionNseIgnored,
+    carriedByListingWindow,
+    listedFromIpowatch,
     subscriptionRowsMatched,
     duplicatesMerged
   };
+}
+
+/**
+ * Finds which non-listed-only incoming record in the current run produced `issueSizeCr`
+ * for `item` (checking catalog records first, then subscription records).
+ */
+export function findIssueSizeSourceInRecords(
+  item: Pick<
+    IpoBundleItem,
+    "id" | "companyName" | "normalizedKey" | "boardType" | "investorgainId" | "openDate" | "closeDate"
+  >,
+  issueSizeCr: number,
+  ipoRecords: readonly RawIpoRecord[],
+  subRecords: readonly RawSubscriptionRecord[] = [],
+  nowMs: number = Date.now()
+): string | undefined {
+  for (const r of ipoRecords) {
+    if (isListedOnlySource(r.source)) continue;
+    if (r.issueSizeCr === undefined || r.issueSizeCr <= 0) continue;
+    if (Math.abs(r.issueSizeCr - issueSizeCr) >= 0.005) continue;
+    const cleaned = cleanCompanyName(r.companyName);
+    const normKey = normalizeCompanyKey(cleaned);
+    const igMatch =
+      Boolean(item.investorgainId && r.investorgainId) &&
+      item.investorgainId!.trim() === r.investorgainId!.trim();
+    if (
+      igMatch ||
+      areSameCompany(item, {
+        companyName: cleaned,
+        normalizedKey: normKey,
+        boardType: r.boardType
+      }) ||
+      areCanonicalSameCompanyWithDates(
+        item,
+        {
+          companyName: cleaned,
+          normalizedKey: normKey,
+          openDate: r.openDate,
+          closeDate: r.closeDate
+        },
+        nowMs
+      )
+    ) {
+      return sanitizeSourceName(r.source);
+    }
+  }
+
+  for (const s of subRecords) {
+    if (s.issueSizeCr === undefined || s.issueSizeCr <= 0) continue;
+    if (Math.abs(s.issueSizeCr - issueSizeCr) >= 0.005) continue;
+    const cleaned = cleanCompanyName(s.companyName);
+    const normKey = normalizeCompanyKey(cleaned);
+    const igMatch =
+      Boolean(item.investorgainId && s.investorgainId) &&
+      item.investorgainId!.trim() === s.investorgainId!.trim();
+    if (
+      igMatch ||
+      areSameCompany(item, {
+        companyName: cleaned,
+        normalizedKey: normKey,
+        boardType: s.boardType
+      }) ||
+      areCanonicalSameCompanyWithDates(
+        item,
+        {
+          companyName: cleaned,
+          normalizedKey: normKey,
+          closeDate: s.closeDate
+        },
+        nowMs
+      )
+    ) {
+      return sanitizeSourceName(s.source);
+    }
+  }
+
+  return undefined;
+}
+
+/**
+ * Guarantees that every `issueSizeCr` change between `previousItems` and `nextItems` is
+ * attributed to a source from the current run (`issueSizeChanged`). If no source in the run
+ * produced the changed value, reverts to the stored `issueSizeCr` and records `keptStoredValue`.
+ */
+export function reconcileIssueSizeChanges(params: {
+  previousItems: readonly IpoBundleItem[];
+  nextItems: IpoBundleItem[];
+  recordedChanges: readonly IssueSizeChangedNotice[];
+  ipoRecords: readonly RawIpoRecord[];
+  subRecords?: readonly RawSubscriptionRecord[];
+  nowMs?: number;
+}): {
+  items: IpoBundleItem[];
+  issueSizeChanged: IssueSizeChangedNotice[];
+  keptStoredValue: KeptStoredValueNotice[];
+} {
+  const nowMs = params.nowMs ?? Date.now();
+  const subRecords = params.subRecords ?? [];
+  const issueSizeChanged: IssueSizeChangedNotice[] = [];
+  const keptStoredValue: KeptStoredValueNotice[] = [];
+  const seenChangedIds = new Set<string>();
+
+  const items = params.nextItems.map((item) => {
+    const prev =
+      params.previousItems.find((e) => e.id && item.id && e.id === item.id) ??
+      (item.investorgainId
+        ? params.previousItems.find(
+            (e) => e.investorgainId?.trim() === item.investorgainId?.trim()
+          )
+        : undefined) ??
+      params.previousItems.find((e) => areSameCompany(e, item)) ??
+      params.previousItems.find((e) => areCanonicalSameCompanyWithDates(e, item, nowMs));
+
+    if (!prev || prev.issueSizeCr <= 0) {
+      return item;
+    }
+
+    if (item.issueSizeCr > 0 && Math.abs(item.issueSizeCr - prev.issueSizeCr) >= 0.005) {
+      const recorded = params.recordedChanges.find(
+        (n) =>
+          (n.id === item.id || n.id === prev.id) &&
+          Math.abs(n.newValue - item.issueSizeCr) < 0.005
+      );
+      const source =
+        recorded?.source ||
+        findIssueSizeSourceInRecords(item, item.issueSizeCr, params.ipoRecords, subRecords, nowMs);
+
+      if (source) {
+        if (!seenChangedIds.has(item.id)) {
+          seenChangedIds.add(item.id);
+          issueSizeChanged.push({
+            id: item.id,
+            companyName: item.companyName,
+            oldValue: prev.issueSizeCr,
+            newValue: item.issueSizeCr,
+            source: sanitizeSourceName(source)
+          });
+        }
+        return item;
+      }
+
+      // No source in this run produced the changed value -> keep the stored value
+      keptStoredValue.push({
+        id: item.id,
+        companyName: item.companyName,
+        field: "issueSizeCr",
+        stored: prev.issueSizeCr,
+        incoming: item.issueSizeCr
+      });
+      return {
+        ...item,
+        issueSizeCr: prev.issueSizeCr
+      };
+    }
+
+    return item;
+  });
+
+  return { items, issueSizeChanged, keptStoredValue };
 }
 
 /**

@@ -55,6 +55,8 @@ export interface IpoBundleItem {
   listingDate: string;
   priceLow: number;
   priceHigh: number;
+  lastRealPriceLow?: number;
+  lastRealPriceHigh?: number;
   listingPrice?: number;
   lotSize: number;
   issueSizeCr: number;
@@ -93,6 +95,12 @@ export interface IpoOverrideRecord {
   published?: boolean;
   registrarName?: string;
   registrarUrl?: string;
+  pricing?: {
+    priceLow?: number;
+    priceHigh?: number;
+  };
+  priceLow?: number;
+  priceHigh?: number;
 }
 
 export interface DroppedByReason {
@@ -301,6 +309,20 @@ export interface SubscriptionKeptStoredNotice {
   incomingSource?: string;
 }
 
+export interface SubscriptionNseIgnoredNotice {
+  id: string;
+  companyName: string;
+  source: string;
+  values: {
+    totalSubX: number | null;
+    qibSubX: number | null;
+    bNiiSubX: number | null;
+    sNiiSubX: number | null;
+    niiSubX: number | null;
+    retailSubX: number | null;
+  };
+}
+
 export interface MergeConflict {
   id: string;
   companyName: string;
@@ -338,6 +360,49 @@ export interface PriceBandIncompleteNotice {
   companyName: string;
   priceHigh: number;
   sources: string[];
+}
+
+export interface BandRestoredNotice {
+  id: string;
+  companyName: string;
+  wrongBand: string;
+  restoredBand: string;
+}
+
+export interface OverridePriceAppliedNotice {
+  id: string;
+  companyName: string;
+  priceLow: number;
+  priceHigh: number;
+  overrideId?: string;
+}
+
+export type KeptStoredValueField =
+  | "lotSize"
+  | "issueSizeCr"
+  | "openDate"
+  | "closeDate"
+  | "allotmentDate"
+  | "listingDate"
+  | "priceLow"
+  | "priceHigh"
+  | "listingPrice";
+
+export interface KeptStoredValueNotice {
+  id: string;
+  companyName: string;
+  field: KeptStoredValueField;
+  stored: number | string;
+  incoming: number | string;
+  source?: string;
+}
+
+export interface IssueSizeChangedNotice {
+  id: string;
+  companyName: string;
+  oldValue: number;
+  newValue: number;
+  source: string;
 }
 
 export interface SubscriptionDebugRow {
