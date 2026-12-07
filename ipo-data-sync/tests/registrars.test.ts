@@ -62,7 +62,7 @@ class InMemoryOverrideStore implements SyncStore {
 }
 
 describe("Registrar map, detectRegistrar, and registrarFromUrl", () => {
-  it("contains all 7 Indian IPO registrars with exact portal URLs", () => {
+  it("contains all 8 Indian IPO registrars with exact portal URLs", () => {
     expect(REGISTRARS.map((r) => [r.name, r.portalUrl])).toEqual([
       ["Link Intime (MUFG)", "https://in.mpms.mufg.com/Initial_Offer/public-issues.html"],
       ["KFin Technologies", "https://kosmic.kfintech.com/ipostatus/"],
@@ -70,7 +70,8 @@ describe("Registrar map, detectRegistrar, and registrarFromUrl", () => {
       ["Skyline Financial", "https://www.skylinerta.com/ipo.php"],
       ["Maashitla Securities", "https://maashitla.com/allotment-status/public-issues"],
       ["Cameo Corporate", "https://ipo.cameoindia.com/"],
-      ["Purva Sharegistry", "https://www.purvashare.com/investor-service/ipo-query"]
+      ["Purva Sharegistry", "https://www.purvashare.com/investor-service/ipo-query"],
+      ["MAS Services", "https://www.masserv.com/opt.asp"]
     ]);
   });
 
@@ -123,6 +124,7 @@ describe("Registrar map, detectRegistrar, and registrarFromUrl", () => {
     expect(registrarFromUrl("https://www.purvashare.com/investor-service/ipo-query")?.name).toBe(
       "Purva Sharegistry"
     );
+    expect(registrarFromUrl("https://www.masserv.com/opt.asp")?.name).toBe("MAS Services");
 
     // Non-matching host / aggregator URLs / invalid URLs return null
     expect(registrarFromUrl("https://ris.kfintech.com/")).toBeNull();
@@ -520,6 +522,7 @@ describe("Registrar merge, ipo_overrides precedence, blocked URLs, and registrar
       store,
       runMode: "catalog",
       nowMs: NOW_MS,
+      registrarOverrides: {},
       log: (line) => logs.push(line),
       fetchSources: async () => [
         {
@@ -583,7 +586,8 @@ describe("registrars/overrides.json file overrides", () => {
       "Skyline Financial",
       "Maashitla Securities",
       "Cameo Corporate",
-      "Purva Sharegistry"
+      "Purva Sharegistry",
+      "MAS Services"
     ]);
     expect(registrarByName("Link Intime (MUFG)")?.portalUrl).toBe(
       "https://in.mpms.mufg.com/Initial_Offer/public-issues.html"
