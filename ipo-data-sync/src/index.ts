@@ -1,6 +1,7 @@
 import { FirebaseAdminStore, FIRESTORE_DATABASE_ID } from "./firestore.js";
 import { GeminiFallbackExtractor } from "./geminiFallback.js";
 import { PoliteHttpClient } from "./http.js";
+import { fetchSebiOfferDocuments } from "./sebiDocuments.js";
 import { fetchAllEnabledSources } from "./sources.js";
 import {
   isManualWorkflowDispatch,
@@ -48,6 +49,7 @@ async function main(): Promise<void> {
         context?.rememberedSmeSeries ?? null,
         context?.dailySubTargets ?? []
       ),
+    fetchOfferDocuments: () => fetchSebiOfferDocuments(httpClient, console.log),
     getGeminiCallsUsed: () => gemini.getCallsUsed()
   });
 

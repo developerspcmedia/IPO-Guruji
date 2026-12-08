@@ -88,10 +88,6 @@ class LiveIpoCloudRepository(
         const val DOC_CURRENT = "current"
         const val DELAYED_DATA_THRESHOLD_MS = 90L * 60L * 1000L
 
-        private const val DEFAULT_REGISTRAR_NAME = "Official Exchange & Registrar"
-        private const val DEFAULT_REGISTRAR_URL =
-            "https://www.chittorgarh.com/report/ipo-in-india-list-main-board-sme/82/"
-
         private val knownSeedCatalog: List<IpoEntity> by lazy {
             IpoSeedData.createInitialCatalog()
         }
@@ -268,8 +264,8 @@ class LiveIpoCloudRepository(
             }
             val subscriptionScopeRaw = asCleanString(item["subscriptionScope"])
 
-            val registrarName = asCleanString(item["registrarName"]).ifBlank { DEFAULT_REGISTRAR_NAME }
-            val registrarUrl = asCleanString(item["registrarUrl"]).ifBlank { DEFAULT_REGISTRAR_URL }
+            val registrarName = asCleanString(item["registrarName"])
+            val registrarUrl = asCleanString(item["registrarUrl"])
 
             val itemSources = asStringList(item["sources"]).ifEmpty { fallbackSources }
             val formattedSources = formatCatalogSourceSummary(itemSources)
@@ -461,28 +457,47 @@ class LiveIpoCloudRepository(
             return selected.joinToString(" • ")
         }
 
-        fun formatSubscriptionScopeLabel(rawScope: String?): String {
+        fun formatSubscriptionScopeLabel(
+            rawScope: String?,
+            sourceDisplay: String = "",
+        ): String {
             return when (rawScope?.trim()?.uppercase(Locale.US)) {
-                "COMBINED_NSE_BSE", "COMBINED" -> "NSE+BSE combined"
+                "COMBINED_NSE_BSE", "COMBINED" -> "NSE + BSE combined"
                 "NSE_ONLY" -> "NSE only (partial)"
-                "COMPLETE" -> "NSE (complete)"
+                "COMPLETE" -> if (sourceDisplay.equals("InvestorGain", ignoreCase = true)) {
+                    "single exchange, final"
+                } else {
+                    "single exchange, final"
+                }
                 else -> ""
             }
         }
 
-        fun formatSubscriptionAsOfTime(epochMs: Long): String {
+        fun formatSubscriptionAsOfDateTime(epochMs: Long): String {
             if (epochMs <= 0L) return ""
-            return SimpleDateFormat("h:mm a", Locale.US).apply {
+            val formatted = SimpleDateFormat("d MMM yyyy, h:mm a", Locale.US).apply {
                 timeZone = TimeZone.getTimeZone("Asia/Kolkata")
             }.format(Date(epochMs))
+            return "Data as of $formatted IST"
+        }
+
+        fun formatSubscriptionAsOfTime(epochMs: Long): String {
+            if (epochMs <= 0L) return ""
+            return SimpleDateFormat("d MMM yyyy, h:mm a", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("Asia/Kolkata")
+            }.format(Date(epochMs)) + " IST"
         }
 
         fun formatSubscriptionSourceLabel(
             subscriptionSource: String?,
             subscriptionScope: String?,
-            subscriptionUpdatedAtMs: Long,
+            subscriptionUpdatedAtMs: Long = 0L,
             fallbackSources: List<String> = emptyList(),
         ): String {
+            val normalizedScope = subscriptionScope?.trim()?.uppercase(Locale.US).orEmpty()
+            if (normalizedScope == "NSE_ONLY") {
+                return "NSE only (partial)"
+            }
             val sourceDisplay = subscriptionSource
                 ?.let { formatSourceDisplayName(it) }
                 ?.takeIf { it.isNotBlank() }
@@ -493,15 +508,13 @@ class LiveIpoCloudRepository(
                         else -> names.firstOrNull().orEmpty()
                     }
                 }
-            val scopeLabel = formatSubscriptionScopeLabel(subscriptionScope)
-            val asOfLabel = if (subscriptionUpdatedAtMs > 0L) {
-                "as of ${formatSubscriptionAsOfTime(subscriptionUpdatedAtMs)}"
-            } else {
-                ""
+            if (sourceDisplay.isBlank()) return ""
+
+            return when (normalizedScope) {
+                "COMBINED_NSE_BSE", "COMBINED" -> "$sourceDisplay (NSE + BSE combined)"
+                "COMPLETE" -> "$sourceDisplay (single exchange, final)"
+                else -> sourceDisplay
             }
-            return listOf(sourceDisplay, scopeLabel, asOfLabel)
-                .filter { it.isNotBlank() }
-                .joinToString(" • ")
         }
 
         private fun asCleanString(value: Any?): String = (value as? String)?.trim().orEmpty()

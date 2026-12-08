@@ -34,6 +34,11 @@ object ConsentManager {
         activity: Activity,
         onCanRequestAds: () -> Unit = {},
     ) {
+        if (AdMobManager.shouldSkipWebViewAdsOnDebugEmulator()) {
+            _canRequestAds.value = false
+            _isPrivacyOptionsRequired.value = false
+            return
+        }
         val appContext = activity.applicationContext
         val consentInformation = runCatching {
             UserMessagingPlatform.getConsentInformation(appContext)
@@ -93,6 +98,10 @@ object ConsentManager {
         activity: Activity,
         onDismissed: (errorMessage: String?) -> Unit = {},
     ) {
+        if (AdMobManager.shouldSkipWebViewAdsOnDebugEmulator()) {
+            onDismissed(null)
+            return
+        }
         if (activity.isFinishing || activity.isDestroyed) {
             onDismissed(null)
             return
@@ -113,6 +122,11 @@ object ConsentManager {
     }
 
     fun refreshConsentState(context: Context) {
+        if (AdMobManager.shouldSkipWebViewAdsOnDebugEmulator()) {
+            _canRequestAds.value = false
+            _isPrivacyOptionsRequired.value = false
+            return
+        }
         runCatching {
             val consentInformation = UserMessagingPlatform.getConsentInformation(context.applicationContext)
             refreshFromConsentInfo(consentInformation)

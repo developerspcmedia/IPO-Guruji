@@ -834,12 +834,12 @@ internal fun LiveSubscriptionCard(
     )
 
     val isClosedOrListedUntracked = ipo.isClosedOrListed() && !ipo.hasSubscriptionData
-    val subscriptionSourceDisplay = resolveSubscriptionSourceDisplay(
-        ipo = ipo,
-        subscriptionSyncLabel = subscriptionSyncLabel,
-    )
-    val sourceAlreadyIncludesTime = subscriptionSourceDisplay.contains("as of ", ignoreCase = true) ||
-        Regex("\\b\\d{1,2}:\\d{2}\\s*(?:AM|PM)\\b", RegexOption.IGNORE_CASE).containsMatchIn(subscriptionSourceDisplay)
+    val headerAsOfDateTime = if (ipo.subscriptionUpdatedAtMs > 0L) {
+        LiveIpoCloudRepository.formatSubscriptionAsOfDateTime(ipo.subscriptionUpdatedAtMs)
+    } else {
+        ""
+    }
+    val subscriptionSourceFooter = resolveSubscriptionSourceFooter(ipo = ipo)
 
     DetailSectionCardContainer(
         modifier = Modifier.testTag("live_subscription_card"),
@@ -892,13 +892,24 @@ internal fun LiveSubscriptionCard(
                             }
                         }
                         Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Category-Wise Subscription Status",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = marketColors.mutedText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        if (!isClosedOrListedUntracked && headerAsOfDateTime.isNotBlank()) {
+                            Text(
+                                text = headerAsOfDateTime,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = marketColors.mutedText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("live_subscription_as_of_date"),
+                            )
+                        } else {
+                            Text(
+                                text = "Category-Wise Subscription Status",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = marketColors.mutedText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
 
@@ -1032,22 +1043,6 @@ internal fun LiveSubscriptionCard(
                 }
             } else {
                 SubscriptionKeyValueRow(
-                    label = "Source:",
-                    value = subscriptionSourceDisplay,
-                    valueModifier = Modifier.testTag("live_subscription_source_value"),
-                )
-                HorizontalDivider(color = marketColors.border.copy(alpha = 0.45f), thickness = 0.6.dp)
-
-                if (ipo.subscriptionUpdatedAtMs > 0L && !sourceAlreadyIncludesTime) {
-                    SubscriptionKeyValueRow(
-                        label = "Updated:",
-                        value = LiveSubscriptionRepository.formatTimeLabel(ipo.subscriptionUpdatedAtMs),
-                        valueModifier = Modifier.testTag("live_subscription_updated_at_value"),
-                    )
-                    HorizontalDivider(color = marketColors.border.copy(alpha = 0.45f), thickness = 0.6.dp)
-                }
-
-                SubscriptionKeyValueRow(
                     label = "QIB:",
                     value = formatSubX(ipo.qibSubX),
                 )
@@ -1162,10 +1157,21 @@ internal fun LiveSubscriptionCard(
 
             Spacer(modifier = Modifier.height(8.dp))
             HorizontalDivider(color = marketColors.border.copy(alpha = 0.45f), thickness = 0.6.dp)
+            if (!isClosedOrListedUntracked && !subscriptionSourceFooter.isNullOrBlank()) {
+                Text(
+                    text = subscriptionSourceFooter,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = marketColors.mutedText,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .testTag("live_subscription_source_value"),
+                )
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 6.dp),
+                    .padding(top = if (!isClosedOrListedUntracked && !subscriptionSourceFooter.isNullOrBlank()) 2.dp else 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1515,12 +1521,25 @@ internal fun KnowBeforeInvestingCard(ipo: IpoEntity) {
     }
 }
 
+internal fun isValidHttpsRegistrarUrl(url: String): Boolean {
+    val trimmed = url.trim()
+    if (trimmed.isBlank()) return false
+    return runCatching {
+        val uri = java.net.URI(trimmed)
+        uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()
+    }.getOrDefault(false)
+}
+
 @Composable
 internal fun RegistrarContactDetailsCard(
     ipo: IpoEntity,
     onOpenAllotmentPortal: () -> Unit,
 ) {
     val marketColors = LocalMarketColors.current
+    val trimmedRegistrarName = ipo.registrarName.trim()
+    val trimmedRegistrarUrl = ipo.registrarUrl.trim()
+    val hasValidHttpsUrl = isValidHttpsRegistrarUrl(trimmedRegistrarUrl)
+
     DetailSectionCardContainer(
         modifier = Modifier.testTag("registrar_contact_card"),
     ) {
@@ -1535,86 +1554,102 @@ internal fun RegistrarContactDetailsCard(
             HorizontalDivider(color = marketColors.border.copy(alpha = 0.6f))
             Spacer(modifier = Modifier.height(10.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-            ) {
+            if (trimmedRegistrarName.isBlank()) {
                 Text(
-                    text = "Name:",
+                    text = "Registrar not confirmed yet. Check the IPO prospectus.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = marketColors.mutedText,
-                    modifier = Modifier.weight(0.30f),
+                    modifier = Modifier.testTag("registrar_not_confirmed_text"),
                 )
-                Text(
-                    text = ipo.registrarName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(0.70f),
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-            ) {
-                Text(
-                    text = "Allotment:",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = marketColors.mutedText,
-                    modifier = Modifier.weight(0.30f),
-                )
-                Text(
-                    text = ipo.allotmentDate,
-                    style = MonoNumericStyle.copy(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(0.70f),
-                )
-            }
-
-            if (ipo.registrarUrl.isNotBlank()) {
-                Spacer(modifier = Modifier.height(8.dp))
+            } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Top,
                 ) {
                     Text(
-                        text = "Website:",
+                        text = "Name:",
                         style = MaterialTheme.typography.bodyMedium,
                         color = marketColors.mutedText,
                         modifier = Modifier.weight(0.30f),
                     )
                     Text(
-                        text = ipo.registrarUrl,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            textDecoration = TextDecoration.Underline,
-                        ),
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .weight(0.70f)
-                            .clickable(onClick = onOpenAllotmentPortal),
+                        text = trimmedRegistrarName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(0.70f),
                     )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Text(
+                        text = "Allotment:",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = marketColors.mutedText,
+                        modifier = Modifier.weight(0.30f),
+                    )
+                    Text(
+                        text = ipo.allotmentDate,
+                        style = MonoNumericStyle.copy(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(0.70f),
+                    )
+                }
+
+                if (hasValidHttpsUrl) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Text(
+                            text = "Website:",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = marketColors.mutedText,
+                            modifier = Modifier.weight(0.30f),
+                        )
+                        Text(
+                            text = trimmedRegistrarUrl,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                textDecoration = TextDecoration.Underline,
+                            ),
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .weight(0.70f)
+                                .clickable(onClick = onOpenAllotmentPortal),
+                        )
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
-            Button(
-                onClick = onOpenAllotmentPortal,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .minimumInteractiveComponentSize()
-                    .testTag("check_allotment_button"),
-            ) {
-                Text("Check Allotment Status", fontWeight = FontWeight.SemiBold)
-                Spacer(modifier = Modifier.width(8.dp))
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
+            if (hasValidHttpsUrl) {
+                val buttonLabel = if (trimmedRegistrarName.isNotBlank()) {
+                    "Check on $trimmedRegistrarName"
+                } else {
+                    "Check on Registrar Portal"
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+                Button(
+                    onClick = onOpenAllotmentPortal,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("check_allotment_button"),
+                ) {
+                    Text(buttonLabel, fontWeight = FontWeight.SemiBold)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
     }
@@ -1735,46 +1770,51 @@ internal fun computeCompletedScheduleStages(
     return 0
 }
 
-internal fun resolveSubscriptionSourceDisplay(
-    ipo: IpoEntity,
-    subscriptionSyncLabel: String? = null,
-): String {
+internal fun resolveSubscriptionSourceFooter(ipo: IpoEntity): String? {
     val rawLabel = ipo.subscriptionSourceLabel.trim()
-    val asOfTime = if (ipo.subscriptionUpdatedAtMs > 0L) {
-        LiveIpoCloudRepository.formatSubscriptionAsOfTime(ipo.subscriptionUpdatedAtMs)
-    } else {
-        ""
-    }
-    if (rawLabel.isNotBlank()) {
-        val cleaned = if (!rawLabel.contains("•") && !rawLabel.contains(" ")) {
-            LiveIpoCloudRepository.formatSourceDisplayName(rawLabel)
-        } else {
-            rawLabel.split("•")
-                .map { it.trim() }
-                .filter { it.isNotBlank() && !it.contains("gmp", ignoreCase = true) }
-                .map { segment ->
-                    if (!segment.contains(" ")) {
-                        LiveIpoCloudRepository.formatSourceDisplayName(segment).ifBlank { segment }
-                    } else {
-                        segment
-                    }
-                }
-                .distinct()
-                .joinToString(" • ")
+    if (rawLabel.isBlank()) return null
+
+    val withoutSourcePrefix = rawLabel.removePrefix("Source:").trim()
+    val segments = withoutSourcePrefix.split("•")
+        .map { it.trim() }
+        .filter { seg ->
+            seg.isNotBlank() &&
+                !seg.contains("gmp", ignoreCase = true) &&
+                !seg.startsWith("as of ", ignoreCase = true) &&
+                !Regex(
+                    "^\\d{1,2}\\s+[A-Za-z]{3}(?:\\s+\\d{4})?,?\\s*\\d{1,2}:\\d{2}\\s*(?:AM|PM)(?:\\s*IST)?$",
+                    RegexOption.IGNORE_CASE,
+                ).matches(seg) &&
+                !Regex("^\\d{1,2}:\\d{2}\\s*(?:AM|PM)(?:\\s*IST)?$", RegexOption.IGNORE_CASE).matches(seg)
         }
-        if (cleaned.isNotBlank()) {
-            val hasTime = cleaned.contains("as of ", ignoreCase = true) ||
-                Regex("\\b\\d{1,2}:\\d{2}\\s*(?:AM|PM)\\b", RegexOption.IGNORE_CASE).containsMatchIn(cleaned)
-            return if (!hasTime && asOfTime.isNotBlank()) {
-                "$cleaned • as of $asOfTime"
-            } else {
-                cleaned
-            }
+
+    if (segments.isEmpty()) return null
+    val joined = segments.joinToString(" • ")
+
+    if (joined.contains("NSE only (partial)", ignoreCase = true) ||
+        joined.contains("NSE_ONLY", ignoreCase = true)
+    ) {
+        return "Source: NSE only (partial)"
+    }
+
+    if (joined.contains("InvestorGain", ignoreCase = true)) {
+        return when {
+            joined.contains("NSE + BSE", ignoreCase = true) ||
+                joined.contains("NSE+BSE", ignoreCase = true) ||
+                joined.contains("COMBINED", ignoreCase = true) ->
+                "Source: InvestorGain (NSE + BSE combined)"
+            joined.contains("single exchange", ignoreCase = true) ||
+                joined.contains("complete", ignoreCase = true) ->
+                "Source: InvestorGain (single exchange, final)"
+            else -> "Source: InvestorGain"
         }
     }
-    if (asOfTime.isNotBlank()) {
-        return "as of $asOfTime"
+
+    if (segments.size == 1 && !joined.contains(" ")) {
+        val friendly = LiveIpoCloudRepository.formatSourceDisplayName(joined)
+        return if (friendly.isNotBlank()) "Source: $friendly" else null
     }
-    return subscriptionSyncLabel?.takeIf { it.isNotBlank() } ?: "Awaiting exchange data"
+
+    return "Source: $joined"
 }
 

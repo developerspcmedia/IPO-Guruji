@@ -593,9 +593,10 @@ fun AllotmentProbabilityCard(
         AllotmentProbabilityCalculator.calculate(ipo, selectedPans)
     }
 
-    InvestorToolCard(
-        title = "Allotment Probability & Multi-PAN Estimator",
-        modifier = modifier.testTag("allotment_odds_card"),
+    Column(modifier = modifier.fillMaxWidth()) {
+        InvestorToolCard(
+            title = "Allotment Probability & Multi-PAN Estimator",
+            modifier = Modifier.testTag("allotment_odds_card"),
         trailing = {
             Icon(
                 imageVector = Icons.Outlined.PieChart,
@@ -769,6 +770,18 @@ fun AllotmentProbabilityCard(
                 )
             }
         }
+    }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "Estimate only. Not a prediction of allotment.",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Normal,
+            color = marketColors.mutedText,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp)
+                .testTag("allotment_probability_estimate_caption"),
+        )
     }
 }
 

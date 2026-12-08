@@ -143,10 +143,14 @@ fun IpoDetailScreen(
         measuredFabDp + 16.dp + 16.dp
     }
 
+    val hasHttpsRegistrarUrl = ipo != null && isValidHttpsRegistrarUrl(ipo.registrarUrl)
+
     val openAllotmentPortal: () -> Unit = {
         ipo?.let { target ->
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(target.registrarUrl))
-            runCatching { context.startActivity(intent) }
+            val url = target.registrarUrl.trim()
+            if (isValidHttpsRegistrarUrl(url)) {
+                openExternalUrl(context, url)
+            }
         }
     }
 
@@ -244,7 +248,7 @@ fun IpoDetailScreen(
             )
         },
         floatingActionButton = {
-            if (ipo != null) {
+            if (ipo != null && hasHttpsRegistrarUrl) {
                 val isAllotmentPhase = IpoDateUtils.isInAllotmentPhase(
                     closeDate = ipo.closeDate,
                     listingDate = ipo.listingDate,
@@ -654,7 +658,7 @@ fun IpoDetailScreen(
         )
     }
 
-    if (showCheckAllotmentSheet && ipo != null) {
+    if (showCheckAllotmentSheet && ipo != null && hasHttpsRegistrarUrl) {
         val isAllotmentPhase = IpoDateUtils.isInAllotmentPhase(
             closeDate = ipo.closeDate,
             listingDate = ipo.listingDate,
@@ -1307,240 +1311,254 @@ private fun CompanyOverviewCard(ipo: IpoEntity) {
 }
 
 @Composable
-private fun ApplicationBreakupCard(ipo: IpoEntity) {
+internal fun ApplicationBreakupCard(ipo: IpoEntity) {
     val marketColors = LocalMarketColors.current
     val glass = LocalGlassStyle.current
     val rows = ipo.applicationWiseBreakup
     val hasLiveCounts = ipo.hasLiveApplicationCounts
 
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("application_breakup_card"),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(
-            containerColor = glass.cardFill,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ),
-        border = glassBorderStroke(glass = glass, width = 1.dp),
-        elevation = CardDefaults.cardElevation(
-            defaultElevation = if (glass.isDark || glass.isGlass) 0.dp else 1.5.dp,
-        ),
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Application-Wise Breakup",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Surface(
-                    shape = RoundedCornerShape(99.dp),
-                    color = if (hasLiveCounts) {
-                        marketColors.bullishContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceVariant
-                    },
-                    modifier = Modifier.testTag("application_breakup_source_badge"),
-                ) {
-                    Text(
-                        text = if (hasLiveCounts) "LIVE EXCHANGE" else "ESTIMATED",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = if (hasLiveCounts) {
-                            marketColors.bullish
-                        } else {
-                            marketColors.mutedText
-                        },
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = if (hasLiveCounts) {
-                    "Live exchange application counts synced from NSE/BSE & exchange trackers across investor categories."
-                } else {
-                    "Estimated reserved applications, received bids, and subscription times from SEBI quota rules (live exchange counts pending)."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = marketColors.mutedText,
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-
-            if (rows.isEmpty()) {
-                Text(
-                    text = "Application-wise breakup will populate once total issue size and final price band are published.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = marketColors.mutedText,
-                )
-                return@Column
-            }
-
-            val totalReserved = rows.sumOf { it.reservedApplications }
-            val totalReceived = ipo.liveTotalApplications.takeIf { it > 0L }
-                ?: rows.sumOf { it.receivedApplications }
-            val retailRow = rows.firstOrNull { it.id == "retail" }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                BreakupMetricBox(
-                    label = "Reserved Apps",
-                    value = if (totalReserved > 0L) formatCompactApps(totalReserved) else "—",
-                    modifier = Modifier.weight(1f),
-                )
-                BreakupMetricBox(
-                    label = "Total Applied",
-                    value = if (totalReceived > 0L) formatCompactApps(totalReceived) else "Pre-Open",
-                    highlighted = totalReceived > 0L,
-                    modifier = Modifier.weight(1f),
-                )
-                BreakupMetricBox(
-                    label = "Retail Times",
-                    value = retailRow?.let { formatSubX(it.subscriptionX) } ?: "—",
-                    highlighted = (retailRow?.subscriptionX ?: 0.0) > 0.0,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TableHeaderCell("Category", Modifier.weight(1.25f))
-                TableHeaderCell("Reserved", Modifier.weight(0.95f), TextAlign.End)
-                TableHeaderCell("Applied", Modifier.weight(0.95f), TextAlign.End)
-                TableHeaderCell("Times", Modifier.weight(0.95f), TextAlign.End)
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            HorizontalDivider(color = marketColors.border)
-
-            rows.forEachIndexed { idx, row ->
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("application_breakup_card"),
+            shape = MaterialTheme.shapes.large,
+            colors = CardDefaults.cardColors(
+                containerColor = glass.cardFill,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ),
+            border = glassBorderStroke(glass = glass, width = 1.dp),
+            elevation = CardDefaults.cardElevation(
+                defaultElevation = if (glass.isDark || glass.isGlass) 0.dp else 1.5.dp,
+            ),
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("breakup_row_${row.id}")
-                        .padding(vertical = 9.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1.25f)) {
-                        Text(
-                            text = row.categoryLabel,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        val subCaption = if (hasLiveCounts && !row.isLiveExchangeCount) {
-                            "${row.quotaLabel} • Est."
+                    Text(
+                        text = "Application-Wise Breakup",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Normal,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("application_breakup_title"),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(99.dp),
+                        color = if (hasLiveCounts) {
+                            marketColors.bullishContainer
                         } else {
-                            row.quotaLabel
-                        }
+                            MaterialTheme.colorScheme.surfaceVariant
+                        },
+                        modifier = Modifier.testTag("application_breakup_source_badge"),
+                    ) {
                         Text(
-                            text = subCaption,
+                            text = if (hasLiveCounts) "LIVE EXCHANGE" else "ESTIMATED",
                             style = MaterialTheme.typography.labelSmall,
-                            color = marketColors.mutedText,
+                            fontWeight = FontWeight.Normal,
+                            color = if (hasLiveCounts) {
+                                marketColors.bullish
+                            } else {
+                                marketColors.mutedText
+                            },
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         )
                     }
-                    Text(
-                        text = if (row.reservedApplications > 0L) formatCompactApps(row.reservedApplications) else "—",
-                        style = MonoNumericStyle.copy(
-                            fontSize = MaterialTheme.typography.bodySmall.fontSize,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                        textAlign = TextAlign.End,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(0.95f),
-                    )
-                    Text(
-                        text = if (row.receivedApplications > 0L) formatCompactApps(row.receivedApplications) else "—",
-                        style = MonoNumericStyle.copy(
-                            fontSize = MaterialTheme.typography.bodySmall.fontSize,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        textAlign = TextAlign.End,
-                        color = if (row.receivedApplications > 0L) {
-                            if (row.isLiveExchangeCount) marketColors.bullish else MaterialTheme.colorScheme.primary
-                        } else {
-                            marketColors.mutedText
-                        },
-                        modifier = Modifier.weight(0.95f),
-                    )
-                    Text(
-                        text = formatSubX(row.subscriptionX),
-                        style = MonoNumericStyle.copy(
-                            fontSize = MaterialTheme.typography.bodySmall.fontSize,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        textAlign = TextAlign.End,
-                        color = if (row.subscriptionX > 0.0) MaterialTheme.colorScheme.onSurface else marketColors.mutedText,
-                        modifier = Modifier.weight(0.95f),
-                    )
                 }
-                if (idx < rows.lastIndex) {
-                    HorizontalDivider(color = marketColors.border.copy(alpha = 0.5f), thickness = 0.6.dp)
-                }
-            }
-
-            HorizontalDivider(color = marketColors.border)
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = if (hasLiveCounts) "Total Applications" else "Total (RII + NII)",
+                    text = if (hasLiveCounts) {
+                        "Live exchange application counts synced from NSE/BSE & exchange trackers across investor categories."
+                    } else {
+                        "Estimated reserved applications, received bids, and subscription times from SEBI quota rules (live exchange counts pending)."
+                    },
                     style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1.25f),
+                    color = marketColors.mutedText,
                 )
-                Text(
-                    text = if (totalReserved > 0L) formatCompactApps(totalReserved) else "—",
-                    style = MonoNumericStyle.copy(
-                        fontSize = MaterialTheme.typography.bodySmall.fontSize,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    textAlign = TextAlign.End,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(0.95f),
-                )
-                Text(
-                    text = if (totalReceived > 0L) formatCompactApps(totalReceived) else "—",
-                    style = MonoNumericStyle.copy(
-                        fontSize = MaterialTheme.typography.bodySmall.fontSize,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    textAlign = TextAlign.End,
-                    color = if (hasLiveCounts) marketColors.bullish else MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.weight(0.95f),
-                )
-                Text(
-                    text = formatSubX(ipo.totalSubX),
-                    style = MonoNumericStyle.copy(
-                        fontSize = MaterialTheme.typography.bodySmall.fontSize,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    textAlign = TextAlign.End,
-                    color = marketColors.bullish,
-                    modifier = Modifier.weight(0.95f),
-                )
+                Spacer(modifier = Modifier.height(12.dp))
+
+                if (rows.isEmpty()) {
+                    Text(
+                        text = "Application-wise breakup will populate once total issue size and final price band are published.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = marketColors.mutedText,
+                    )
+                } else {
+                    val totalReserved = rows.sumOf { it.reservedApplications }
+                    val totalReceived = ipo.liveTotalApplications.takeIf { it > 0L }
+                        ?: rows.sumOf { it.receivedApplications }
+                    val retailRow = rows.firstOrNull { it.id == "retail" }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        BreakupMetricBox(
+                            label = "Reserved Apps",
+                            value = if (totalReserved > 0L) formatCompactApps(totalReserved) else "—",
+                            modifier = Modifier.weight(1f),
+                        )
+                        BreakupMetricBox(
+                            label = "Total Applied",
+                            value = if (totalReceived > 0L) formatCompactApps(totalReceived) else "Pre-Open",
+                            highlighted = totalReceived > 0L,
+                            modifier = Modifier.weight(1f),
+                        )
+                        BreakupMetricBox(
+                            label = "Retail Times",
+                            value = retailRow?.let { formatSubX(it.subscriptionX) } ?: "—",
+                            highlighted = (retailRow?.subscriptionX ?: 0.0) > 0.0,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TableHeaderCell("Category", Modifier.weight(1.25f))
+                        TableHeaderCell("Reserved", Modifier.weight(0.95f), TextAlign.End)
+                        TableHeaderCell("Applied", Modifier.weight(0.95f), TextAlign.End)
+                        TableHeaderCell("Times", Modifier.weight(0.95f), TextAlign.End)
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    HorizontalDivider(color = marketColors.border)
+
+                    rows.forEachIndexed { idx, row ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("breakup_row_${row.id}")
+                                .padding(vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1.25f)) {
+                                Text(
+                                    text = row.categoryLabel,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Normal,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                val subCaption = if (hasLiveCounts && !row.isLiveExchangeCount) {
+                                    "${row.quotaLabel} • Est."
+                                } else {
+                                    row.quotaLabel
+                                }
+                                Text(
+                                    text = subCaption,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = marketColors.mutedText,
+                                )
+                            }
+                            Text(
+                                text = if (row.reservedApplications > 0L) formatCompactApps(row.reservedApplications) else "—",
+                                style = MonoNumericStyle.copy(
+                                    fontSize = MaterialTheme.typography.bodySmall.fontSize,
+                                    fontWeight = FontWeight.Normal,
+                                ),
+                                textAlign = TextAlign.End,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(0.95f),
+                            )
+                            Text(
+                                text = if (row.receivedApplications > 0L) formatCompactApps(row.receivedApplications) else "—",
+                                style = MonoNumericStyle.copy(
+                                    fontSize = MaterialTheme.typography.bodySmall.fontSize,
+                                    fontWeight = FontWeight.Normal,
+                                ),
+                                textAlign = TextAlign.End,
+                                color = if (row.receivedApplications > 0L) {
+                                    if (row.isLiveExchangeCount) marketColors.bullish else MaterialTheme.colorScheme.primary
+                                } else {
+                                    marketColors.mutedText
+                                },
+                                modifier = Modifier.weight(0.95f),
+                            )
+                            Text(
+                                text = formatSubX(row.subscriptionX),
+                                style = MonoNumericStyle.copy(
+                                    fontSize = MaterialTheme.typography.bodySmall.fontSize,
+                                    fontWeight = FontWeight.Normal,
+                                ),
+                                textAlign = TextAlign.End,
+                                color = if (row.subscriptionX > 0.0) MaterialTheme.colorScheme.onSurface else marketColors.mutedText,
+                                modifier = Modifier.weight(0.95f),
+                            )
+                        }
+                        if (idx < rows.lastIndex) {
+                            HorizontalDivider(color = marketColors.border.copy(alpha = 0.5f), thickness = 0.6.dp)
+                        }
+                    }
+
+                    HorizontalDivider(color = marketColors.border)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (hasLiveCounts) "Total Applications" else "Total (RII + NII)",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Normal,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1.25f),
+                        )
+                        Text(
+                            text = if (totalReserved > 0L) formatCompactApps(totalReserved) else "—",
+                            style = MonoNumericStyle.copy(
+                                fontSize = MaterialTheme.typography.bodySmall.fontSize,
+                                fontWeight = FontWeight.Normal,
+                            ),
+                            textAlign = TextAlign.End,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(0.95f),
+                        )
+                        Text(
+                            text = if (totalReceived > 0L) formatCompactApps(totalReceived) else "—",
+                            style = MonoNumericStyle.copy(
+                                fontSize = MaterialTheme.typography.bodySmall.fontSize,
+                                fontWeight = FontWeight.Normal,
+                            ),
+                            textAlign = TextAlign.End,
+                            color = if (hasLiveCounts) marketColors.bullish else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(0.95f),
+                        )
+                        Text(
+                            text = formatSubX(ipo.totalSubX),
+                            style = MonoNumericStyle.copy(
+                                fontSize = MaterialTheme.typography.bodySmall.fontSize,
+                                fontWeight = FontWeight.Normal,
+                            ),
+                            textAlign = TextAlign.End,
+                            color = marketColors.bullish,
+                            modifier = Modifier.weight(0.95f),
+                        )
+                    }
+                }
             }
         }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "Estimated. Not from exchange data.",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Normal,
+            color = marketColors.mutedText,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp)
+                .testTag("application_breakup_estimated_caption"),
+        )
     }
 }
 
@@ -1570,7 +1588,7 @@ private fun BreakupMetricBox(
                 text = value,
                 style = MonoNumericStyle.copy(
                     fontSize = MaterialTheme.typography.titleSmall.fontSize,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.Normal,
                 ),
                 color = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,

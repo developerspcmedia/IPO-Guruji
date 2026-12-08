@@ -125,6 +125,10 @@ object AdMobManager {
     val lastAdStatus: StateFlow<String> = _lastAdStatus.asStateFlow()
 
     fun initialize(context: Context) {
+        if (shouldSkipWebViewAdsOnDebugEmulator()) {
+            _lastAdStatus.value = "Ads paused on debug emulator"
+            return
+        }
         if (!ConsentManager.canRequestAds.value) return
         if (!initialized.compareAndSet(false, true)) return
         val appContext = context.applicationContext
@@ -207,23 +211,36 @@ object AdMobManager {
                     device.contains("vsoc", ignoreCase = true)
                 ) ||
             model.contains("google_sdk", ignoreCase = true) ||
+            model.contains("sdk_gphone", ignoreCase = true) ||
             model.contains("Emulator", ignoreCase = true) ||
             model.contains("Cuttlefish", ignoreCase = true) ||
             model.contains("Android SDK built for", ignoreCase = true) ||
             manufacturer.contains("Genymotion", ignoreCase = true) ||
             (brand.startsWith("generic") && device.startsWith("generic")) ||
             device.contains("vsoc", ignoreCase = true) ||
+            device.contains("emu64", ignoreCase = true) ||
             device.contains("emulator", ignoreCase = true) ||
             product.contains("sdk_gphone", ignoreCase = true) ||
             product.contains("sdk_phone", ignoreCase = true) ||
+            product.contains("aosp_", ignoreCase = true) ||
             product.contains("cf_", ignoreCase = true) ||
             product.contains("emulator", ignoreCase = true) ||
             product.contains("vbox", ignoreCase = true) ||
             hardware.contains("goldfish", ignoreCase = true) ||
             hardware.contains("ranchu", ignoreCase = true) ||
             hardware.contains("cutf", ignoreCase = true) ||
+            hardware.contains("virtio", ignoreCase = true) ||
             board.contains("goldfish", ignoreCase = true) ||
             board.contains("cutf", ignoreCase = true)
+    }
+
+    /**
+     * Returns true strictly for Debug builds running on an Android Emulator (excluding Robolectric).
+     * Emulator WebView images emit Chromium `variations_seed_loader.cc` errors when UMP or MobileAds
+     * initializes an in-process Chromium WebView. Release builds and physical Debug devices are unaffected.
+     */
+    internal fun shouldSkipWebViewAdsOnDebugEmulator(isDebug: Boolean = BuildConfig.DEBUG): Boolean {
+        return isDebug && isAndroidEmulator()
     }
 
     internal fun computeBannerRetryDelayMs(failureAttempt: Int): Long {

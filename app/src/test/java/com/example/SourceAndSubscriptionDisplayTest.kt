@@ -14,6 +14,8 @@ import com.example.data.repository.LiveIpoCloudRepository
 import com.example.ui.components.IpoCard
 import com.example.ui.components.buildBoardShareMessage
 import com.example.ui.components.buildIpoShareMessage
+import com.example.ui.screens.AllotmentProbabilityCard
+import com.example.ui.screens.ApplicationBreakupCard
 import com.example.ui.screens.CompareIposScreen
 import com.example.ui.screens.DetailHeroSummaryCard
 import com.example.ui.screens.IpoDetailsBreakdownCard
@@ -156,15 +158,17 @@ class SourceAndSubscriptionDisplayTest {
         val nseComplete = snapshot.ipos.first { it.id == "nse-complete-ipo" }
         val legacy = snapshot.ipos.first { it.id == "legacy-no-scope-ipo" }
 
-        assertEquals("InvestorGain • NSE+BSE combined • as of 10:10 AM", combined.subscriptionSourceLabel)
+        assertEquals("InvestorGain (NSE + BSE combined)", combined.subscriptionSourceLabel)
         assertEquals("Updated • InvestorGain • NSE India", combined.dataSourceLabel)
         assertTrue(combined.overview.contains("InvestorGain • NSE India"))
         assertFalse(combined.overview.contains("gmp", ignoreCase = true))
         assertFalse(combined.overview.contains("Chittorgarh"))
 
-        assertEquals("NSE India • NSE only (partial) • as of 10:10 AM", nsePartial.subscriptionSourceLabel)
-        assertEquals("NSE India • NSE (complete) • as of 10:10 AM", nseComplete.subscriptionSourceLabel)
-        assertEquals("InvestorGain • as of 10:10 AM", legacy.subscriptionSourceLabel)
+        assertEquals("NSE only (partial)", nsePartial.subscriptionSourceLabel)
+        assertEquals("NSE India (single exchange, final)", nseComplete.subscriptionSourceLabel)
+        assertEquals("InvestorGain", legacy.subscriptionSourceLabel)
+        assertFalse(combined.subscriptionSourceLabel.contains("as of", ignoreCase = true))
+        assertFalse(nseComplete.subscriptionSourceLabel.contains("NSE (complete)", ignoreCase = true))
     }
 
     @Test
@@ -210,10 +214,90 @@ class SourceAndSubscriptionDisplayTest {
     }
 
     @Test
-    fun `live subscription card source row displays only subscription own source with scope and time`() {
+    fun `live subscription card shows IST header date-time and bottom source line for combined, complete, nse only, and no source`() {
+        val dec3FiveFiftySixPmIst = istTimeMs(17, 56)
+
+        // 1. A J Packaging with COMPLETE + investorgain
+        val ajPackagingDoc: Map<String, Any?> = mapOf(
+            "version" to 1,
+            "sourcesOk" to listOf("investorgain"),
+            "ipos" to listOf(
+                mapOf(
+                    "id" to "aj-packaging-sme",
+                    "companyName" to "A J Packaging",
+                    "boardType" to "SME",
+                    "status" to "CLOSED",
+                    "openDate" to "01 Dec 2026",
+                    "closeDate" to "03 Dec 2026",
+                    "allotmentDate" to "04 Dec 2026",
+                    "listingDate" to "08 Dec 2026",
+                    "priceLow" to 175,
+                    "priceHigh" to 180,
+                    "lotSize" to 800,
+                    "issueSizeCr" to 38.5,
+                    "qibSubX" to 2.1,
+                    "bNiiSubX" to 4.5,
+                    "sNiiSubX" to 3.2,
+                    "retailSubX" to 6.8,
+                    "totalSubX" to 5.4,
+                    "subscriptionSource" to "investorgain",
+                    "subscriptionScope" to "COMPLETE",
+                    "subscriptionUpdatedAtMs" to dec3FiveFiftySixPmIst,
+                    "sources" to listOf("investorgain"),
+                ),
+            ),
+        )
+        val ajPackaging = LiveIpoCloudRepository
+            .mapDocumentData(ajPackagingDoc, isFromCache = false, nowMs = dec3FiveFiftySixPmIst)
+            .ipos.first()
+
+        assertEquals("InvestorGain (single exchange, final)", ajPackaging.subscriptionSourceLabel)
+        assertFalse(ajPackaging.subscriptionSourceLabel.contains("NSE (complete)", ignoreCase = true))
+
+        composeRule.setContent {
+            IpoPulseTheme {
+                androidx.compose.foundation.layout.Column(
+                    modifier = androidx.compose.ui.Modifier.verticalScroll(
+                        androidx.compose.foundation.rememberScrollState(),
+                    ),
+                ) {
+                    LiveSubscriptionCard(ipo = ajPackaging)
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Header shows date and time in IST
+        composeRule.onNodeWithTag("live_subscription_as_of_date").assertIsDisplayed()
+        composeRule.onNodeWithText("Data as of 3 Dec 2026, 5:56 PM IST").assertIsDisplayed()
+
+        // Top "Source:" row is removed
+        assertTrue(composeRule.onAllNodesWithText("Source:").fetchSemanticsNodes().isEmpty())
+
+        // Bottom source line sits below Total and above Verify line with exact text
+        composeRule.onNodeWithTag("live_subscription_source_value")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("Source: InvestorGain (single exchange, final)")
+            .performScrollTo()
+            .assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithText("NSE (complete)", substring = true).fetchSemanticsNodes().isEmpty())
+
+        composeRule.onNodeWithText("Verify official NSE/BSE exchange bidding")
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        val totalY = composeRule.onNodeWithText("Total:").fetchSemanticsNode().positionInRoot.y
+        val sourceY = composeRule.onNodeWithTag("live_subscription_source_value").fetchSemanticsNode().positionInRoot.y
+        val verifyY = composeRule.onNodeWithText("Verify official NSE/BSE exchange bidding").fetchSemanticsNode().positionInRoot.y
+        assertTrue("Source line ($sourceY) must be below Total row ($totalY)", sourceY > totalY)
+        assertTrue("Source line ($sourceY) must be above Verify line ($verifyY)", sourceY < verifyY)
+    }
+
+    @Test
+    fun `live subscription card formats COMBINED_NSE_BSE, NSE_ONLY, legacy cached COMPLETE, and hides source line when blank`() {
         val tenTenAmIst = istTimeMs(10, 10)
-        val liveIpo = IpoSeedData.createInitialCatalog().first().copy(
-            id = "live-sub-source-card",
+        val base = IpoSeedData.createInitialCatalog().first().copy(
             status = IpoStatus.LIVE,
             openDate = "01 Dec 2026",
             closeDate = "05 Dec 2026",
@@ -221,23 +305,112 @@ class SourceAndSubscriptionDisplayTest {
             listingDate = "10 Dec 2026",
             qibSubX = 1.0,
             totalSubX = 1.49,
-            dataSourceLabel = "Updated • InvestorGain • NSE India",
+            subscriptionUpdatedAtMs = tenTenAmIst,
+        )
+
+        val combinedIpo = base.copy(
+            id = "combined-live",
             subscriptionSourceLabel = LiveIpoCloudRepository.formatSubscriptionSourceLabel(
                 subscriptionSource = "investorgain_subscription",
                 subscriptionScope = "COMBINED_NSE_BSE",
                 subscriptionUpdatedAtMs = tenTenAmIst,
             ),
-            subscriptionUpdatedAtMs = tenTenAmIst,
+        )
+        val nseOnlyIpo = base.copy(
+            id = "nse-only-live",
+            subscriptionSourceLabel = LiveIpoCloudRepository.formatSubscriptionSourceLabel(
+                subscriptionSource = "nse_bid_details",
+                subscriptionScope = "NSE_ONLY",
+                subscriptionUpdatedAtMs = tenTenAmIst,
+            ),
+        )
+        val legacyCachedComplete = base.copy(
+            id = "legacy-cached-complete",
+            subscriptionSourceLabel = "InvestorGain • NSE (complete) • as of 5:56 PM",
+        )
+        val noSourceIpo = base.copy(
+            id = "no-source-live",
+            subscriptionSourceLabel = "",
+        )
+
+        val activeIpo = androidx.compose.runtime.mutableStateOf(combinedIpo)
+        composeRule.setContent {
+            IpoPulseTheme {
+                androidx.compose.foundation.layout.Column(
+                    modifier = androidx.compose.ui.Modifier.verticalScroll(
+                        androidx.compose.foundation.rememberScrollState(),
+                    ),
+                ) {
+                    LiveSubscriptionCard(ipo = activeIpo.value)
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Data as of 3 Dec 2026, 10:10 AM IST").assertIsDisplayed()
+        composeRule.onNodeWithText("Source: InvestorGain (NSE + BSE combined)")
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        activeIpo.value = nseOnlyIpo
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Source: NSE only (partial)")
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        activeIpo.value = legacyCachedComplete
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Source: InvestorGain (single exchange, final)")
+            .performScrollTo()
+            .assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithText("NSE (complete)", substring = true).fetchSemanticsNodes().isEmpty())
+
+        activeIpo.value = noSourceIpo
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("live_subscription_source_value").assertDoesNotExist()
+    }
+
+    @Test
+    fun `application wise breakup and allotment probability cards display required estimate captions`() {
+        val ipo = IpoSeedData.createInitialCatalog().first().copy(
+            id = "breakup-and-odds-caption-test",
+            priceLow = 175,
+            priceHigh = 180,
+            lotSize = 800,
+            issueSizeCr = 38.5,
+            retailSubX = 6.8,
+            sNiiSubX = 3.2,
+            bNiiSubX = 4.5,
+            totalSubX = 5.4,
+            liveApplicationCounts = emptyList(),
         )
 
         composeRule.setContent {
             IpoPulseTheme {
-                LiveSubscriptionCard(ipo = liveIpo)
+                androidx.compose.foundation.layout.Column(
+                    modifier = androidx.compose.ui.Modifier.verticalScroll(
+                        androidx.compose.foundation.rememberScrollState(),
+                    ),
+                ) {
+                    ApplicationBreakupCard(ipo = ipo)
+                    AllotmentProbabilityCard(ipo = ipo)
+                }
             }
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("InvestorGain • NSE+BSE combined • as of 10:10 AM").assertIsDisplayed()
+        composeRule.onNodeWithTag("application_breakup_estimated_caption")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("Estimated. Not from exchange data.")
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        composeRule.onNodeWithTag("allotment_probability_estimate_caption")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("Estimate only. Not a prediction of allotment.")
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 
     @Test

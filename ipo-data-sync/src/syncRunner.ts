@@ -41,6 +41,10 @@ import {
   type RawRegistrarOverridesFile
 } from "./registrars.js";
 import {
+  applyOfferDocumentsToBundle,
+  SEBI_MAX_NOT_MATCHED_LOG
+} from "./sebiDocuments.js";
+import {
   DISABLED_SOURCES,
   getRememberedNseSmeSeries,
   type SyncPhases
@@ -55,6 +59,7 @@ import type {
   RawIpoRecord,
   RawSubscriptionRecord,
   RunMode,
+  SebiOfferDocumentFetchResult,
   SelectionStats,
   SourceFetchResult
 } from "./types.js";
@@ -284,6 +289,7 @@ export interface RunSyncDependencies {
     phases: SyncPhases,
     context?: FetchSourcesContext
   ) => Promise<SourceFetchResult[]>;
+  fetchOfferDocuments?: () => Promise<SebiOfferDocumentFetchResult>;
   getGeminiCallsUsed?: () => number;
   runMode?: RunMode;
   isManualDispatch?: boolean;
@@ -719,7 +725,27 @@ export async function runSyncPipeline(
     subRecords: allSubRecords,
     nowMs
   });
-  const finalizedIpos = issueSizeReconciled.items;
+  let fetchedOfferDocs: SebiOfferDocumentFetchResult | null = null;
+  if (phases.runCatalog && deps.fetchOfferDocuments) {
+    try {
+      fetchedOfferDocs = await deps.fetchOfferDocuments();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      log(
+        JSON.stringify({
+          event: "sebi_documents_fetch_error",
+          error: message.slice(0, 200)
+        })
+      );
+    }
+  }
+  const offerDocsResult = applyOfferDocumentsToBundle(
+    issueSizeReconciled.items,
+    fetchedOfferDocs?.documents ?? [],
+    nowMs,
+    log
+  );
+  const finalizedIpos = offerDocsResult.items;
   const finalIssueSizeChanged = issueSizeReconciled.issueSizeChanged;
   const finalKeptStoredValue = [
     ...mergeResult.keptStoredValue,
@@ -1021,6 +1047,16 @@ export async function runSyncPipeline(
       event: "listedFromIpowatch",
       count: mergeResult.listedFromIpowatch.length,
       ids: mergeResult.listedFromIpowatch
+    })
+  );
+
+  // ONE offer_documents_summary event per run: found counts per type, matchedIds, and notMatchedTitles (max 20)
+  log(
+    JSON.stringify({
+      event: "offer_documents_summary",
+      found: fetchedOfferDocs?.foundCounts ?? offerDocsResult.foundCounts,
+      matchedIds: offerDocsResult.matchedIds,
+      notMatchedTitles: offerDocsResult.notMatchedTitles.slice(0, SEBI_MAX_NOT_MATCHED_LOG)
     })
   );
 
