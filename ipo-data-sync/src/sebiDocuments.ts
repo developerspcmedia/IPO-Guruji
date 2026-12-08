@@ -1,4 +1,8 @@
 import * as cheerio from "cheerio";
+import {
+  deriveOfferDocumentSourceFromUrls,
+  sanitizeAllowedOfferDocumentUrl
+} from "./documentOverrides.js";
 import type { HttpFetchOptions, HttpResponseResult } from "./http.js";
 import { canonicalComparisonTokens } from "./normalize.js";
 import type {
@@ -164,13 +168,28 @@ export function extractCompanyNameFromSebiTitle(rawTitle: string): string {
     )
     .trim();
 
-  // 1. Take text before the first " - " or " – " (or em dash " — ") when it contains the company name
-  const firstDashMatch = s.match(/^(.*?)\s+[-–—]\s+/);
-  if (firstDashMatch) {
-    const beforeDash = firstDashMatch[1].trim();
-    if (beforeDash && !DOC_TYPE_ONLY_REGEX.test(beforeDash)) {
-      s = beforeDash;
+  // 1. Take text before the first " - " or " – " (or em dash " — "), or before a dash directly
+  // preceding a document suffix (e.g. "Maharashtra State Electricity Distribution Company Limited- DRHP ...")
+  const spacedDashMatch = s.match(/^(.*?)\s+[-–—]\s+/);
+  const docDashMatch = s.match(
+    /^(.*?)\s*[-–—]\s*(?:(?:draft\s+red\s+herring|red\s+herring|draft\s+abridged|abridged|final|shelf|tranche|updated|pre-?filed|confidential)\s+)*(?:drhp|rhp|prospectus)\b/i
+  );
+  const candidates: string[] = [];
+  if (spacedDashMatch) {
+    const before = spacedDashMatch[1].trim();
+    if (before && !DOC_TYPE_ONLY_REGEX.test(before)) {
+      candidates.push(before);
     }
+  }
+  if (docDashMatch) {
+    const before = docDashMatch[1].trim();
+    if (before && !DOC_TYPE_ONLY_REGEX.test(before)) {
+      candidates.push(before);
+    }
+  }
+  if (candidates.length > 0) {
+    candidates.sort((a, b) => a.length - b.length);
+    s = candidates[0];
   }
 
   // Strip trailing "_" + digits (e.g., "_12345") before and after suffix stripping
@@ -513,30 +532,26 @@ export function applyOfferDocumentsToBundle(
     else if (doc.documentType === "prospectusUrl") foundCounts.prospectus += 1;
   }
 
-  // Clone items and normalize existing offer document fields first
+  // Clone items and normalize/preserve existing allowlisted offer document URLs (SEBI/NSE/BSE)
   const nextItems: IpoBundleItem[] = items.map((item) => {
-    if (item.boardType !== "MAINBOARD") {
-      return {
-        ...item,
-        drhpUrl: "",
-        rhpUrl: "",
-        prospectusUrl: "",
-        documentsSource: "",
-        documentsUpdatedAtMs: null
-      };
-    }
-
-    const existingDrhp = sanitizeSebiDocumentUrl(item.drhpUrl);
-    const existingRhp = sanitizeSebiDocumentUrl(item.rhpUrl);
-    const existingProspectus = sanitizeSebiDocumentUrl(item.prospectusUrl);
+    const existingDrhp = sanitizeAllowedOfferDocumentUrl(item.drhpUrl);
+    const existingRhp = sanitizeAllowedOfferDocumentUrl(item.rhpUrl);
+    const existingProspectus = sanitizeAllowedOfferDocumentUrl(item.prospectusUrl);
     const hasExistingValid = Boolean(existingDrhp || existingRhp || existingProspectus);
+    const existingSource = hasExistingValid
+      ? deriveOfferDocumentSourceFromUrls({
+          drhpUrl: existingDrhp,
+          rhpUrl: existingRhp,
+          prospectusUrl: existingProspectus
+        })
+      : "";
 
     return {
       ...item,
       drhpUrl: existingDrhp,
       rhpUrl: existingRhp,
       prospectusUrl: existingProspectus,
-      documentsSource: hasExistingValid ? "SEBI" : "",
+      documentsSource: existingSource,
       documentsUpdatedAtMs: hasExistingValid
         ? typeof item.documentsUpdatedAtMs === "number" &&
           Number.isFinite(item.documentsUpdatedAtMs)
