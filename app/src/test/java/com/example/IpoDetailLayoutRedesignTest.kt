@@ -30,6 +30,7 @@ class IpoDetailLayoutRedesignTest {
     val composeRule = createComposeRule()
 
     private fun sampleMainboardIpo() = IpoSeedData.createInitialCatalog().first().copy(
+        listingDate = "28 Dec 2034",
         freshIssueCr = 650.0,
         ofsCr = 350.0,
         issueSizeCr = 1000.0,

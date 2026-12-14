@@ -20,6 +20,13 @@ data class SmartAlertPreferencesSnapshot(
     val notifiedDay3ReminderIds: Set<String> = emptySet(),
 )
 
+data class InAppReviewPreferencesSnapshot(
+    val appLaunchCount: Int = 0,
+    val detailOpenCount: Int = 0,
+    val lastReviewPromptAtMs: Long = 0L,
+    val hasTappedRateApp: Boolean = false,
+)
+
 enum class ThemePreference(
     val label: String,
     val subtitle: String,
@@ -54,6 +61,9 @@ data class NewsNotificationPreferencesSnapshot(
     val hasNewsBaseline: Boolean = false,
     val knownNewsIds: Set<String> = emptySet(),
     val unreadNewsIds: Set<String> = emptySet(),
+    val lastNewsNotifiedAtMs: Long = 0L,
+    val newsNotifiedDayKey: String = "",
+    val newsNotifiedCountToday: Int = 0,
 ) {
     companion object {
         val DEFAULT_NEWS_ALERT_CATEGORIES: Set<NewsCategory> = setOf(
@@ -91,6 +101,9 @@ class UserPreferencesRepository(
         val HAS_NEWS_BASELINE = booleanPreferencesKey("has_news_baseline")
         val KNOWN_NEWS_IDS = stringSetPreferencesKey("known_news_ids")
         val UNREAD_NEWS_IDS = stringSetPreferencesKey("unread_news_ids")
+        val LAST_NEWS_NOTIFIED_AT_MS = longPreferencesKey("last_news_notified_at_ms")
+        val NEWS_NOTIFIED_DAY_KEY = stringPreferencesKey("news_notified_day_key")
+        val NEWS_NOTIFIED_COUNT_TODAY = intPreferencesKey("news_notified_count_today")
         val DAY3_REMINDER_IPO_IDS = stringSetPreferencesKey("day3_reminder_ipo_ids")
         val NOTIFIED_DAY3_REMINDER_IDS = stringSetPreferencesKey("notified_day3_reminder_ids")
         val BOOKMARKED_IPO_IDS = stringSetPreferencesKey("bookmarked_ipo_ids")
@@ -98,6 +111,9 @@ class UserPreferencesRepository(
         val BIOMETRIC_LOCK_ENABLED = booleanPreferencesKey("biometric_lock_enabled")
         val LAST_CLOUD_READ_SUCCESS_MS = longPreferencesKey("last_cloud_read_success_ms")
         val LAST_BUNDLE_SUCCESS_AT_MS = longPreferencesKey("last_bundle_success_at_ms")
+        val APP_LAUNCH_COUNT = intPreferencesKey("app_launch_count")
+        val LAST_REVIEW_PROMPT_AT_MS = longPreferencesKey("last_review_prompt_at_ms")
+        val HAS_TAPPED_RATE_APP = booleanPreferencesKey("has_tapped_rate_app")
     }
 
     val themePreference: Flow<ThemePreference> = store.data.map { prefs ->
@@ -205,6 +221,9 @@ class UserPreferencesRepository(
             hasNewsBaseline = prefs[Keys.HAS_NEWS_BASELINE] ?: false,
             knownNewsIds = prefs[Keys.KNOWN_NEWS_IDS] ?: emptySet(),
             unreadNewsIds = prefs[Keys.UNREAD_NEWS_IDS] ?: emptySet(),
+            lastNewsNotifiedAtMs = prefs[Keys.LAST_NEWS_NOTIFIED_AT_MS] ?: 0L,
+            newsNotifiedDayKey = prefs[Keys.NEWS_NOTIFIED_DAY_KEY] ?: "",
+            newsNotifiedCountToday = prefs[Keys.NEWS_NOTIFIED_COUNT_TODAY] ?: 0,
         )
     }
 
@@ -349,11 +368,23 @@ class UserPreferencesRepository(
     suspend fun updateNewsNotificationTracking(
         knownNewsIds: Set<String>,
         unreadNewsIds: Set<String>,
+        lastNewsNotifiedAtMs: Long? = null,
+        newsNotifiedDayKey: String? = null,
+        newsNotifiedCountToday: Int? = null,
     ) {
         store.edit { prefs ->
             prefs[Keys.HAS_NEWS_BASELINE] = true
-            prefs[Keys.KNOWN_NEWS_IDS] = knownNewsIds.take(200).toSet()
+            prefs[Keys.KNOWN_NEWS_IDS] = knownNewsIds.take(300).toSet()
             prefs[Keys.UNREAD_NEWS_IDS] = unreadNewsIds.take(50).toSet()
+            if (lastNewsNotifiedAtMs != null) {
+                prefs[Keys.LAST_NEWS_NOTIFIED_AT_MS] = lastNewsNotifiedAtMs
+            }
+            if (newsNotifiedDayKey != null) {
+                prefs[Keys.NEWS_NOTIFIED_DAY_KEY] = newsNotifiedDayKey
+            }
+            if (newsNotifiedCountToday != null) {
+                prefs[Keys.NEWS_NOTIFIED_COUNT_TODAY] = newsNotifiedCountToday
+            }
         }
     }
 
@@ -376,6 +407,38 @@ class UserPreferencesRepository(
             prefs[Keys.DETAIL_OPENS] = newCount
         }
         return newCount
+    }
+
+    suspend fun incrementAppLaunchCount(): Int {
+        var newCount = 0
+        store.edit { prefs ->
+            newCount = (prefs[Keys.APP_LAUNCH_COUNT] ?: 0) + 1
+            prefs[Keys.APP_LAUNCH_COUNT] = newCount
+        }
+        return newCount
+    }
+
+    suspend fun getInAppReviewSnapshot(): InAppReviewPreferencesSnapshot {
+        val prefs = store.data.first()
+        return InAppReviewPreferencesSnapshot(
+            appLaunchCount = prefs[Keys.APP_LAUNCH_COUNT] ?: 0,
+            detailOpenCount = prefs[Keys.DETAIL_OPENS] ?: 0,
+            lastReviewPromptAtMs = prefs[Keys.LAST_REVIEW_PROMPT_AT_MS] ?: 0L,
+            hasTappedRateApp = prefs[Keys.HAS_TAPPED_RATE_APP] ?: false,
+        )
+    }
+
+    suspend fun recordReviewPromptAttempt(nowMs: Long = System.currentTimeMillis()) {
+        store.edit { prefs ->
+            prefs[Keys.LAST_REVIEW_PROMPT_AT_MS] = nowMs
+        }
+    }
+
+    suspend fun recordManualRateAppTap(nowMs: Long = System.currentTimeMillis()) {
+        store.edit { prefs ->
+            prefs[Keys.HAS_TAPPED_RATE_APP] = true
+            prefs[Keys.LAST_REVIEW_PROMPT_AT_MS] = nowMs
+        }
     }
 
     private fun parseNewsCategories(raw: Set<String>?): Set<NewsCategory> {

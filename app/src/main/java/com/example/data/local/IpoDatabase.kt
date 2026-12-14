@@ -22,7 +22,7 @@ import com.example.security.CryptoBox
         UsIpoEntity::class,
         CachedAdminOverrideEntity::class,
     ],
-    version = 11,
+    version = 13,
     exportSchema = false,
 )
 @TypeConverters(IpoTypeConverters::class)
@@ -431,6 +431,20 @@ abstract class IpoDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_11_12: Migration = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `admin_ipo_overrides` ADD COLUMN `objectsOfIssueJson` TEXT")
+                db.execSQL("ALTER TABLE `admin_ipo_overrides` ADD COLUMN `valuationJson` TEXT")
+                db.execSQL("ALTER TABLE `admin_ipo_overrides` ADD COLUMN `financialYearsJson` TEXT")
+            }
+        }
+
+        val MIGRATION_12_13: Migration = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `admin_ipo_overrides` ADD COLUMN `listingPrice` REAL")
+            }
+        }
+
         fun getInstance(context: Context): IpoDatabase {
             return INSTANCE ?: synchronized(this) {
                 // private_user_profiles and allotment_watches hold user data and must never be dropped
@@ -448,6 +462,8 @@ abstract class IpoDatabase : RoomDatabase() {
                         MIGRATION_8_9,
                         MIGRATION_9_10,
                         MIGRATION_10_11,
+                        MIGRATION_11_12,
+                        MIGRATION_12_13,
                     )
                     .fallbackToDestructiveMigrationFrom(true, 1, 2, 3)
                     .build()

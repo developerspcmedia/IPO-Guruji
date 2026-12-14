@@ -44,6 +44,7 @@ class RegistrarDisplayAndLinkTest {
             registrarName = registrarName,
             registrarUrl = registrarUrl,
             allotmentDate = "04 Dec 2026",
+            listingDate = "28 Dec 2034",
         )
 
     @Test

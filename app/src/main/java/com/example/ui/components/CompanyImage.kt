@@ -65,12 +65,19 @@ object IpoImageLoader {
 
     private fun build(appContext: Context): ImageLoader {
         val okHttpClient = OkHttpClient.Builder()
+            .followRedirects(true)
+            .followSslRedirects(true)
             .addInterceptor { chain ->
-                val request = chain.request().newBuilder()
-                    .header(
-                        "User-Agent",
-                        "IPOGuruji/1.0 (https://ipoguruji.app; developers.pcmedia@gmail.com)",
-                    )
+                val original = chain.request()
+                val host = original.url.host.lowercase()
+                val userAgent = if (host.contains("wikimedia.org") || host.contains("wikipedia.org")) {
+                    "IPOGuruji/1.0 (https://ipoguruji.app; developers.pcmedia@gmail.com)"
+                } else {
+                    "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+                }
+                val request = original.newBuilder()
+                    .header("User-Agent", userAgent)
+                    .header("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
                     .build()
                 chain.proceed(request)
             }

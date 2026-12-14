@@ -295,7 +295,7 @@ class UsIpoRemoteDataSource(
                 dealId = "sec_${accessionNo.ifBlank { dedupeKey }}",
                 symbol = extractedSymbol,
                 companyName = companyName,
-                exchange = "US Market",
+                exchange = "USA Market",
                 status = UsIpoStatus.FILED,
                 priceRange = "TBD",
                 sharesOffered = "See $formType",

@@ -44,6 +44,7 @@ import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.RocketLaunch
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AdminPanelSettings
@@ -73,12 +74,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.rounded.Person
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.firebase.AdminAuthSession
 import com.example.data.model.InvestorCategory
@@ -104,6 +107,7 @@ enum class DrawerMenuItemId {
     SETTINGS,
     CONTACT_US,
     SHARE_FRIENDS,
+    RATE_APP,
     PRIVACY_POLICY,
     TERMS_CONDITIONS,
     EXIT_APP,
@@ -127,6 +131,7 @@ fun AppNavigationDrawerSheet(
     onOpenAdminDashboard: () -> Unit = { onSelectItem(DrawerMenuItemId.ADMIN_DASHBOARD) },
     onAdminGoogleSignIn: () -> Unit = {},
     onAdminSignOut: () -> Unit = {},
+    appVersionName: String = BuildConfig.VERSION_NAME,
     modifier: Modifier = Modifier,
 ) {
     val marketColors = LocalMarketColors.current
@@ -304,6 +309,13 @@ fun AppNavigationDrawerSheet(
                 onClick = { onSelectItem(DrawerMenuItemId.SHARE_FRIENDS) },
             )
             DrawerMenuRow(
+                icon = Icons.Outlined.StarOutline,
+                label = stringResource(R.string.drawer_item_rate_app),
+                selected = false,
+                testTag = "drawer_item_rate_app",
+                onClick = { onSelectItem(DrawerMenuItemId.RATE_APP) },
+            )
+            DrawerMenuRow(
                 icon = Icons.Outlined.VerifiedUser,
                 label = "Privacy Policy",
                 selected = activeItem == DrawerMenuItemId.PRIVACY_POLICY,
@@ -333,7 +345,35 @@ fun AppNavigationDrawerSheet(
                 testTag = "drawer_item_exit_app",
                 onClick = { onSelectItem(DrawerMenuItemId.EXIT_APP) },
             )
+
+            DrawerVersionFooter(versionName = appVersionName)
         }
+    }
+}
+
+@Composable
+private fun DrawerVersionFooter(versionName: String) {
+    val cleanVersion = versionName.trim()
+    if (cleanVersion.isEmpty()) return
+    val marketColors = LocalMarketColors.current
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 14.dp, bottom = 4.dp, start = 20.dp, end = 20.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = stringResource(R.string.drawer_app_version, cleanVersion),
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontFeatureSettings = "tnum",
+                letterSpacing = 0.3.sp,
+            ),
+            color = marketColors.mutedText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag("drawer_app_version_footer"),
+        )
     }
 }
 

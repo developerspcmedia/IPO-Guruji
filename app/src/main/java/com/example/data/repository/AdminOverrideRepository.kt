@@ -367,12 +367,73 @@ class AdminOverrideRepository(
             if (issueCr < 0.0 || issueCr > 10_000_000.0) {
                 return "Issue size must be 0 Cr or greater."
             }
+            override.listingPrice?.let { lp ->
+                if (!lp.isFinite() || lp < 0.0 || lp > 1_000_000.0) {
+                    return "Listing price must be between ₹0 and ₹10,00,000."
+                }
+            }
             val regUrl = override.registrarUrl?.trim().orEmpty()
             if (regUrl.isNotEmpty() && (regUrl.length > 300 || !VALID_URL_REGEX.matches(regUrl))) {
                 return "Registrar URL must start with https:// or http:// (max 300 chars)."
             }
             if ((override.overview?.length ?: 0) > 2000) {
                 return "Overview cannot exceed 2000 characters."
+            }
+            override.objectsOfIssue?.let { objects ->
+                if (objects.size > 10) {
+                    return "Issue objectives cannot exceed 10 items."
+                }
+                if (objects.any { it.trim().length > 240 }) {
+                    return "Each issue objective must be 240 characters or fewer."
+                }
+            }
+            override.valuation?.let { v ->
+                if (!v.eps.isFinite() || v.eps < -100_000.0 || v.eps > 100_000.0) {
+                    return "EPS must be between -100,000 and 100,000."
+                }
+                if (!v.peRatio.isFinite() || v.peRatio < -100_000.0 || v.peRatio > 100_000.0) {
+                    return "P/E ratio must be between -100,000 and 100,000."
+                }
+                if (!v.ronwPercent.isFinite() || v.ronwPercent < -10_000.0 || v.ronwPercent > 10_000.0) {
+                    return "RoNW % must be between -10,000% and 10,000%."
+                }
+                if (!v.roePercent.isFinite() || v.roePercent < -10_000.0 || v.roePercent > 10_000.0) {
+                    return "ROE % must be between -10,000% and 10,000%."
+                }
+                if (!v.debtToEquity.isFinite() || v.debtToEquity < -1_000.0 || v.debtToEquity > 10_000.0) {
+                    return "Debt/Equity ratio must be between -1,000 and 10,000."
+                }
+                if (!v.navPerShare.isFinite() || v.navPerShare < -100_000.0 || v.navPerShare > 1_000_000.0) {
+                    return "NAV / Share must be between -100,000 and 1,000,000."
+                }
+                if (!v.priceToBook.isFinite() || v.priceToBook < -10_000.0 || v.priceToBook > 10_000.0) {
+                    return "Price / Book ratio must be between -10,000 and 10,000."
+                }
+                if (!v.marketCapCr.isFinite() || v.marketCapCr < 0.0 || v.marketCapCr > 100_000_000.0) {
+                    return "Implied Market Cap must be 0 Cr or greater."
+                }
+            }
+            override.financialYears?.let { rows ->
+                if (rows.size > 6) {
+                    return "Financial report cannot exceed 6 fiscal years."
+                }
+                for (row in rows) {
+                    val fy = row.fiscalYear.trim()
+                    if (fy.isEmpty() || fy.length > 32) {
+                        return "Each financial report row needs a fiscal year label (1–32 characters)."
+                    }
+                    val values = listOf(
+                        row.assetsCr,
+                        row.revenueCr,
+                        row.ebitdaCr,
+                        row.patCr,
+                        row.netWorthCr,
+                        row.totalDebtCr,
+                    )
+                    if (values.any { !it.isFinite() || it < -100_000_000.0 || it > 100_000_000.0 }) {
+                        return "Financial values for $fy must be valid numbers within ±100,000,000 Cr."
+                    }
+                }
             }
             if ((override.adminNote?.length ?: 0) > 400) {
                 return "Admin note cannot exceed 400 characters."

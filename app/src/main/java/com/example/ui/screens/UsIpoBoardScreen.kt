@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,6 +61,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -86,6 +89,7 @@ import com.example.ui.theme.LocalMarketColors
 import com.example.ui.theme.MonoNumericStyle
 import com.example.ui.viewmodel.UsIpoUiState
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UsIpoBoardScreen(
     uiState: UsIpoUiState,
@@ -126,7 +130,9 @@ fun UsIpoBoardScreen(
         label = "us_sync_rotation",
     )
 
-    Box(
+    PullToRefreshBox(
+        isRefreshing = uiState.isRefreshing && uiState.allUsIpos.isNotEmpty(),
+        onRefresh = onRefresh,
         modifier = modifier
             .fillMaxSize()
             .testTag("us_ipo_board_screen"),
@@ -135,7 +141,8 @@ fun UsIpoBoardScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 720.dp),
+                .widthIn(max = 720.dp)
+                .testTag("us_ipo_list"),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -222,7 +229,7 @@ fun UsIpoBoardScreen(
                         GlassCircleIconButton(
                             onClick = { onToggleSearch(!uiState.isSearchActive) },
                             icon = if (uiState.isSearchActive) Icons.Rounded.Close else Icons.Rounded.Search,
-                            contentDescription = if (uiState.isSearchActive) "Close US IPO search" else "Search USA IPOs",
+                            contentDescription = if (uiState.isSearchActive) "Close USA IPO search" else "Search USA IPOs",
                             active = uiState.isSearchActive,
                             modifier = Modifier.testTag("us_board_search_button"),
                         )
@@ -250,8 +257,10 @@ fun UsIpoBoardScreen(
                             .testTag("us_board_search_input"),
                         placeholder = {
                             Text(
-                                text = "Search ticker, company, or exchange...",
+                                text = "Search all USA IPOs by ticker, company, or exchange...",
                                 style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         },
                         leadingIcon = {
@@ -283,28 +292,36 @@ fun UsIpoBoardScreen(
                 }
             }
 
-            // US Market Pulse Summary Card
+            // USA Market Pulse Summary Card (tappable KPI tiles switch status tabs)
             item(key = "us_pulse_card") {
                 UsMarketPulseCard(
+                    selectedStatus = uiState.selectedStatus,
+                    isCrossTabSearchActive = uiState.isCrossTabSearchActive,
                     upcomingCount = uiState.upcomingCount,
                     pricedCount = uiState.pricedCount,
                     filedCount = uiState.filedCount,
                     lastSyncedLabel = uiState.lastSyncedLabel,
                     sourcesLabel = uiState.activeSourcesLabel,
                     isRefreshing = uiState.isRefreshing,
+                    onSelectStatus = onSelectStatus,
                     onRefresh = onRefresh,
                 )
             }
 
-            // 3-Segment Status Pill Bar (Upcoming / Priced / Filed)
+            // 3-Segment Status Pill Bar (Upcoming / Priced / Filings) or Cross-Tab Search Strip
             item(key = "us_status_tabs") {
-                UsStatusSegmentedBar(
-                    selectedStatus = uiState.selectedStatus,
-                    upcomingCount = uiState.upcomingCount,
-                    pricedCount = uiState.pricedCount,
-                    filedCount = uiState.filedCount,
-                    onSelectStatus = onSelectStatus,
-                )
+                if (uiState.isCrossTabSearchActive) {
+                    UsCrossTabSearchStrip(
+                        query = uiState.searchQuery.trim(),
+                        matchCount = uiState.filteredUsIpos.size,
+                        onClearSearch = { onSearchQueryChange("") },
+                    )
+                } else {
+                    UsStatusSegmentedBar(
+                        selectedStatus = uiState.selectedStatus,
+                        onSelectStatus = onSelectStatus,
+                    )
+                }
             }
 
             // Non-blocking error recovery banner
@@ -474,12 +491,15 @@ fun UsIpoBoardScreen(
 
 @Composable
 private fun UsMarketPulseCard(
+    selectedStatus: UsIpoStatus,
+    isCrossTabSearchActive: Boolean,
     upcomingCount: Int,
     pricedCount: Int,
     filedCount: Int,
     lastSyncedLabel: String,
     sourcesLabel: String,
     isRefreshing: Boolean,
+    onSelectStatus: (UsIpoStatus) -> Unit,
     onRefresh: () -> Unit,
 ) {
     val glass = LocalGlassStyle.current
@@ -556,25 +576,37 @@ private fun UsMarketPulseCard(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             UsPulseStatTile(
-                label = "Upcoming",
+                label = UsIpoStatus.UPCOMING.label,
                 count = upcomingCount,
                 accentColor = MaterialTheme.colorScheme.primary,
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.weight(1f),
+                selected = !isCrossTabSearchActive && selectedStatus == UsIpoStatus.UPCOMING,
+                onClick = { onSelectStatus(UsIpoStatus.UPCOMING) },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("us_kpi_tile_upcoming"),
             )
             UsPulseStatTile(
-                label = "Priced",
+                label = UsIpoStatus.PRICED.label,
                 count = pricedCount,
                 accentColor = marketColors.bullish,
                 containerColor = marketColors.bullishContainer,
-                modifier = Modifier.weight(1f),
+                selected = !isCrossTabSearchActive && selectedStatus == UsIpoStatus.PRICED,
+                onClick = { onSelectStatus(UsIpoStatus.PRICED) },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("us_kpi_tile_priced"),
             )
             UsPulseStatTile(
-                label = "Filed S-1",
+                label = UsIpoStatus.FILED.label,
                 count = filedCount,
                 accentColor = marketColors.smeBadge,
                 containerColor = marketColors.smeContainer,
-                modifier = Modifier.weight(1f),
+                selected = !isCrossTabSearchActive && selectedStatus == UsIpoStatus.FILED,
+                onClick = { onSelectStatus(UsIpoStatus.FILED) },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("us_kpi_tile_filed"),
             )
         }
     }
@@ -586,12 +618,28 @@ private fun UsPulseStatTile(
     count: Int,
     accentColor: Color,
     containerColor: Color,
+    selected: Boolean,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val tileShape = RoundedCornerShape(14.dp)
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .minimumInteractiveComponentSize()
+            .clip(tileShape)
             .background(containerColor)
+            .then(
+                if (selected) {
+                    Modifier.border(
+                        width = 1.5.dp,
+                        color = accentColor.copy(alpha = 0.85f),
+                        shape = tileShape,
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -605,8 +653,10 @@ private fun UsPulseStatTile(
         )
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            ),
+            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -614,11 +664,52 @@ private fun UsPulseStatTile(
 }
 
 @Composable
+private fun UsCrossTabSearchStrip(
+    query: String,
+    matchCount: Int,
+    onClearSearch: () -> Unit,
+) {
+    val glass = LocalGlassStyle.current
+    val marketColors = LocalMarketColors.current
+    val matchLabel = if (matchCount == 1) "1 match" else "$matchCount matches"
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glassPanel(
+                glass = glass,
+                shape = RoundedCornerShape(16.dp),
+                fillColor = glass.pillFill,
+            )
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .testTag("us_cross_tab_search_banner"),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "$matchLabel across Upcoming, Priced & Filings for \"$query\"",
+            style = MaterialTheme.typography.labelMedium,
+            color = marketColors.mutedText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = "Clear",
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClick = onClearSearch)
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+        )
+    }
+}
+
+@Composable
 private fun UsStatusSegmentedBar(
     selectedStatus: UsIpoStatus,
-    upcomingCount: Int,
-    pricedCount: Int,
-    filedCount: Int,
     onSelectStatus: (UsIpoStatus) -> Unit,
 ) {
     val glass = LocalGlassStyle.current
@@ -635,11 +726,11 @@ private fun UsStatusSegmentedBar(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         val entries = listOf(
-            Triple(UsIpoStatus.UPCOMING, upcomingCount, "us_status_tab_upcoming"),
-            Triple(UsIpoStatus.PRICED, pricedCount, "us_status_tab_priced"),
-            Triple(UsIpoStatus.FILED, filedCount, "us_status_tab_filed"),
+            UsIpoStatus.UPCOMING to "us_status_tab_upcoming",
+            UsIpoStatus.PRICED to "us_status_tab_priced",
+            UsIpoStatus.FILED to "us_status_tab_filed",
         )
-        entries.forEach { (status, count, tag) ->
+        entries.forEach { (status, tag) ->
             val selected = selectedStatus == status
             Box(
                 modifier = Modifier
@@ -660,8 +751,8 @@ private fun UsStatusSegmentedBar(
                     label = "us_tab_label_${status.name}",
                 ) { isSel ->
                     Text(
-                        text = "${status.label} ($count)",
-                        style = MaterialTheme.typography.labelMedium,
+                        text = status.label,
+                        style = MaterialTheme.typography.labelLarge,
                         fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
                         color = if (isSel) {
                             MaterialTheme.colorScheme.onPrimary
@@ -701,26 +792,43 @@ private fun UsIpoCard(
             .testTag("us_ipo_card_${ipo.dealId}"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Header: Ticker badge + Company Name + Status Pill
+        // Header: Ticker or Company Monogram badge + Company Name + Status Pill
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            val badgeShape = RoundedCornerShape(12.dp)
+            val hasTicker = ipo.hasAssignedTicker
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(statusBg)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                    .widthIn(min = 48.dp)
+                    .clip(badgeShape)
+                    .background(
+                        if (hasTicker) statusBg else MaterialTheme.colorScheme.surfaceVariant,
+                    )
+                    .then(
+                        if (!hasTicker) {
+                            Modifier.border(
+                                width = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+                                shape = badgeShape,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                    .testTag("us_ipo_badge_${ipo.dealId}"),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = ipo.displayTicker,
+                    text = ipo.badgeSymbolText,
                     style = MonoNumericStyle.copy(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                     ),
-                    color = statusColor,
+                    color = if (hasTicker) statusColor else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                 )
             }
@@ -747,7 +855,7 @@ private fun UsIpoCard(
                             .padding(horizontal = 8.dp, vertical = 2.dp),
                     ) {
                         Text(
-                            text = ipo.status.label.uppercase(),
+                            text = ipo.status.badgeLabel.uppercase(),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
@@ -791,7 +899,7 @@ private fun UsIpoCard(
 
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = "Open US IPO details",
+                contentDescription = "Open USA IPO details",
                 tint = marketColors.mutedText,
                 modifier = Modifier
                     .padding(top = 4.dp)
@@ -826,7 +934,7 @@ private fun UsIpoCard(
             )
         }
 
-        // Subtle Footer: Shares Offered + S-1 Link Hint
+        // Subtle Footer: Shares Offered + Dynamic Filing / Deal Action Hint
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -851,7 +959,7 @@ private fun UsIpoCard(
                     modifier = Modifier.size(14.dp),
                 )
                 Text(
-                    text = "Deal & S-1",
+                    text = ipo.cardFooterActionLabel,
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -930,18 +1038,18 @@ private fun UsEmptyCategoryCard(
         }
         Text(
             text = if (hasSearchQuery) {
-                "No matching ${selectedStatus.label} USA IPOs"
+                "No matching USA IPOs found"
             } else {
-                "No ${selectedStatus.label} USA IPOs scheduled right now"
+                "No ${selectedStatus.label} USA IPOs right now"
             },
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
             text = if (hasSearchQuery) {
-                "Try a different ticker symbol, company name, or switch status tabs."
+                "Try a different ticker symbol, company name, exchange, or SEC form type."
             } else {
-                "US IPO pricing calendars update weekly as underwriters set dates on Nasdaq and NYSE."
+                "USA IPO pricing calendars update weekly as underwriters set dates on Nasdaq and NYSE."
             },
             style = MaterialTheme.typography.bodySmall,
             color = marketColors.mutedText,
@@ -964,7 +1072,7 @@ private fun UsEmptyCategoryCard(
                     }
                 } else if (selectedStatus != UsIpoStatus.FILED && filedCount > 0) {
                     Button(onClick = { onSelectStatus(UsIpoStatus.FILED) }) {
-                        Text("View Filed ($filedCount)")
+                        Text("View Filings ($filedCount)")
                     }
                 } else if (selectedStatus != UsIpoStatus.UPCOMING && upcomingCount > 0) {
                     Button(onClick = { onSelectStatus(UsIpoStatus.UPCOMING) }) {

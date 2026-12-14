@@ -97,6 +97,10 @@ fun IpoCard(
     )
     val isClosedPreListing = !isListed && (isAllotmentPhase || (!isBiddingOpen && ipo.status == IpoStatus.CLOSED))
     val isLiveNow = !isListed && !isClosedPreListing && (isBiddingOpen || ipo.status == IpoStatus.LIVE)
+    val highlightOpenPhaseDates = isIpoDateHighlightActive(
+        ipo = ipo,
+        isListedTab = isListedTab,
+    )
 
     val startDateDisplay = formatSingleCardDate(ipo.openDate)
     val closeDateDisplay = formatSingleCardDate(ipo.closeDate)
@@ -178,6 +182,7 @@ fun IpoCard(
                 ipo = ipo,
                 startDateLabel = startDateDisplay,
                 closeDateLabel = closeDateDisplay,
+                highlightOpenPhaseDates = highlightOpenPhaseDates,
                 primaryMetricLabel = primaryMetricLabel,
                 primaryMetricValue = primaryMetricValue,
                 primaryMetricTint = primaryMetricTint,
@@ -309,7 +314,10 @@ fun IpoCard(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Row 2: Highlighted Start Date (Green Box) & Close Date (Red Box)
+                // Row 2: Start Date & Close Date (Green/Red ONLY for Open-phase IPOs; simple neutral/whitish for Allotment, Closed & Upcoming)
+                val neutralDateDotColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                val neutralDateLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
+                val neutralDateValueColor = MaterialTheme.colorScheme.onSurface
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -317,8 +325,15 @@ fun IpoCard(
                     DateHighlightBox(
                         label = "Start Date",
                         dateValue = startDateDisplay,
-                        accentColor = marketColors.bullish,
-                        containerColor = marketColors.bullishContainer,
+                        accentColor = if (highlightOpenPhaseDates) marketColors.bullish else neutralDateDotColor,
+                        containerColor = if (highlightOpenPhaseDates) marketColors.bullishContainer else neutralSubtleSurface,
+                        labelColor = if (highlightOpenPhaseDates) marketColors.bullish else neutralDateLabelColor,
+                        valueColor = if (highlightOpenPhaseDates) marketColors.bullish else neutralDateValueColor,
+                        borderColor = if (highlightOpenPhaseDates) {
+                            marketColors.bullish.copy(alpha = 0.34f)
+                        } else {
+                            marketColors.border
+                        },
                         modifier = Modifier
                             .weight(1f)
                             .testTag("start_date_box_${ipo.id}"),
@@ -326,8 +341,15 @@ fun IpoCard(
                     DateHighlightBox(
                         label = urgencyBadgeLabel ?: "Close Date",
                         dateValue = closeDateDisplay,
-                        accentColor = marketColors.bearish,
-                        containerColor = marketColors.bearishContainer,
+                        accentColor = if (highlightOpenPhaseDates) marketColors.bearish else neutralDateDotColor,
+                        containerColor = if (highlightOpenPhaseDates) marketColors.bearishContainer else neutralSubtleSurface,
+                        labelColor = if (highlightOpenPhaseDates) marketColors.bearish else neutralDateLabelColor,
+                        valueColor = if (highlightOpenPhaseDates) marketColors.bearish else neutralDateValueColor,
+                        borderColor = if (highlightOpenPhaseDates) {
+                            marketColors.bearish.copy(alpha = 0.34f)
+                        } else {
+                            marketColors.border
+                        },
                         modifier = Modifier
                             .weight(1f)
                             .testTag("close_date_box_${ipo.id}"),
@@ -590,12 +612,15 @@ private fun DateHighlightBox(
     accentColor: Color,
     containerColor: Color,
     modifier: Modifier = Modifier,
+    labelColor: Color = accentColor,
+    valueColor: Color = accentColor,
+    borderColor: Color = accentColor.copy(alpha = 0.34f),
 ) {
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(12.dp),
         color = containerColor,
-        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.34f)),
+        border = BorderStroke(1.dp, borderColor),
     ) {
         Column(
             modifier = Modifier
@@ -620,7 +645,7 @@ private fun DateHighlightBox(
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.2.sp,
                     ),
-                    color = accentColor,
+                    color = labelColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -633,12 +658,50 @@ private fun DateHighlightBox(
                     fontWeight = FontWeight.Bold,
                     fontFeatureSettings = "tnum",
                 ),
-                color = accentColor,
+                color = valueColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
     }
+}
+
+/**
+ * Returns true ONLY when the IPO is in the active Open bidding phase (neither Listed, nor
+ * Allotment/Closed pre-listing, nor scheduled to open in the future). Used so Start/Close dates
+ * show Green/Red exclusively for currently Open IPOs and neutral whitish styling otherwise.
+ */
+internal fun isIpoDateHighlightActive(
+    ipo: IpoEntity,
+    isListedTab: Boolean = false,
+    referenceTimeMs: Long = System.currentTimeMillis(),
+): Boolean {
+    val isListed = isListedTab || IpoDateUtils.isListingDateArrived(
+        listingDate = ipo.listingDate,
+        closeDate = ipo.closeDate,
+        status = ipo.status,
+        referenceTimeMs = referenceTimeMs,
+    )
+    if (isListed) return false
+    val isAllotmentPhase = IpoDateUtils.isInAllotmentPhase(
+        closeDate = ipo.closeDate,
+        listingDate = ipo.listingDate,
+        status = ipo.status,
+        referenceTimeMs = referenceTimeMs,
+    )
+    if (isAllotmentPhase) return false
+    val isBiddingOpen = IpoDateUtils.isBiddingOpenToday(
+        openDate = ipo.openDate,
+        closeDate = ipo.closeDate,
+        listingDate = ipo.listingDate,
+        status = ipo.status,
+        referenceTimeMs = referenceTimeMs,
+    )
+    if (isBiddingOpen) return true
+    if (ipo.status != IpoStatus.LIVE) return false
+    val openMs = IpoDateUtils.parseFlexibleDateMs(ipo.openDate, referenceTimeMs)
+    val today = IpoDateUtils.startOfDayMs(referenceTimeMs)
+    return openMs == null || openMs <= today
 }
 
 @Composable
@@ -730,6 +793,7 @@ private fun CompactIpoCardBody(
     ipo: IpoEntity,
     startDateLabel: String,
     closeDateLabel: String,
+    highlightOpenPhaseDates: Boolean,
     primaryMetricLabel: String,
     primaryMetricValue: String,
     primaryMetricTint: Color,
@@ -739,6 +803,9 @@ private fun CompactIpoCardBody(
 ) {
     val marketColors = LocalMarketColors.current
     val glass = LocalGlassStyle.current
+    val neutralSubtleSurface = MaterialTheme.colorScheme.surfaceVariant.copy(
+        alpha = if (glass.isDark) 0.42f else 0.55f,
+    )
 
     Row(
         modifier = Modifier
@@ -783,8 +850,11 @@ private fun CompactIpoCardBody(
             ) {
                 Surface(
                     shape = RoundedCornerShape(6.dp),
-                    color = marketColors.bullishContainer,
-                    border = BorderStroke(0.7.dp, marketColors.bullish.copy(alpha = 0.35f)),
+                    color = if (highlightOpenPhaseDates) marketColors.bullishContainer else neutralSubtleSurface,
+                    border = BorderStroke(
+                        0.7.dp,
+                        if (highlightOpenPhaseDates) marketColors.bullish.copy(alpha = 0.35f) else marketColors.border,
+                    ),
                 ) {
                     Text(
                         text = startDateLabel,
@@ -793,15 +863,18 @@ private fun CompactIpoCardBody(
                             fontWeight = FontWeight.SemiBold,
                             fontFeatureSettings = "tnum",
                         ),
-                        color = marketColors.bullish,
+                        color = if (highlightOpenPhaseDates) marketColors.bullish else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                     )
                 }
                 Surface(
                     shape = RoundedCornerShape(6.dp),
-                    color = marketColors.bearishContainer,
-                    border = BorderStroke(0.7.dp, marketColors.bearish.copy(alpha = 0.35f)),
+                    color = if (highlightOpenPhaseDates) marketColors.bearishContainer else neutralSubtleSurface,
+                    border = BorderStroke(
+                        0.7.dp,
+                        if (highlightOpenPhaseDates) marketColors.bearish.copy(alpha = 0.35f) else marketColors.border,
+                    ),
                 ) {
                     Text(
                         text = closeDateLabel,
@@ -810,7 +883,7 @@ private fun CompactIpoCardBody(
                             fontWeight = FontWeight.SemiBold,
                             fontFeatureSettings = "tnum",
                         ),
-                        color = marketColors.bearish,
+                        color = if (highlightOpenPhaseDates) marketColors.bearish else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                     )

@@ -1,5 +1,6 @@
 package com.example
 
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -39,6 +40,7 @@ import com.example.ui.viewmodel.BoardTimelineTab
 import com.example.ui.viewmodel.DetailTab
 import com.example.ui.viewmodel.IpoBoardUiState
 import com.example.ui.viewmodel.UsIpoUiState
+import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -310,6 +312,270 @@ class UsIpoFeatureTest {
     }
 
     @Test
+    fun `us ipo model helpers compute monograms smart exchange links and dynamic footer labels`() {
+        assertEquals("NC", UsIpoFormatters.buildCompanyMonogram("Nordic Cloud Corp"))
+        assertEquals("KL", UsIpoFormatters.buildCompanyMonogram("Klarna Group plc"))
+        assertEquals("ST", UsIpoFormatters.buildCompanyMonogram("Stripe"))
+        assertEquals("US", UsIpoFormatters.buildCompanyMonogram("   "))
+
+        val nyseLink = UsIpoFormatters.resolveSmartExchangeLink("NYSE", "KLAR")
+        assertEquals("NYSE Page", nyseLink.buttonLabel)
+        assertEquals("https://www.nyse.com/quote/XNYS:KLAR", nyseLink.url)
+
+        val amexLink = UsIpoFormatters.resolveSmartExchangeLink("NYSE American", "ACME")
+        assertEquals("NYSE Page", amexLink.buttonLabel)
+        assertEquals("https://www.nyse.com/quote/XASE:ACME", amexLink.url)
+
+        val nasdaqLink = UsIpoFormatters.resolveSmartExchangeLink("NASDAQ", "CHYM")
+        assertEquals("Nasdaq Page", nasdaqLink.buttonLabel)
+        assertEquals("https://www.nasdaq.com/market-activity/stocks/chym", nasdaqLink.url)
+
+        val otherExchangeLink = UsIpoFormatters.resolveSmartExchangeLink("Cboe", "CBOE")
+        assertEquals("Market Quote", otherExchangeLink.buttonLabel)
+
+        val unassignedLink = UsIpoFormatters.resolveSmartExchangeLink("USA Market", "TBD")
+        assertEquals("IPO Calendar", unassignedLink.buttonLabel)
+        assertEquals("https://www.nasdaq.com/market-activity/ipos", unassignedLink.url)
+
+        assertEquals("Filings", UsIpoStatus.FILED.label)
+        assertEquals("Filed", UsIpoStatus.FILED.badgeLabel)
+        assertEquals("USA Market", UsIpoFormatters.normalizeExchange(""))
+
+        val formEntity = UsIpoEntity(
+            dealId = "us_form",
+            symbol = "",
+            companyName = "Nordic Cloud Corp",
+            exchange = "USA Market",
+            status = UsIpoStatus.FILED,
+            priceRange = "TBD",
+            sharesOffered = "TBD",
+            dealSizeUsd = "TBD",
+            dealSizeNumericUsd = 0.0,
+            eventDate = "20 May 2026",
+            eventDateEpochMs = 1_779_235_200_000L,
+            secFormType = "F-1",
+            secFilingUrl = "",
+            nasdaqUrl = "",
+            sourceLabel = "SEC EDGAR",
+            syncedAtMs = 1_700_000_000_000L,
+        )
+        assertFalse(formEntity.hasAssignedTicker)
+        assertEquals("NC", formEntity.badgeSymbolText)
+        assertEquals("Form F-1", formEntity.cardFooterActionLabel)
+
+        val pricedNoForm = formEntity.copy(status = UsIpoStatus.PRICED, secFormType = "")
+        assertEquals("Deal Overview", pricedNoForm.cardFooterActionLabel)
+    }
+
+    @Test
+    fun `us ipo viewmodel cross-tab search matches deals across all statuses and resets on status switch`() {
+        val dao = InMemoryUsIpoDao()
+        val upcomingDeal = UsIpoEntity(
+            dealId = "us_up_1",
+            symbol = "KLAR",
+            companyName = "Klarna Group plc",
+            exchange = "NYSE",
+            status = UsIpoStatus.UPCOMING,
+            priceRange = "$35.00 - $37.00",
+            sharesOffered = "34,300,000",
+            dealSizeUsd = "$1,269,100,000",
+            dealSizeNumericUsd = 1_269_100_000.0,
+            eventDate = "18 Jun 2026",
+            eventDateEpochMs = 1_781_740_800_000L,
+            secFormType = "F-1",
+            secFilingUrl = "",
+            nasdaqUrl = "",
+            sourceLabel = "Nasdaq • SEC EDGAR",
+            syncedAtMs = 1_700_000_000_000L,
+        )
+        val pricedDeal = upcomingDeal.copy(
+            dealId = "us_pr_1",
+            symbol = "CRCL",
+            companyName = "Circle Internet Group, Inc.",
+            status = UsIpoStatus.PRICED,
+            secFormType = "S-1",
+        )
+        val filedDeal = upcomingDeal.copy(
+            dealId = "us_fi_1",
+            symbol = "",
+            companyName = "Nordic Cloud Corp",
+            exchange = "USA Market",
+            status = UsIpoStatus.FILED,
+            secFormType = "F-1",
+        )
+        kotlinx.coroutines.runBlocking {
+            dao.upsertAll(listOf(upcomingDeal, pricedDeal, filedDeal))
+        }
+
+        val viewModel = com.example.ui.viewmodel.UsIpoViewModel(
+            repository = UsIpoRepository(dao, UsIpoRemoteDataSource(enableNetworkFetch = false)),
+        )
+        composeTestRule.setContent {
+            val state = viewModel.uiState.collectAsState().value
+            androidx.compose.material3.Text(
+                text = "${state.selectedStatus}|${state.searchQuery}|${state.filteredUsIpos.size}",
+            )
+        }
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        composeTestRule.waitForIdle()
+
+        // Initial Upcoming-only emission
+        val initialState = viewModel.uiState.value
+        assertEquals(3, initialState.allUsIpos.size)
+        assertEquals(UsIpoStatus.UPCOMING, initialState.selectedStatus)
+        assertFalse(initialState.isCrossTabSearchActive)
+        assertEquals(listOf("us_up_1"), initialState.filteredUsIpos.map { it.dealId })
+
+        // Search for a PRICED ticker while on Upcoming tab -> returns cross-tab match
+        viewModel.setSearchQuery("CRCL")
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        composeTestRule.waitForIdle()
+        val pricedMatch = viewModel.uiState.value
+        assertEquals("CRCL", pricedMatch.searchQuery)
+        assertTrue(pricedMatch.isCrossTabSearchActive)
+        assertEquals(listOf("us_pr_1"), pricedMatch.filteredUsIpos.map { it.dealId })
+
+        // Search by form type "F-1" -> matches Upcoming before Filings
+        viewModel.setSearchQuery("F-1")
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        composeTestRule.waitForIdle()
+        val formMatches = viewModel.uiState.value
+        assertEquals("F-1", formMatches.searchQuery)
+        assertEquals(listOf("us_up_1", "us_fi_1"), formMatches.filteredUsIpos.map { it.dealId })
+
+        // Selecting a status tab clears search and scopes to that tab
+        viewModel.selectStatus(UsIpoStatus.FILED)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        composeTestRule.waitForIdle()
+        val filedTabState = viewModel.uiState.value
+        assertEquals(UsIpoStatus.FILED, filedTabState.selectedStatus)
+        assertEquals("", filedTabState.searchQuery)
+        assertFalse(filedTabState.isCrossTabSearchActive)
+        assertEquals(listOf("us_fi_1"), filedTabState.filteredUsIpos.map { it.dealId })
+    }
+
+    @Test
+    fun `us ipo board screen supports tappable KPI tiles monogram badges and cross-tab search banner`() {
+        val unassignedFiling = UsIpoEntity(
+            dealId = "sec_nordic",
+            symbol = "",
+            companyName = "Nordic Cloud Corp",
+            exchange = "USA Market",
+            status = UsIpoStatus.FILED,
+            priceRange = "TBD",
+            sharesOffered = "TBD",
+            dealSizeUsd = "TBD",
+            dealSizeNumericUsd = 0.0,
+            eventDate = "20 May 2026",
+            eventDateEpochMs = 1_779_235_200_000L,
+            secFormType = "F-1",
+            secFilingUrl = "https://www.sec.gov/Archives/edgar/data/2011223/000119312526109900/f1doc.htm",
+            nasdaqUrl = "",
+            sourceLabel = "SEC EDGAR",
+            syncedAtMs = 1_700_000_000_000L,
+        )
+
+        var selectedStatus = UsIpoStatus.UPCOMING
+        var searchQuery = "Nordic"
+
+        composeTestRule.setContent {
+            IpoPulseTheme(darkTheme = false) {
+                UsIpoBoardScreen(
+                    uiState = UsIpoUiState(
+                        allUsIpos = listOf(unassignedFiling),
+                        filteredUsIpos = listOf(unassignedFiling),
+                        selectedStatus = selectedStatus,
+                        searchQuery = searchQuery,
+                        isSearchActive = true,
+                        upcomingCount = 2,
+                        pricedCount = 5,
+                        filedCount = 9,
+                        lastSyncedLabel = "10:30 AM",
+                        hasLoadedOnce = true,
+                    ),
+                    onEnsureLoaded = {},
+                    onSelectStatus = { selectedStatus = it },
+                    onSearchQueryChange = { searchQuery = it },
+                    onToggleSearch = {},
+                    onRefresh = {},
+                    onOpenMenu = {},
+                    onUsIpoClick = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Tapping KPI tiles switches status
+        composeTestRule.onNodeWithTag("us_kpi_tile_filed").performClick()
+        assertEquals(UsIpoStatus.FILED, selectedStatus)
+        composeTestRule.onNodeWithTag("us_kpi_tile_priced").performClick()
+        assertEquals(UsIpoStatus.PRICED, selectedStatus)
+
+        // Cross-tab search banner is shown when query is active
+        composeTestRule.onNodeWithTag("us_cross_tab_search_banner").assertIsDisplayed()
+
+        // Scroll to the card and verify unassigned ticker renders monogram "NC" and dynamic "Form F-1" footer label
+        composeTestRule.onNodeWithTag("us_ipo_list")
+            .performScrollToNode(androidx.compose.ui.test.hasTestTag("us_ipo_card_sec_nordic"))
+        composeTestRule.onNodeWithTag("us_ipo_badge_sec_nordic", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("NC", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Form F-1", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `us ipo detail screen displays NYSE Page for NYSE tickers and IPO Calendar for unassigned tickers`() {
+        val nyseDeal = UsIpoEntity(
+            dealId = "nasdaq_klar",
+            symbol = "KLAR",
+            companyName = "Klarna Group plc",
+            exchange = "NYSE",
+            status = UsIpoStatus.UPCOMING,
+            priceRange = "$35.00 - $37.00",
+            sharesOffered = "34,300,000",
+            dealSizeUsd = "$1,269,100,000",
+            dealSizeNumericUsd = 1_269_100_000.0,
+            eventDate = "18 Jun 2026",
+            eventDateEpochMs = 1_781_740_800_000L,
+            secFormType = "F-1",
+            secFilingUrl = "https://www.sec.gov/Archives/edgar/data/123/456/doc.htm",
+            nasdaqUrl = "https://www.nasdaq.com/market-activity/stocks/klar",
+            sourceLabel = "Nasdaq • SEC EDGAR",
+            syncedAtMs = 1_700_000_000_000L,
+        )
+        val unassignedDeal = nyseDeal.copy(
+            dealId = "sec_nordic",
+            symbol = "",
+            companyName = "Nordic Cloud Corp",
+            exchange = "USA Market",
+            status = UsIpoStatus.FILED,
+        )
+        val activeDeal = androidx.compose.runtime.mutableStateOf(nyseDeal)
+
+        composeTestRule.setContent {
+            IpoPulseTheme(darkTheme = false) {
+                UsIpoDetailScreen(
+                    ipo = activeDeal.value,
+                    isLookingUpSecFiling = false,
+                    onEnsureSecFilingResolved = {},
+                    onBack = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("us_detail_list")
+            .performScrollToNode(androidx.compose.ui.test.hasTestTag("us_detail_nasdaq_button"))
+        composeTestRule.onNodeWithText("NYSE Page").assertIsDisplayed()
+
+        // Switch to unassigned ticker deal -> shows IPO Calendar instead of broken stock page
+        activeDeal.value = unassignedDeal
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("us_detail_list")
+            .performScrollToNode(androidx.compose.ui.test.hasTestTag("us_detail_nasdaq_button"))
+        composeTestRule.onNodeWithText("IPO Calendar").assertIsDisplayed()
+    }
+
+    @Test
     fun `us ipo rss parser classifies multi-source US IPO headlines into USA_IPOS category`() {
         val sampleUsRss = """
             <?xml version="1.0" encoding="UTF-8"?>
@@ -558,7 +824,9 @@ class UsIpoFeatureTest {
 
     @Test
     fun `ipo detail screen check allotment floating button opens quick sheet and triggers tracker`() {
-        val crystal = IpoSeedData.createInitialCatalog().first { it.id == "crystal-crop-protection" }
+        val crystal = IpoSeedData.createInitialCatalog()
+            .first { it.id == "crystal-crop-protection" }
+            .copy(listingDate = "28 Dec 2034")
         var trackedIpoId: String? = null
 
         composeTestRule.setContent {
@@ -1210,6 +1478,145 @@ class UsIpoFeatureTest {
         composeTestRule.onNodeWithTag("drawer_open_user_profile_button").assertExists()
         composeTestRule.onNodeWithTag("drawer_open_admin_dashboard_button").assertExists().performClick()
         assertTrue(openedAdmin)
+    }
+
+    @Test
+    fun `navigation drawer displays static installed Play Store version at bottom below Exit App`() {
+        var selectedItem: com.example.ui.components.DrawerMenuItemId? = null
+
+        composeTestRule.setContent {
+            IpoPulseTheme(darkTheme = false) {
+                com.example.ui.components.AppNavigationDrawerSheet(
+                    activeItem = com.example.ui.components.DrawerMenuItemId.HOME,
+                    liveIpoCount = 8,
+                    lastSyncedLabel = "Just now",
+                    drawerWidth = 300.dp,
+                    onSelectItem = { selectedItem = it },
+                    onQuickSyncCatalog = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("drawer_item_exit_app").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("drawer_app_version_footer")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assert(androidx.compose.ui.test.hasText("Version ${BuildConfig.VERSION_NAME}"))
+            .assert(androidx.compose.ui.test.hasNoClickAction())
+        assertEquals(null, selectedItem)
+    }
+
+    @Test
+    fun `in app review eligibility policy enforces engagement milestones cooldown manual tap and overlay guard`() {
+        val nowMs = 1_800_000_000_000L
+        val thirtyDaysMs = com.example.update.InAppReviewEligibilityPolicy.COOLDOWN_MS
+
+        // First launch / insufficient sessions
+        assertFalse(
+            com.example.update.InAppReviewEligibilityPolicy.shouldPromptForReview(
+                snapshot = com.example.data.preferences.InAppReviewPreferencesSnapshot(
+                    appLaunchCount = 2,
+                    detailOpenCount = 10,
+                ),
+                nowMs = nowMs,
+            ),
+        )
+
+        // Sufficient launches, insufficient detail opens
+        assertFalse(
+            com.example.update.InAppReviewEligibilityPolicy.shouldPromptForReview(
+                snapshot = com.example.data.preferences.InAppReviewPreferencesSnapshot(
+                    appLaunchCount = 4,
+                    detailOpenCount = 4,
+                ),
+                nowMs = nowMs,
+            ),
+        )
+
+        // Meets thresholds with no prior prompt -> eligible
+        val eligibleSnapshot = com.example.data.preferences.InAppReviewPreferencesSnapshot(
+            appLaunchCount = 3,
+            detailOpenCount = 5,
+            lastReviewPromptAtMs = 0L,
+            hasTappedRateApp = false,
+        )
+        assertTrue(
+            com.example.update.InAppReviewEligibilityPolicy.shouldPromptForReview(
+                snapshot = eligibleSnapshot,
+                nowMs = nowMs,
+                isOverlayBlocking = false,
+            ),
+        )
+
+        // Blocked while an overlay (e.g. update banner, dialog, or drawer) is visible
+        assertFalse(
+            com.example.update.InAppReviewEligibilityPolicy.shouldPromptForReview(
+                snapshot = eligibleSnapshot,
+                nowMs = nowMs,
+                isOverlayBlocking = true,
+            ),
+        )
+
+        // Inside 30-day cooldown -> suppressed
+        assertFalse(
+            com.example.update.InAppReviewEligibilityPolicy.shouldPromptForReview(
+                snapshot = eligibleSnapshot.copy(lastReviewPromptAtMs = nowMs - (thirtyDaysMs - 60_000L)),
+                nowMs = nowMs,
+            ),
+        )
+
+        // Cooldown elapsed -> eligible again
+        assertTrue(
+            com.example.update.InAppReviewEligibilityPolicy.shouldPromptForReview(
+                snapshot = eligibleSnapshot.copy(lastReviewPromptAtMs = nowMs - thirtyDaysMs),
+                nowMs = nowMs,
+            ),
+        )
+
+        // User already tapped Rate Us on Play Store manually -> never nag automatically
+        assertFalse(
+            com.example.update.InAppReviewEligibilityPolicy.shouldPromptForReview(
+                snapshot = eligibleSnapshot.copy(hasTappedRateApp = true),
+                nowMs = nowMs,
+            ),
+        )
+
+        // Verify Play Store URIs use the app's exact package ID
+        assertEquals(
+            "market://details?id=${BuildConfig.APPLICATION_ID}",
+            com.example.update.PlayStoreRatingHelper.buildMarketUri().toString(),
+        )
+        assertEquals(
+            "https://play.google.com/store/apps/details?id=${BuildConfig.APPLICATION_ID}",
+            com.example.update.PlayStoreRatingHelper.buildWebStoreUri().toString(),
+        )
+    }
+
+    @Test
+    fun `navigation drawer renders Rate Us on Play Store item and triggers RATE_APP callback`() {
+        var selectedItem: com.example.ui.components.DrawerMenuItemId? = null
+
+        composeTestRule.setContent {
+            IpoPulseTheme(darkTheme = true) {
+                com.example.ui.components.AppNavigationDrawerSheet(
+                    activeItem = com.example.ui.components.DrawerMenuItemId.HOME,
+                    liveIpoCount = 8,
+                    lastSyncedLabel = "Just now",
+                    drawerWidth = 300.dp,
+                    onSelectItem = { selectedItem = it },
+                    onQuickSyncCatalog = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("drawer_item_rate_app")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assert(androidx.compose.ui.test.hasText("Rate Us on Play Store"))
+            .performClick()
+        assertEquals(com.example.ui.components.DrawerMenuItemId.RATE_APP, selectedItem)
     }
 
     @Test

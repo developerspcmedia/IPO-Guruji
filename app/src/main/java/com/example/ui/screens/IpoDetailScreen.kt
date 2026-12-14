@@ -72,11 +72,13 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
+import com.example.R
 import com.example.ads.AdBannerSlot
 import com.example.ads.BannerAdPlacement
 import com.example.data.model.BoardType
@@ -121,6 +123,7 @@ fun IpoDetailScreen(
     aiState: IpoAiUiState = IpoAiUiState.Idle,
     onAskIpoAi: (String?) -> Unit = {},
     onClearAiResponse: () -> Unit = {},
+    nowMs: Long = System.currentTimeMillis(),
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -144,6 +147,13 @@ fun IpoDetailScreen(
     }
 
     val hasHttpsRegistrarUrl = ipo != null && isValidHttpsRegistrarUrl(ipo.registrarUrl)
+    val isListingDateArrived = ipo != null && IpoDateUtils.isListingDateArrived(
+        listingDate = ipo.listingDate,
+        closeDate = ipo.closeDate,
+        status = ipo.status,
+        referenceTimeMs = nowMs,
+    )
+    val showCheckAllotmentAction = ipo != null && hasHttpsRegistrarUrl && !isListingDateArrived
 
     val openAllotmentPortal: () -> Unit = {
         ipo?.let { target ->
@@ -248,11 +258,12 @@ fun IpoDetailScreen(
             )
         },
         floatingActionButton = {
-            if (ipo != null && hasHttpsRegistrarUrl) {
+            if (ipo != null && hasHttpsRegistrarUrl && !isListingDateArrived) {
                 val isAllotmentPhase = IpoDateUtils.isInAllotmentPhase(
                     closeDate = ipo.closeDate,
                     listingDate = ipo.listingDate,
                     status = ipo.status,
+                    referenceTimeMs = nowMs,
                 )
                 ExtendedFloatingActionButton(
                     onClick = { showCheckAllotmentSheet = true },
@@ -377,7 +388,7 @@ fun IpoDetailScreen(
                     start = 16.dp,
                     end = 16.dp,
                     top = 16.dp,
-                    bottom = bottomFabClearanceDp,
+                    bottom = if (showCheckAllotmentAction) bottomFabClearanceDp else 16.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
@@ -389,6 +400,7 @@ fun IpoDetailScreen(
                         onRefresh = onRefresh,
                         onShareIpo = { showShareSheet = true },
                         onVerifyOnline = openVerifyExchangeWeb,
+                        nowMs = nowMs,
                     )
                 }
 
@@ -404,7 +416,7 @@ fun IpoDetailScreen(
 
                 // 2. IPO Schedule Dates right at the beginning (Open -> Close -> Allotment -> Listing)
                 item(key = "ipo_schedule_top") {
-                    IpoScheduleTimelineCard(ipo = ipo)
+                    IpoScheduleTimelineCard(ipo = ipo, nowMs = nowMs)
                 }
 
                 // 2. Detail Section Filter Tabs (directly below IPO Schedule)
@@ -455,13 +467,15 @@ fun IpoDetailScreen(
                                 )
                             }
                         }
-                        item(key = "offer_documents") {
-                            OfferDocumentsCard(
-                                ipo = ipo,
-                                onOpenUrl = { url ->
-                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                                },
-                            )
+                        if (!isListingDateArrived) {
+                            item(key = "offer_documents") {
+                                OfferDocumentsCard(
+                                    ipo = ipo,
+                                    onOpenUrl = { url ->
+                                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                    },
+                                )
+                            }
                         }
                         if (BuildConfig.AI_SUMMARY_ENABLED) {
                             item(key = "ai_ipo_analyst") {
@@ -514,6 +528,7 @@ fun IpoDetailScreen(
                             RegistrarContactDetailsCard(
                                 ipo = ipo,
                                 onOpenAllotmentPortal = openAllotmentPortal,
+                                isListed = isListingDateArrived,
                             )
                         }
                         item(key = "disclaimer") {
@@ -580,6 +595,7 @@ fun IpoDetailScreen(
                             RegistrarContactDetailsCard(
                                 ipo = ipo,
                                 onOpenAllotmentPortal = openAllotmentPortal,
+                                isListed = isListingDateArrived,
                             )
                         }
                         item(key = "disclaimer") {
@@ -658,17 +674,14 @@ fun IpoDetailScreen(
         )
     }
 
-    if (showCheckAllotmentSheet && ipo != null && hasHttpsRegistrarUrl) {
+    if (showCheckAllotmentSheet && ipo != null && hasHttpsRegistrarUrl && !isListingDateArrived) {
         val isAllotmentPhase = IpoDateUtils.isInAllotmentPhase(
             closeDate = ipo.closeDate,
             listingDate = ipo.listingDate,
             status = ipo.status,
+            referenceTimeMs = nowMs,
         )
-        val isListed = IpoDateUtils.isListingDateArrived(
-            listingDate = ipo.listingDate,
-            closeDate = ipo.closeDate,
-            status = ipo.status,
-        )
+        val isListed = isListingDateArrived
         val phaseNote = when {
             isAllotmentPhase -> "Allotment Phase • Expected on ${ipo.allotmentDate}"
             isListed -> "Allotment Finalized • Listed on ${ipo.listingDate}"
@@ -1275,15 +1288,44 @@ private fun LotCalculatorCard(
     }
 }
 
+private val OVERVIEW_NSE_WORD_REGEX = Regex("""\bNSE\b""", RegexOption.IGNORE_CASE)
+
+internal fun resolveBusinessOverviewDisplayText(rawOverview: String): String? {
+    val trimmed = rawOverview.trim()
+    if (trimmed.isBlank()) return null
+    if (trimmed.contains("tracked via", ignoreCase = true)) return null
+    if (trimmed.contains("investorgain", ignoreCase = true)) return null
+    if (OVERVIEW_NSE_WORD_REGEX.containsMatchIn(trimmed)) return null
+    return trimmed
+}
+
 @Composable
-private fun CompanyOverviewCard(ipo: IpoEntity) {
-    SectionCard(title = "Business Overview & Objects") {
+internal fun CompanyOverviewCard(ipo: IpoEntity) {
+    val resolvedOverview = remember(ipo.overview) {
+        resolveBusinessOverviewDisplayText(ipo.overview)
+    }
+    val visibleObjects = remember(ipo.objectsOfIssue) {
+        ipo.objectsOfIssue.mapNotNull { resolveBusinessOverviewDisplayText(it) }
+    }
+    SectionCard(
+        title = "Business Overview & Objects",
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("business_overview_card"),
+    ) {
+        val overviewText = resolvedOverview ?: stringResource(R.string.business_overview_unavailable)
+        val overviewColor = if (resolvedOverview != null) {
+            MaterialTheme.colorScheme.onSurface
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        }
         Text(
-            text = ipo.overview,
+            text = overviewText,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = overviewColor,
+            modifier = Modifier.testTag("business_overview_text"),
         )
-        if (ipo.objectsOfIssue.isNotEmpty()) {
+        if (visibleObjects.isNotEmpty()) {
             Spacer(modifier = Modifier.height(14.dp))
             Text(
                 text = "ISSUE OBJECTIVE(S)",
@@ -1292,7 +1334,7 @@ private fun CompanyOverviewCard(ipo: IpoEntity) {
                 color = MaterialTheme.colorScheme.primary,
             )
             Spacer(modifier = Modifier.height(6.dp))
-            ipo.objectsOfIssue.forEachIndexed { idx, obj ->
+            visibleObjects.forEachIndexed { idx, obj ->
                 Row(
                     modifier = Modifier.padding(vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1800,7 +1842,7 @@ private fun FinancialChartCard(ipo: IpoEntity) {
 }
 
 @Composable
-private fun FinancialStatementTableCard(ipo: IpoEntity) {
+internal fun FinancialStatementTableCard(ipo: IpoEntity) {
     val marketColors = LocalMarketColors.current
     val years = ipo.financialYears
     SectionCard(title = "Restated Financial Report (₹ in Crores)") {
@@ -1875,7 +1917,7 @@ private fun FinancialStatementTableCard(ipo: IpoEntity) {
 }
 
 @Composable
-private fun ValuationRatiosCard(ipo: IpoEntity) {
+internal fun ValuationRatiosCard(ipo: IpoEntity) {
     val marketColors = LocalMarketColors.current
     val v = ipo.valuation
     if (v.marketCapCr <= 0.0 && v.peRatio <= 0.0 && v.eps == 0.0) {
@@ -1944,10 +1986,12 @@ private fun ValuationRatiosCard(ipo: IpoEntity) {
 @Composable
 private fun SectionCard(
     title: String,
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     val glass = LocalGlassStyle.current
     Card(
+        modifier = modifier,
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
             containerColor = glass.cardFill,

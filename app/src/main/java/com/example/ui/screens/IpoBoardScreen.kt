@@ -80,7 +80,9 @@ import com.example.ui.components.IpoCard
 import com.example.ui.components.LISTED_BSE_URL
 import com.example.ui.components.LISTED_NSE_URL
 import com.example.ui.components.ListedIpoCard
+import com.example.ui.components.ListedPriceSourceNote
 import com.example.ui.components.ListedTabDisclaimerCard
+import com.example.ui.components.formatListedPriceAmount
 import com.example.ui.components.ShareIpoBottomSheet
 import com.example.ui.components.ShareSummaryBottomSheet
 import com.example.ui.components.buildBoardShareMessage
@@ -136,8 +138,7 @@ fun IpoBoardScreen(
     var showBoardShareSheet by remember { mutableStateOf(false) }
     val countWord = if (uiState.filteredIpos.size == 1) "IPO" else "IPOs"
     val boardSubtitle = when (uiState.boardFilter) {
-        BoardFilter.ALL -> "All • ${uiState.filteredIpos.size} $countWord"
-        BoardFilter.MAINBOARD -> "Mainboard • ${uiState.filteredIpos.size} $countWord"
+        BoardFilter.ALL, BoardFilter.MAINBOARD -> "Mainboard • ${uiState.filteredIpos.size} $countWord"
         BoardFilter.SME -> "SME • ${uiState.filteredIpos.size} $countWord"
     }
 
@@ -331,13 +332,6 @@ fun IpoBoardScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     if (isListedTab) {
-                        item(key = "listed_tab_disclaimer") {
-                            ListedTabDisclaimerCard(
-                                onOpenNse = { openUrl(LISTED_NSE_URL) },
-                                onOpenBse = { openUrl(LISTED_BSE_URL) },
-                            )
-                        }
-
                         if (uiState.isLoading && uiState.filteredIpos.isEmpty()) {
                             items(3, key = { "shimmer_$it" }) { idx ->
                                 IpoShimmerSkeletonCard(
@@ -370,11 +364,25 @@ fun IpoBoardScreen(
                                 }
                             }
                         } else {
+                            val hasAnyListingPrice = uiState.filteredIpos.any {
+                                formatListedPriceAmount(it.listingPrice) != null
+                            }
                             items(
                                 items = uiState.filteredIpos,
                                 key = { ipo -> ipo.id },
                             ) { ipo ->
                                 ListedIpoCard(ipo = ipo)
+                            }
+                            item(key = "listed_tab_disclaimer") {
+                                ListedTabDisclaimerCard(
+                                    onOpenNse = { openUrl(LISTED_NSE_URL) },
+                                    onOpenBse = { openUrl(LISTED_BSE_URL) },
+                                )
+                            }
+                            if (hasAnyListingPrice) {
+                                item(key = "listed_tab_source") {
+                                    ListedPriceSourceNote()
+                                }
                             }
                         }
                     } else {
@@ -440,7 +448,7 @@ fun IpoBoardScreen(
                                             text = if (uiState.savedOnlyFilter) {
                                                 "Tap the bookmark icon on any IPO card to build your personal watchlist."
                                             } else {
-                                                "Try switching between Current, Upcoming, Listed, or All / Mainboard / SME tabs."
+                                                "Try switching between Current, Upcoming, Listed, or Mainboard / SME tabs."
                                             },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = marketColors.mutedText,
@@ -451,7 +459,7 @@ fun IpoBoardScreen(
                                                 onToggleSavedOnly(false)
                                                 onSelectBoardSortMode(BoardSortMode.DEFAULT)
                                                 onSelectTimelineTab(BoardTimelineTab.CURRENT)
-                                                onSelectBoardFilter(BoardFilter.ALL)
+                                                onSelectBoardFilter(BoardFilter.MAINBOARD)
                                                 onSelectStatusFilter(StatusFilter.ALL)
                                                 onSearchQueryChange("")
                                             },
@@ -1036,8 +1044,8 @@ private fun BoardSegmentFilterRow(
     modifier: Modifier = Modifier,
 ) {
     val glass = LocalGlassStyle.current
+    val effectiveFilter = if (selectedFilter == BoardFilter.SME) BoardFilter.SME else BoardFilter.MAINBOARD
     val options = listOf(
-        Triple(BoardFilter.ALL, "All India", "board_filter_all"),
         Triple(BoardFilter.MAINBOARD, "Mainboard", "board_filter_mainboard"),
         Triple(BoardFilter.SME, "SME", "board_filter_sme"),
     )
@@ -1052,7 +1060,7 @@ private fun BoardSegmentFilterRow(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         options.forEach { (filter, label, tag) ->
-            val selected = selectedFilter == filter
+            val selected = effectiveFilter == filter
             Box(
                 modifier = Modifier
                     .weight(1f)

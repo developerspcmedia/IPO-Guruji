@@ -7,7 +7,14 @@ import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.IgnoreExtraProperties
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.util.Locale
+
+private val adminOverrideJson = Json {
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -35,6 +42,7 @@ data class IpoOverrideDocument(
     val issueSizeCr: Double? = null,
     val freshIssueCr: Double? = null,
     val ofsCr: Double? = null,
+    val listingPrice: Double? = null,
     val qibSubX: Double? = null,
     val bNiiSubX: Double? = null,
     val sNiiSubX: Double? = null,
@@ -44,6 +52,9 @@ data class IpoOverrideDocument(
     val registrarName: String? = null,
     val registrarUrl: String? = null,
     val overview: String? = null,
+    val objectsOfIssue: List<String>? = null,
+    val valuation: ValuationMetrics? = null,
+    val financialYears: List<FinancialYearReport>? = null,
     val adminNote: String? = null,
     @com.google.firebase.firestore.ServerTimestamp val createdAt: Timestamp? = null,
     @com.google.firebase.firestore.ServerTimestamp val updatedAt: Timestamp? = null,
@@ -83,8 +94,12 @@ data class IpoOverrideDocument(
             issueSizeCr,
             freshIssueCr,
             ofsCr,
+            listingPrice,
             registrarName,
             registrarUrl,
+            objectsOfIssue,
+            valuation,
+            financialYears,
         )
         count += optionalFields.count { it != null }
         return count
@@ -92,6 +107,49 @@ data class IpoOverrideDocument(
 
     fun hasAnyManualChanges(baseLiveIpo: IpoEntity? = null): Boolean =
         customIpo || hidden || !adminNote.isNullOrBlank() || overriddenFieldCount(baseLiveIpo) > 0
+
+    private fun sanitizedObjectsOfIssue(): List<String>? =
+        objectsOfIssue
+            ?.map { it.trim().take(240) }
+            ?.filter { it.isNotEmpty() }
+            ?.take(10)
+            ?.takeIf { it.isNotEmpty() }
+
+    private fun buildValuationMap(): Map<String, Any>? {
+        val v = valuation ?: return null
+        fun safeDouble(value: Double): Double = if (value.isFinite()) value else 0.0
+        return mapOf(
+            "eps" to safeDouble(v.eps),
+            "peRatio" to safeDouble(v.peRatio),
+            "ronwPercent" to safeDouble(v.ronwPercent),
+            "roePercent" to safeDouble(v.roePercent),
+            "debtToEquity" to safeDouble(v.debtToEquity),
+            "navPerShare" to safeDouble(v.navPerShare),
+            "priceToBook" to safeDouble(v.priceToBook),
+            "marketCapCr" to safeDouble(v.marketCapCr).coerceAtLeast(0.0),
+        )
+    }
+
+    private fun buildFinancialYearsList(): List<Map<String, Any>>? {
+        val rows = financialYears ?: return null
+        fun safeDouble(value: Double): Double = if (value.isFinite()) value else 0.0
+        val cleaned = rows
+            .mapNotNull { row ->
+                val fy = row.fiscalYear.trim().take(32)
+                if (fy.isEmpty()) return@mapNotNull null
+                mapOf<String, Any>(
+                    "fiscalYear" to fy,
+                    "assetsCr" to safeDouble(row.assetsCr),
+                    "revenueCr" to safeDouble(row.revenueCr),
+                    "ebitdaCr" to safeDouble(row.ebitdaCr),
+                    "patCr" to safeDouble(row.patCr),
+                    "netWorthCr" to safeDouble(row.netWorthCr),
+                    "totalDebtCr" to safeDouble(row.totalDebtCr),
+                )
+            }
+            .take(6)
+        return cleaned.takeIf { it.isNotEmpty() }
+    }
 
     private fun buildSectionMaps(): Map<String, Map<String, Any>> {
         val meta = mapOf(
@@ -101,6 +159,7 @@ data class IpoOverrideDocument(
             "exchange" to exchange,
             "status" to status,
             "overview" to overview,
+            "objectsOfIssue" to sanitizedObjectsOfIssue(),
         ).entries.mapNotNull { (k, v) -> if (v != null) k to v else null }.toMap()
 
         val schedule = mapOf(
@@ -118,6 +177,7 @@ data class IpoOverrideDocument(
             "issueSizeCr" to issueSizeCr,
             "freshIssueCr" to freshIssueCr,
             "ofsCr" to ofsCr,
+            "listingPrice" to listingPrice,
         ).entries.mapNotNull { (k, v) -> if (v != null) k to v else null }.toMap()
 
         val registrar = mapOf(
@@ -150,6 +210,8 @@ data class IpoOverrideDocument(
             "updatedAt" to FieldValue.serverTimestamp(),
         )
         payload.putAll(buildSectionMaps())
+        buildValuationMap()?.let { payload["valuation"] = it }
+        buildFinancialYearsList()?.let { payload["financialYears"] = it }
         return payload
     }
 
@@ -173,6 +235,8 @@ data class IpoOverrideDocument(
             val sectionMap = sections[sectionKey]
             payload[sectionKey] = sectionMap ?: FieldValue.delete()
         }
+        payload["valuation"] = buildValuationMap() ?: FieldValue.delete()
+        payload["financialYears"] = buildFinancialYearsList() ?: FieldValue.delete()
         return payload
     }
 
@@ -185,10 +249,48 @@ data class IpoOverrideDocument(
             val pricing = data["pricing"] as? Map<String, Any?> ?: emptyMap()
             val subscription = data["subscription"] as? Map<String, Any?> ?: emptyMap()
             val registrar = data["registrar"] as? Map<String, Any?> ?: emptyMap()
+            val valuationMap = data["valuation"] as? Map<String, Any?>
+            val financialYearsRaw = data["financialYears"] as? List<*>
 
             fun mapStr(m: Map<String, Any?>, key: String): String? = m[key] as? String
             fun mapInt(m: Map<String, Any?>, key: String): Int? = (m[key] as? Number)?.toInt()
             fun mapDouble(m: Map<String, Any?>, key: String): Double? = (m[key] as? Number)?.toDouble()
+
+            val parsedObjectsOfIssue: List<String>? = (meta["objectsOfIssue"] as? List<*>)
+                ?.mapNotNull { (it as? String)?.trim()?.takeIf { s -> s.isNotEmpty() }?.take(240) }
+                ?.take(10)
+                ?.takeIf { it.isNotEmpty() }
+
+            val parsedValuation: ValuationMetrics? = valuationMap?.let { v ->
+                ValuationMetrics(
+                    eps = mapDouble(v, "eps") ?: 0.0,
+                    peRatio = mapDouble(v, "peRatio") ?: 0.0,
+                    ronwPercent = mapDouble(v, "ronwPercent") ?: 0.0,
+                    roePercent = mapDouble(v, "roePercent") ?: 0.0,
+                    debtToEquity = mapDouble(v, "debtToEquity") ?: 0.0,
+                    navPerShare = mapDouble(v, "navPerShare") ?: 0.0,
+                    priceToBook = mapDouble(v, "priceToBook") ?: 0.0,
+                    marketCapCr = (mapDouble(v, "marketCapCr") ?: 0.0).coerceAtLeast(0.0),
+                )
+            }
+
+            val parsedFinancialYears: List<FinancialYearReport>? = financialYearsRaw
+                ?.mapNotNull { entry ->
+                    val m = entry as? Map<String, Any?> ?: return@mapNotNull null
+                    val fy = (m["fiscalYear"] as? String)?.trim()?.take(32) ?: return@mapNotNull null
+                    if (fy.isEmpty()) return@mapNotNull null
+                    FinancialYearReport(
+                        fiscalYear = fy,
+                        assetsCr = mapDouble(m, "assetsCr") ?: 0.0,
+                        revenueCr = mapDouble(m, "revenueCr") ?: 0.0,
+                        ebitdaCr = mapDouble(m, "ebitdaCr") ?: 0.0,
+                        patCr = mapDouble(m, "patCr") ?: 0.0,
+                        netWorthCr = mapDouble(m, "netWorthCr") ?: 0.0,
+                        totalDebtCr = mapDouble(m, "totalDebtCr") ?: 0.0,
+                    )
+                }
+                ?.take(6)
+                ?.takeIf { it.isNotEmpty() }
 
             val targetId = (data["targetIpoId"] as? String).orEmpty().ifBlank { doc.id }
             val name = (data["companyName"] as? String).orEmpty()
@@ -209,6 +311,9 @@ data class IpoOverrideDocument(
                 exchange = mapStr(meta, "exchange"),
                 status = mapStr(meta, "status"),
                 overview = mapStr(meta, "overview"),
+                objectsOfIssue = parsedObjectsOfIssue,
+                valuation = parsedValuation,
+                financialYears = parsedFinancialYears,
                 adminNote = null,
                 openDate = mapStr(schedule, "openDate"),
                 closeDate = mapStr(schedule, "closeDate"),
@@ -221,6 +326,7 @@ data class IpoOverrideDocument(
                 issueSizeCr = mapDouble(pricing, "issueSizeCr"),
                 freshIssueCr = mapDouble(pricing, "freshIssueCr"),
                 ofsCr = mapDouble(pricing, "ofsCr"),
+                listingPrice = mapDouble(pricing, "listingPrice"),
                 qibSubX = mapDouble(subscription, "qibSubX"),
                 bNiiSubX = mapDouble(subscription, "bNiiSubX"),
                 sNiiSubX = mapDouble(subscription, "sNiiSubX"),
@@ -286,6 +392,10 @@ data class CachedAdminOverrideEntity(
     // Legacy nullable column retained for Room schema compatibility; never stored or read (admin notes live exclusively in /ipo_admin_notes/{overrideId}).
     val adminNote: String? = null,
     val updatedAtMs: Long = 0L,
+    val objectsOfIssueJson: String? = null,
+    val valuationJson: String? = null,
+    val financialYearsJson: String? = null,
+    val listingPrice: Double? = null,
 ) {
     fun toDocument(): IpoOverrideDocument = IpoOverrideDocument(
         id = overrideId,
@@ -311,6 +421,7 @@ data class CachedAdminOverrideEntity(
         issueSizeCr = issueSizeCr,
         freshIssueCr = freshIssueCr,
         ofsCr = ofsCr,
+        listingPrice = listingPrice,
         qibSubX = qibSubX,
         bNiiSubX = bNiiSubX,
         sNiiSubX = sNiiSubX,
@@ -320,6 +431,15 @@ data class CachedAdminOverrideEntity(
         registrarName = registrarName,
         registrarUrl = registrarUrl,
         overview = overview,
+        objectsOfIssue = objectsOfIssueJson?.let { raw ->
+            runCatching { adminOverrideJson.decodeFromString<List<String>>(raw) }.getOrNull()
+        }?.takeIf { it.isNotEmpty() },
+        valuation = valuationJson?.let { raw ->
+            runCatching { adminOverrideJson.decodeFromString<ValuationMetrics>(raw) }.getOrNull()
+        },
+        financialYears = financialYearsJson?.let { raw ->
+            runCatching { adminOverrideJson.decodeFromString<List<FinancialYearReport>>(raw) }.getOrNull()
+        }?.takeIf { it.isNotEmpty() },
         adminNote = null,
     )
 
@@ -359,6 +479,16 @@ data class CachedAdminOverrideEntity(
             overview = doc.overview,
             adminNote = null,
             updatedAtMs = doc.updatedAt?.toDate()?.time ?: System.currentTimeMillis(),
+            objectsOfIssueJson = doc.objectsOfIssue?.takeIf { it.isNotEmpty() }?.let {
+                adminOverrideJson.encodeToString(it)
+            },
+            valuationJson = doc.valuation?.let {
+                adminOverrideJson.encodeToString(it)
+            },
+            financialYearsJson = doc.financialYears?.takeIf { it.isNotEmpty() }?.let {
+                adminOverrideJson.encodeToString(it)
+            },
+            listingPrice = doc.listingPrice,
         )
     }
 }
@@ -477,6 +607,7 @@ object IpoOverrideMerger {
             issueSizeCr = override.issueSizeCr ?: base.issueSizeCr,
             freshIssueCr = override.freshIssueCr ?: base.freshIssueCr,
             ofsCr = override.ofsCr ?: base.ofsCr,
+            listingPrice = override.listingPrice ?: base.listingPrice,
             // Subscription metrics ALWAYS remain live-synced from base (even if legacy docs contain subscription values)
             qibSubX = base.qibSubX,
             bNiiSubX = base.bNiiSubX,
@@ -491,6 +622,9 @@ object IpoOverrideMerger {
             registrarName = override.registrarName?.takeIf { it.isNotBlank() } ?: base.registrarName,
             registrarUrl = override.registrarUrl?.takeIf { it.isNotBlank() } ?: base.registrarUrl,
             overview = override.overview?.takeIf { it.isNotBlank() } ?: base.overview,
+            objectsOfIssue = override.objectsOfIssue?.takeIf { it.isNotEmpty() } ?: base.objectsOfIssue,
+            valuation = override.valuation ?: base.valuation,
+            financialYears = override.financialYears?.takeIf { it.isNotEmpty() } ?: base.financialYears,
             updatedAgoLabel = resolvedUpdatedLabel,
             dataSourceLabel = resolvedDataSource,
         )
@@ -536,6 +670,7 @@ object IpoOverrideMerger {
             issueSizeCr = override.issueSizeCr ?: 0.0,
             freshIssueCr = override.freshIssueCr ?: (override.issueSizeCr ?: 0.0),
             ofsCr = override.ofsCr ?: 0.0,
+            listingPrice = override.listingPrice ?: 0.0,
             // Custom IPOs start with 0.0 subscription and receive live exchange updates automatically when matched
             qibSubX = 0.0,
             bNiiSubX = 0.0,
@@ -549,12 +684,13 @@ object IpoOverrideMerger {
             leadManagers = listOf("Check RHP / DRHP Filing"),
             overview = override.overview?.takeIf { it.isNotBlank() }
                 ?: "${override.companyName} details curated and verified by IPO Guruji Admin.",
-            objectsOfIssue = listOf("General corporate purposes & working capital requirements."),
+            objectsOfIssue = override.objectsOfIssue?.takeIf { it.isNotEmpty() }
+                ?: listOf("General corporate purposes & working capital requirements."),
             strengths = listOf("Verified manually via Admin Dashboard."),
             risks = listOf("Refer to official SEBI DRHP/RHP filing before investing."),
-            financialYears = emptyList(),
+            financialYears = override.financialYears?.takeIf { it.isNotEmpty() } ?: emptyList(),
             dailySubscriptions = emptyList(),
-            valuation = ValuationMetrics(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            valuation = override.valuation ?: ValuationMetrics(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
             isWatchlisted = false,
             userLots = 1,
             updatedAgoLabel = "Admin Updated",

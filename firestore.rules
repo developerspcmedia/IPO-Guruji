@@ -23,60 +23,95 @@ service cloud.firestore {
         request.auth.token.email == 'developers.pcmedia@gmail.com';
     }
 
+    function isValidObjectsList(arr) {
+      return arr is list && arr.size() <= 10 &&
+        (arr.size() == 0 || (arr[0] is string && arr[0].size() >= 1 && arr[0].size() <= 240));
+    }
+
     function isValidMeta(m) {
+      let ov = m.get('overview', '');
       return m is map &&
-        m.keys().hasOnly(['shortCode', 'sector', 'boardType', 'exchange', 'status', 'overview', 'adminNote']) &&
-        (!('shortCode' in m) || (m.shortCode is string && m.shortCode.size() <= 24)) &&
-        (!('sector' in m) || (m.sector is string && m.sector.size() <= 80)) &&
-        (!('boardType' in m) || m.boardType in ['MAINBOARD', 'SME']) &&
-        (!('exchange' in m) || (m.exchange is string && m.exchange.size() <= 40)) &&
-        (!('status' in m) || m.status in ['LIVE', 'PRE_APPLY', 'UPCOMING', 'CLOSED']) &&
-        (!('overview' in m) || (m.overview is string && m.overview.size() <= 2000)) &&
-        (!('adminNote' in m) || (m.adminNote is string && m.adminNote.size() <= 400));
+        m.keys().hasOnly(['shortCode', 'sector', 'boardType', 'exchange', 'status', 'overview', 'objectsOfIssue', 'adminNote']) &&
+        m.get('shortCode', '') is string &&
+        m.get('sector', '') is string &&
+        m.get('boardType', 'MAINBOARD') in ['MAINBOARD', 'SME'] &&
+        m.get('exchange', '') is string &&
+        m.get('status', 'UPCOMING') in ['LIVE', 'PRE_APPLY', 'UPCOMING', 'CLOSED'] &&
+        ov is string && ov.size() <= 2000 &&
+        (!('objectsOfIssue' in m) || isValidObjectsList(m.objectsOfIssue)) &&
+        m.get('adminNote', '') is string;
     }
 
     function isValidSchedule(s) {
       return s is map &&
         s.keys().hasOnly(['openDate', 'closeDate', 'allotmentDate', 'listingDate']) &&
-        (!('openDate' in s) || (s.openDate is string && s.openDate.size() <= 40)) &&
-        (!('closeDate' in s) || (s.closeDate is string && s.closeDate.size() <= 40)) &&
-        (!('allotmentDate' in s) || (s.allotmentDate is string && s.allotmentDate.size() <= 40)) &&
-        (!('listingDate' in s) || (s.listingDate is string && s.listingDate.size() <= 40));
+        s.get('openDate', '') is string &&
+        s.get('closeDate', '') is string &&
+        s.get('allotmentDate', '') is string &&
+        s.get('listingDate', '') is string;
     }
 
     function isValidPricing(p) {
+      let lo = p.get('priceLow', 0);
+      let hi = p.get('priceHigh', 0);
+      let lp = p.get('listingPrice', 0);
       return p is map &&
-        p.keys().hasOnly(['priceLow', 'priceHigh', 'faceValue', 'lotSize', 'issueSizeCr', 'freshIssueCr', 'ofsCr', 'gmpRupees', 'kostakRupees']) &&
-        (!('priceLow' in p) || (p.priceLow is number && p.priceLow >= 0 && p.priceLow <= 1000000)) &&
-        (!('priceHigh' in p) || (p.priceHigh is number && p.priceHigh >= 0 && p.priceHigh <= 1000000)) &&
-        (!('priceLow' in p) || !('priceHigh' in p) || p.priceHigh == 0 || p.priceHigh >= p.priceLow) &&
-        (!('faceValue' in p) || (p.faceValue is number && p.faceValue >= 0 && p.faceValue <= 100000)) &&
-        (!('lotSize' in p) || (p.lotSize is number && p.lotSize >= 0 && p.lotSize <= 1000000)) &&
-        (!('issueSizeCr' in p) || (p.issueSizeCr is number && p.issueSizeCr >= 0 && p.issueSizeCr <= 10000000)) &&
-        (!('freshIssueCr' in p) || (p.freshIssueCr is number && p.freshIssueCr >= 0 && p.freshIssueCr <= 10000000)) &&
-        (!('ofsCr' in p) || (p.ofsCr is number && p.ofsCr >= 0 && p.ofsCr <= 10000000)) &&
-        (!('gmpRupees' in p) || (p.gmpRupees is number && p.gmpRupees >= -100000 && p.gmpRupees <= 1000000)) &&
-        (!('kostakRupees' in p) || (p.kostakRupees is number && p.kostakRupees >= -100000 && p.kostakRupees <= 1000000));
+        p.keys().hasOnly(['priceLow', 'priceHigh', 'faceValue', 'lotSize', 'issueSizeCr', 'freshIssueCr', 'ofsCr', 'listingPrice', 'gmpRupees', 'kostakRupees']) &&
+        lo >= 0 && hi >= 0 && (hi == 0 || hi >= lo) &&
+        p.get('faceValue', 0) >= 0 &&
+        p.get('lotSize', 0) >= 0 &&
+        p.get('issueSizeCr', 0) >= 0 &&
+        p.get('freshIssueCr', 0) >= 0 &&
+        p.get('ofsCr', 0) >= 0 &&
+        lp is number && lp >= 0 && lp <= 1000000 &&
+        p.get('gmpRupees', 0) is number &&
+        p.get('kostakRupees', 0) is number;
     }
 
     function isValidSubscription(sub) {
       return sub is map &&
         sub.keys().hasOnly(['qibSubX', 'bNiiSubX', 'sNiiSubX', 'retailSubX', 'employeeSubX', 'totalSubX']) &&
-        (!('qibSubX' in sub) || (sub.qibSubX is number && sub.qibSubX >= 0 && sub.qibSubX <= 100000)) &&
-        (!('bNiiSubX' in sub) || (sub.bNiiSubX is number && sub.bNiiSubX >= 0 && sub.bNiiSubX <= 100000)) &&
-        (!('sNiiSubX' in sub) || (sub.sNiiSubX is number && sub.sNiiSubX >= 0 && sub.sNiiSubX <= 100000)) &&
-        (!('retailSubX' in sub) || (sub.retailSubX is number && sub.retailSubX >= 0 && sub.retailSubX <= 100000)) &&
-        (!('employeeSubX' in sub) || (sub.employeeSubX is number && sub.employeeSubX >= 0 && sub.employeeSubX <= 100000)) &&
-        (!('totalSubX' in sub) || (sub.totalSubX is number && sub.totalSubX >= 0 && sub.totalSubX <= 100000));
+        sub.get('qibSubX', 0) >= 0 &&
+        sub.get('bNiiSubX', 0) >= 0 &&
+        sub.get('sNiiSubX', 0) >= 0 &&
+        sub.get('retailSubX', 0) >= 0 &&
+        sub.get('employeeSubX', 0) >= 0 &&
+        sub.get('totalSubX', 0) >= 0;
     }
 
     function isValidRegistrar(r) {
+      let url = r.get('registrarUrl', '');
       return r is map &&
         r.keys().hasOnly(['registrarName', 'registrarUrl']) &&
-        (!('registrarName' in r) || (r.registrarName is string && r.registrarName.size() <= 120)) &&
-        (!('registrarUrl' in r) ||
-          (r.registrarUrl is string && r.registrarUrl.size() <= 300 &&
-            (r.registrarUrl.size() == 0 || r.registrarUrl.matches('^https?://.*'))));
+        r.get('registrarName', '') is string &&
+        url is string && url.size() <= 300 && (url.size() == 0 || url.matches('^https?://.*'));
+    }
+
+    function isValidValuation(v) {
+      return v is map &&
+        v.keys().hasOnly(['eps', 'peRatio', 'ronwPercent', 'roePercent', 'debtToEquity', 'navPerShare', 'priceToBook', 'marketCapCr']) &&
+        v.get('eps', 0) is number &&
+        v.get('peRatio', 0) is number &&
+        v.get('ronwPercent', 0) is number &&
+        v.get('roePercent', 0) is number &&
+        v.get('debtToEquity', 0) is number &&
+        v.get('navPerShare', 0) is number &&
+        v.get('priceToBook', 0) is number &&
+        v.get('marketCapCr', 0) >= 0;
+    }
+
+    function isValidFinancialYearMap(f) {
+      return f is map &&
+        f.size() == 7 &&
+        f.keys().hasOnly(['fiscalYear', 'assetsCr', 'revenueCr', 'ebitdaCr', 'patCr', 'netWorthCr', 'totalDebtCr']) &&
+        f.fiscalYear is string && f.fiscalYear.size() >= 1 && f.fiscalYear.size() <= 32 &&
+        f.assetsCr is number && f.revenueCr is number && f.ebitdaCr is number &&
+        f.patCr is number && f.netWorthCr is number && f.totalDebtCr is number;
+    }
+
+    function isValidFinancialYearsList(arr) {
+      return arr is list && arr.size() <= 6 &&
+        (arr.size() == 0 || isValidFinancialYearMap(arr[0]));
     }
 
     // --- VALIDATION BLUEPRINTS ---
@@ -91,7 +126,9 @@ service cloud.firestore {
         (!('schedule' in data) || isValidSchedule(data.schedule)) &&
         (!('pricing' in data) || isValidPricing(data.pricing)) &&
         (!('subscription' in data) || isValidSubscription(data.subscription)) &&
-        (!('registrar' in data) || isValidRegistrar(data.registrar));
+        (!('registrar' in data) || isValidRegistrar(data.registrar)) &&
+        (!('valuation' in data) || isValidValuation(data.valuation)) &&
+        (!('financialYears' in data) || isValidFinancialYearsList(data.financialYears));
     }
 
     function isValidAdminProfile(data) {
@@ -161,6 +198,8 @@ service cloud.firestore {
           'pricing',
           'subscription',
           'registrar',
+          'valuation',
+          'financialYears',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -185,6 +224,8 @@ service cloud.firestore {
           'pricing',
           'subscription',
           'registrar',
+          'valuation',
+          'financialYears',
           'updatedAt'
         ]);
 

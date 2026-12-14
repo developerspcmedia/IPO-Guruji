@@ -25,12 +25,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Publish
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -66,12 +70,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.ai.AdminAiFundamentalsDraft
+import com.example.ai.AdminAiFundamentalsRequest
+import com.example.ai.AdminAiFundamentalsUiState
+import com.example.ai.AdminAiSourceKind
+import com.example.ai.SebiProspectusFetcher
 import com.example.data.model.BoardType
+import com.example.data.model.FinancialYearReport
 import com.example.data.model.IpoEntity
 import com.example.data.model.IpoOverrideDocument
 import com.example.data.model.IpoOverrideMerger
 import com.example.data.model.IpoStatus
+import com.example.data.model.ValuationMetrics
 import com.example.data.repository.AdminOverrideRepository
+import com.example.data.model.IpoTimelineBucket
 import com.example.ui.theme.LocalMarketColors
 import com.example.ui.viewmodel.AdminIpoRowItem
 import java.util.Locale
@@ -130,6 +142,15 @@ private fun doublesEqual(a: Double?, b: Double?): Boolean {
 private fun formatSubMultiplier(value: Double): String =
     if (value > 0.0) String.format(Locale.US, "%.2fx", value) else "0.00x"
 
+private fun formatListingPriceInput(value: Double?): String {
+    if (value == null || !value.isFinite() || value <= 0.0) return ""
+    return if (value % 1.0 == 0.0) {
+        value.toLong().toString()
+    } else {
+        String.format(Locale.US, "%.2f", value).trimEnd('0').trimEnd('.')
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AdminIpoEditorSheet(
@@ -139,6 +160,10 @@ fun AdminIpoEditorSheet(
     onSave: (IpoOverrideDocument) -> Unit,
     onResetToLiveSync: ((overrideId: String, companyName: String) -> Unit)? = null,
     onLoadAdminNote: (suspend (overrideId: String) -> String?)? = null,
+    aiFundamentalsState: AdminAiFundamentalsUiState = AdminAiFundamentalsUiState.Idle,
+    onFetchAiFundamentals: ((AdminAiFundamentalsRequest) -> Unit)? = null,
+    onDismissAiFundamentals: (() -> Unit)? = null,
+    onSaveAiFundamentalsToFirestore: ((companyName: String, draft: AdminAiFundamentalsDraft, onSaved: () -> Unit) -> Unit)? = null,
 ) {
     val marketColors = LocalMarketColors.current
     val isCreateNew = editingRow == null
@@ -154,6 +179,7 @@ fun AdminIpoEditorSheet(
     val baseIssueSize = baseLive?.issueSizeCr?.takeIf { it > 0.0 }
     val baseFreshIssue = baseLive?.freshIssueCr?.takeIf { it > 0.0 }
     val baseOfs = baseLive?.ofsCr?.takeIf { it > 0.0 }
+    val baseListingPrice = baseLive?.listingPrice?.takeIf { it > 0.0 }
 
     var companyName by remember(editingRow) { mutableStateOf(initialIpo?.companyName.orEmpty()) }
     var shortCode by remember(editingRow) { mutableStateOf(initialIpo?.shortCode.orEmpty()) }
@@ -183,6 +209,9 @@ fun AdminIpoEditorSheet(
     var ofsText by remember(editingRow) {
         mutableStateOf(initialIpo?.ofsCr?.takeIf { it > 0.0 }?.toString().orEmpty())
     }
+    var listingPriceText by remember(editingRow) {
+        mutableStateOf(formatListingPriceInput(initialIpo?.listingPrice))
+    }
 
     var openDate by remember(editingRow) { mutableStateOf(initialIpo?.openDate ?: "TBA") }
     var closeDate by remember(editingRow) { mutableStateOf(initialIpo?.closeDate ?: "TBA") }
@@ -197,9 +226,48 @@ fun AdminIpoEditorSheet(
     }
 
     var overview by remember(editingRow) { mutableStateOf(initialIpo?.overview.orEmpty()) }
+    var objectsOfIssueOverride by remember(editingRow) {
+        mutableStateOf<List<String>?>(initialOverride?.objectsOfIssue)
+    }
+    var valuationOverride by remember(editingRow) {
+        mutableStateOf<ValuationMetrics?>(initialOverride?.valuation)
+    }
+    var financialYearsOverride by remember(editingRow) {
+        mutableStateOf<List<FinancialYearReport>?>(initialOverride?.financialYears)
+    }
+    val initialPrioritizedSebi = remember(editingRow) {
+        SebiProspectusFetcher.pickPrioritizedSebiUrl(
+            prospectusUrl = initialIpo?.prospectusUrl.orEmpty(),
+            rhpUrl = initialIpo?.rhpUrl.orEmpty(),
+            drhpUrl = initialIpo?.drhpUrl.orEmpty(),
+        )
+    }
+    var sebiDocumentUrl by remember(editingRow) {
+        mutableStateOf(initialPrioritizedSebi?.first.orEmpty())
+    }
+    var manualPreviewDraft by remember(editingRow) { mutableStateOf<AdminAiFundamentalsDraft?>(null) }
+
     var adminNote by remember(editingRow) { mutableStateOf("") }
     var hasEditedAdminNote by remember(editingRow) { mutableStateOf(false) }
     var hidden by remember(editingRow) { mutableStateOf(initialOverride?.hidden ?: false) }
+
+    LaunchedEffect(aiFundamentalsState) {
+        when (aiFundamentalsState) {
+            is AdminAiFundamentalsUiState.Preview -> {
+                val discoveredUrl = aiFundamentalsState.draft.sourceDocumentUrl.trim()
+                if (sebiDocumentUrl.isBlank() && SebiProspectusFetcher.isValidSebiUrl(discoveredUrl)) {
+                    sebiDocumentUrl = discoveredUrl
+                }
+            }
+            is AdminAiFundamentalsUiState.SebiUnavailable -> {
+                val detectedUrl = aiFundamentalsState.detectedDetailUrl.trim()
+                if (sebiDocumentUrl.isBlank() && SebiProspectusFetcher.isValidSebiUrl(detectedUrl)) {
+                    sebiDocumentUrl = detectedUrl
+                }
+            }
+            else -> Unit
+        }
+    }
 
     LaunchedEffect(editingRow?.id, initialOverride?.id) {
         val overrideId = initialOverride?.id?.ifBlank { editingRow?.id.orEmpty() }
@@ -230,6 +298,10 @@ fun AdminIpoEditorSheet(
     val isIssueSizeMod = baseLive != null && !doublesEqual(issueSizeText.trim().toDoubleOrNull(), baseIssueSize)
     val isFreshIssueMod = baseLive != null && !doublesEqual(freshIssueText.trim().toDoubleOrNull(), baseFreshIssue)
     val isOfsMod = baseLive != null && !doublesEqual(ofsText.trim().toDoubleOrNull(), baseOfs)
+    val isListingPriceMod = baseLive != null && !doublesEqual(
+        listingPriceText.trim().toDoubleOrNull()?.takeIf { it > 0.0 },
+        baseListingPrice,
+    )
 
     val isOpenDateMod = baseLive != null && openDate.trim() != baseLive.openDate.trim()
     val isCloseDateMod = baseLive != null && closeDate.trim() != baseLive.closeDate.trim()
@@ -239,19 +311,22 @@ fun AdminIpoEditorSheet(
     val isRegistrarNameMod = baseLive != null && registrarName.trim() != baseLive.registrarName.trim()
     val isRegistrarUrlMod = baseLive != null && registrarUrl.trim() != baseLive.registrarUrl.trim()
     val isOverviewMod = baseLive != null && overview.trim() != baseLive.overview.trim()
+    val isObjectsMod = baseLive != null && objectsOfIssueOverride != null && objectsOfIssueOverride != baseLive.objectsOfIssue
+    val isValuationMod = baseLive != null && valuationOverride != null && valuationOverride != baseLive.valuation
+    val isFinancialsMod = baseLive != null && financialYearsOverride != null && financialYearsOverride != baseLive.financialYears
 
     val identityModCount = listOf(
         isCompanyNameMod, isShortCodeMod, isSectorMod, isExchangeMod, isBoardMod, isStatusMod,
     ).count { it }
     val pricingModCount = listOf(
         isPriceLowMod, isPriceHighMod,
-        isLotSizeMod, isFaceValueMod, isIssueSizeMod, isFreshIssueMod, isOfsMod,
+        isLotSizeMod, isFaceValueMod, isIssueSizeMod, isFreshIssueMod, isOfsMod, isListingPriceMod,
     ).count { it }
     val scheduleModCount = listOf(
         isOpenDateMod, isCloseDateMod, isAllotmentDateMod, isListingDateMod,
     ).count { it }
     val registrarModCount = listOf(isRegistrarNameMod, isRegistrarUrlMod).count { it }
-    val overviewModCount = if (isOverviewMod) 1 else 0
+    val overviewModCount = listOf(isOverviewMod, isObjectsMod, isValuationMod, isFinancialsMod).count { it }
     val totalModFieldCount = identityModCount + pricingModCount + scheduleModCount + registrarModCount + overviewModCount
 
     fun parseIntField(raw: String, label: String): Pair<Int?, String?> {
@@ -276,12 +351,18 @@ fun AdminIpoEditorSheet(
         val (issueCr, err7) = parseDoubleField(issueSizeText, "Issue Size")
         val (freshCr, err8) = parseDoubleField(freshIssueText, "Fresh Issue")
         val (ofsCr, err9) = parseDoubleField(ofsText, "OFS Size")
+        val (listingPriceRaw, err10) = parseDoubleField(listingPriceText, "Listing Price")
 
         val parseError = listOfNotNull(
-            err1, err2, err5, err6, err7, err8, err9,
+            err1, err2, err5, err6, err7, err8, err9, err10,
         ).firstOrNull()
         if (parseError != null) {
             validationError = parseError
+            return
+        }
+        val listingPriceParsed = listingPriceRaw?.takeIf { it > 0.0 }
+        if (listingPriceRaw != null && (!listingPriceRaw.isFinite() || listingPriceRaw < 0.0 || listingPriceRaw > 1_000_000.0)) {
+            validationError = "Listing price must be between ₹0 and ₹10,00,000."
             return
         }
 
@@ -327,6 +408,7 @@ fun AdminIpoEditorSheet(
                 issueSizeCr = issueCr.takeIf { !doublesEqual(it, baseIssueSize) },
                 freshIssueCr = freshCr.takeIf { !doublesEqual(it, baseFreshIssue) },
                 ofsCr = ofsCr.takeIf { !doublesEqual(it, baseOfs) },
+                listingPrice = listingPriceParsed.takeIf { !doublesEqual(it, baseListingPrice) },
                 // Subscription fields are ALWAYS null so live sync always manages subscription data
                 qibSubX = null,
                 bNiiSubX = null,
@@ -337,6 +419,9 @@ fun AdminIpoEditorSheet(
                 registrarName = registrarName.trim().take(120).takeIf { it.isNotEmpty() && it != baseLive.registrarName.trim() },
                 registrarUrl = registrarUrl.trim().take(300).takeIf { it.isNotEmpty() && it != baseLive.registrarUrl.trim() },
                 overview = overview.trim().take(2000).takeIf { it.isNotEmpty() && it != baseLive.overview.trim() },
+                objectsOfIssue = objectsOfIssueOverride?.takeIf { it.isNotEmpty() && it != baseLive.objectsOfIssue },
+                valuation = valuationOverride?.takeIf { it != baseLive.valuation },
+                financialYears = financialYearsOverride?.takeIf { it.isNotEmpty() && it != baseLive.financialYears },
                 adminNote = adminNote.trim().take(400).takeIf { it.isNotEmpty() },
             )
         } else {
@@ -365,6 +450,7 @@ fun AdminIpoEditorSheet(
                 issueSizeCr = issueCr,
                 freshIssueCr = freshCr,
                 ofsCr = ofsCr,
+                listingPrice = listingPriceParsed,
                 qibSubX = null,
                 bNiiSubX = null,
                 sNiiSubX = null,
@@ -374,6 +460,9 @@ fun AdminIpoEditorSheet(
                 registrarName = registrarName.trim().take(120).takeIf { it.isNotEmpty() },
                 registrarUrl = registrarUrl.trim().take(300).takeIf { it.isNotEmpty() },
                 overview = overview.trim().take(2000).takeIf { it.isNotEmpty() },
+                objectsOfIssue = objectsOfIssueOverride?.takeIf { it.isNotEmpty() },
+                valuation = valuationOverride,
+                financialYears = financialYearsOverride?.takeIf { it.isNotEmpty() },
                 adminNote = adminNote.trim().take(400).takeIf { it.isNotEmpty() },
             )
         }
@@ -640,6 +729,7 @@ fun AdminIpoEditorSheet(
                                 issueSizeText = baseIssueSize?.toString().orEmpty()
                                 freshIssueText = baseFreshIssue?.toString().orEmpty()
                                 ofsText = baseOfs?.toString().orEmpty()
+                                listingPriceText = formatListingPriceInput(baseListingPrice)
                             }
                         } else {
                             null
@@ -742,6 +832,55 @@ fun AdminIpoEditorSheet(
                                     .testTag("admin_field_ofs"),
                             )
                         }
+
+                        val parsedListingForHint = listingPriceText.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+                        val effectiveUpperForHint = priceHighText.trim().toIntOrNull()?.takeIf { it > 0 }
+                            ?: initialIpo?.priceHigh?.takeIf { it > 0 }
+                            ?: 0
+                        val isListedMissingPrice = editingRow?.timelineBucket == IpoTimelineBucket.LISTED && parsedListingForHint == null
+                        val listingGainHint: Pair<String, Color> = when {
+                            parsedListingForHint != null && effectiveUpperForHint > 0 -> {
+                                val pct = ((parsedListingForHint - effectiveUpperForHint.toDouble()) / effectiveUpperForHint.toDouble()) * 100.0
+                                val sign = if (pct > 0.05) "+" else ""
+                                val formattedPct = String.format(Locale.US, "%s%.1f%%", sign, pct)
+                                val label = when {
+                                    pct > 0.05 -> "$formattedPct listing gain vs ₹$effectiveUpperForHint issue price"
+                                    pct < -0.05 -> "$formattedPct listing discount vs ₹$effectiveUpperForHint issue price"
+                                    else -> "0.0% flat listing vs ₹$effectiveUpperForHint issue price"
+                                }
+                                val tint = when {
+                                    pct > 0.05 -> marketColors.bullish
+                                    pct < -0.05 -> marketColors.bearish
+                                    else -> marketColors.mutedText
+                                }
+                                label to tint
+                            }
+                            isListedMissingPrice ->
+                                "Missing listing price — enter actual NSE/BSE listing price to show on Listed tab." to marketColors.smeBadge
+                            else ->
+                                "Actual NSE/BSE debut listing price for listed IPOs (optional)." to marketColors.mutedText
+                        }
+
+                        OutlinedTextField(
+                            value = listingPriceText,
+                            onValueChange = { listingPriceText = it },
+                            label = { Text("Actual Listing Price (₹)") },
+                            placeholder = { Text("e.g. 184.50") },
+                            supportingText = {
+                                Text(
+                                    text = listingGainHint.first,
+                                    color = listingGainHint.second,
+                                )
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            trailingIcon = fieldResetIcon(isListingPriceMod, "Listing Price") {
+                                listingPriceText = formatListingPriceInput(baseListingPrice)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("admin_field_listing_price"),
+                        )
                     }
 
                     // 3. Schedule Dates
@@ -916,12 +1055,343 @@ fun AdminIpoEditorSheet(
                     EditorSectionCard(
                         title = "Overview, Visibility & Audit Note",
                         modifiedCount = if (baseLive != null) overviewModCount else null,
-                        onResetSection = if (baseLive != null && isOverviewMod) {
-                            { overview = baseLive.overview }
+                        onResetSection = if (baseLive != null && overviewModCount > 0) {
+                            {
+                                overview = baseLive.overview
+                                objectsOfIssueOverride = null
+                                valuationOverride = null
+                                financialYearsOverride = null
+                            }
                         } else {
                             null
                         },
                     ) {
+                        if (onFetchAiFundamentals != null) {
+                            val isFetchingAi = aiFundamentalsState is AdminAiFundamentalsUiState.Loading
+                            val trimmedSebiUrl = sebiDocumentUrl.trim()
+                            val isSebiUrlValid = trimmedSebiUrl.isNotEmpty() && SebiProspectusFetcher.isValidSebiUrl(trimmedSebiUrl)
+                            val isSebiUrlInvalid = trimmedSebiUrl.isNotEmpty() && !isSebiUrlValid
+                            val detectedSebiKind: AdminAiSourceKind? = when {
+                                isSebiUrlValid -> initialPrioritizedSebi
+                                    ?.takeIf { it.first == trimmedSebiUrl }
+                                    ?.second
+                                    ?: SebiProspectusFetcher.inferSourceKindFromUrl(trimmedSebiUrl)
+                                else -> null
+                            }
+
+                            fun buildAiRequest(allowFallback: Boolean = false): AdminAiFundamentalsRequest =
+                                AdminAiFundamentalsRequest(
+                                    companyName = companyName.trim(),
+                                    boardType = boardType,
+                                    sector = sector.trim(),
+                                    exchange = exchange.trim(),
+                                    priceLow = priceLowText.trim().toIntOrNull() ?: 0,
+                                    priceHigh = priceHighText.trim().toIntOrNull() ?: 0,
+                                    issueSizeCr = issueSizeText.trim().toDoubleOrNull() ?: 0.0,
+                                    rhpUrl = initialIpo?.rhpUrl.orEmpty(),
+                                    drhpUrl = initialIpo?.drhpUrl.orEmpty(),
+                                    prospectusUrl = initialIpo?.prospectusUrl.orEmpty(),
+                                    sebiDocumentUrl = trimmedSebiUrl,
+                                    allowGeminiFallbackWithoutSebi = allowFallback,
+                                )
+
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("admin_ai_fetch_card"),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AutoAwesome,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "SEBI + Gemini AI Fetch (3 Cards)",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                text = "Business Overview • Key Valuation Ratios • Financial Report only",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = marketColors.mutedText,
+                                            )
+                                        }
+                                        val pillText = when {
+                                            isSebiUrlInvalid -> "INVALID URL"
+                                            detectedSebiKind != null -> "SEBI ${SebiProspectusFetcher.shortKindLabel(detectedSebiKind).uppercase(Locale.US)}"
+                                            else -> "AUTO SEBI"
+                                        }
+                                        val pillBg = when {
+                                            isSebiUrlInvalid -> marketColors.bearishContainer
+                                            detectedSebiKind != null -> marketColors.bullishContainer
+                                            else -> MaterialTheme.colorScheme.surfaceVariant
+                                        }
+                                        val pillFg = when {
+                                            isSebiUrlInvalid -> marketColors.bearish
+                                            detectedSebiKind != null -> marketColors.bullish
+                                            else -> MaterialTheme.colorScheme.primary
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = pillBg,
+                                            modifier = Modifier.testTag("admin_ai_sebi_source_pill"),
+                                        ) {
+                                            Text(
+                                                text = pillText,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    letterSpacing = 0.3.sp,
+                                                ),
+                                                color = pillFg,
+                                                maxLines = 1,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                            )
+                                        }
+                                    }
+
+                                    OutlinedTextField(
+                                        value = sebiDocumentUrl,
+                                        onValueChange = { sebiDocumentUrl = it.take(500) },
+                                        label = { Text("SEBI Document URL (Prospectus → RHP → DRHP)") },
+                                        placeholder = { Text("Auto-detected from sebi.gov.in (or paste SEBI URL)") },
+                                        supportingText = {
+                                            Text(
+                                                text = when {
+                                                    isSebiUrlInvalid -> "Only official https://www.sebi.gov.in URLs are allowed."
+                                                    isSebiUrlValid -> "Official SEBI filing detected. Gemini will read this SEBI PDF."
+                                                    else -> "Leave blank to auto-search sebi.gov.in (Final Prospectus → RHP → DRHP)."
+                                                },
+                                                color = if (isSebiUrlInvalid) marketColors.bearish else marketColors.mutedText,
+                                            )
+                                        },
+                                        isError = isSebiUrlInvalid,
+                                        singleLine = true,
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Description,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        },
+                                        trailingIcon = if (sebiDocumentUrl.isNotEmpty()) {
+                                            {
+                                                IconButton(
+                                                    onClick = { sebiDocumentUrl = "" },
+                                                    modifier = Modifier.testTag("admin_ai_clear_sebi_url_button"),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Close,
+                                                        contentDescription = "Clear SEBI URL",
+                                                        modifier = Modifier.size(18.dp),
+                                                    )
+                                                }
+                                            }
+                                        } else {
+                                            null
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("admin_ai_sebi_url_input"),
+                                    )
+
+                                    if (aiFundamentalsState is AdminAiFundamentalsUiState.SebiUnavailable) {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = marketColors.smeContainer,
+                                            border = BorderStroke(1.dp, marketColors.smeBadge.copy(alpha = 0.45f)),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("admin_ai_sebi_unavailable_card"),
+                                        ) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalAlignment = Alignment.Top,
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.WarningAmber,
+                                                        contentDescription = null,
+                                                        tint = marketColors.smeBadge,
+                                                        modifier = Modifier.size(18.dp),
+                                                    )
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = "SEBI Filing Unavailable",
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = marketColors.smeBadge,
+                                                        )
+                                                        Spacer(modifier = Modifier.height(2.dp))
+                                                        Text(
+                                                            text = aiFundamentalsState.reason,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurface,
+                                                        )
+                                                    }
+                                                }
+                                                OutlinedButton(
+                                                    onClick = { onFetchAiFundamentals(buildAiRequest(allowFallback = true)) },
+                                                    enabled = !isFetchingAi && !isSaving && companyName.trim().length >= 2,
+                                                    border = BorderStroke(1.dp, marketColors.smeBadge.copy(alpha = 0.7f)),
+                                                    colors = ButtonDefaults.outlinedButtonColors(
+                                                        contentColor = marketColors.smeBadge,
+                                                    ),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .minimumInteractiveComponentSize()
+                                                        .testTag("admin_ai_fallback_button"),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.AutoAwesome,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text(
+                                                        text = "Continue with Gemini Fallback",
+                                                        fontWeight = FontWeight.SemiBold,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if (aiFundamentalsState is AdminAiFundamentalsUiState.Error) {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = marketColors.bearishContainer,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("admin_ai_fetch_error"),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(10.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.ErrorOutline,
+                                                    contentDescription = null,
+                                                    tint = marketColors.bearish,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                                Text(
+                                                    text = aiFundamentalsState.message,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = marketColors.bearish,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Button(
+                                            onClick = { onFetchAiFundamentals(buildAiRequest(allowFallback = false)) },
+                                            enabled = !isFetchingAi && !isSaving && !isSebiUrlInvalid && companyName.trim().length >= 2,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("admin_ai_fetch_button"),
+                                        ) {
+                                            if (isFetchingAi) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(16.dp),
+                                                    strokeWidth = 2.dp,
+                                                    color = MaterialTheme.colorScheme.onPrimary,
+                                                )
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text(
+                                                    text = (aiFundamentalsState as AdminAiFundamentalsUiState.Loading).stageMessage,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.AutoAwesome,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = "Fetch from SEBI",
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+
+                                        OutlinedButton(
+                                            onClick = {
+                                                manualPreviewDraft = AdminAiFundamentalsDraft(
+                                                    overview = overview,
+                                                    objectsOfIssue = objectsOfIssueOverride
+                                                        ?: initialIpo?.objectsOfIssue.orEmpty(),
+                                                    valuation = valuationOverride
+                                                        ?: initialIpo?.valuation
+                                                        ?: ValuationMetrics(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+                                                    financialYears = financialYearsOverride
+                                                        ?: initialIpo?.financialYears.orEmpty(),
+                                                    modelUsed = "Manual / Existing",
+                                                )
+                                            },
+                                            enabled = !isFetchingAi && !isSaving,
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("admin_ai_open_preview_button"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Visibility,
+                                                contentDescription = "Preview and edit 3 cards",
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Preview 3")
+                                        }
+                                    }
+
+                                    val valSet = valuationOverride != null
+                                    val fyCount = financialYearsOverride?.size ?: 0
+                                    val objCount = objectsOfIssueOverride?.size ?: 0
+                                    if (valSet || fyCount > 0 || objCount > 0) {
+                                        Text(
+                                            text = "3-Card Override Active: ${if (objCount > 0) "$objCount objectives" else "Overview"} • ${if (valSet) "Valuation set" else "Valuation live"} • ${if (fyCount > 0) "$fyCount FY rows" else "Financials live"}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.testTag("admin_ai_override_summary"),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         OutlinedTextField(
                             value = overview,
                             onValueChange = { overview = it },
@@ -1089,6 +1559,73 @@ fun AdminIpoEditorSheet(
             dismissButton = {
                 TextButton(onClick = { showResetConfirm = false }) {
                     Text("Cancel")
+                }
+            },
+        )
+    }
+
+    val activePreviewDraft: AdminAiFundamentalsDraft? = when (aiFundamentalsState) {
+        is AdminAiFundamentalsUiState.Preview -> aiFundamentalsState.draft
+        else -> manualPreviewDraft
+    }
+    if (activePreviewDraft != null) {
+        AdminAiFundamentalsPreviewSheet(
+            companyName = companyName.trim().ifBlank { initialIpo?.companyName.orEmpty() },
+            baseIpo = initialIpo,
+            initialDraft = activePreviewDraft,
+            isSaving = isSaving,
+            isRegenerating = aiFundamentalsState is AdminAiFundamentalsUiState.Loading,
+            onDismiss = {
+                manualPreviewDraft = null
+                onDismissAiFundamentals?.invoke()
+            },
+            onRegenerate = {
+                manualPreviewDraft = null
+                val useFallback = activePreviewDraft.sourceKind == AdminAiSourceKind.GEMINI_FALLBACK &&
+                    sebiDocumentUrl.trim().isEmpty()
+                onFetchAiFundamentals?.invoke(
+                    AdminAiFundamentalsRequest(
+                        companyName = companyName.trim(),
+                        boardType = boardType,
+                        sector = sector.trim(),
+                        exchange = exchange.trim(),
+                        priceLow = priceLowText.trim().toIntOrNull() ?: 0,
+                        priceHigh = priceHighText.trim().toIntOrNull() ?: 0,
+                        issueSizeCr = issueSizeText.trim().toDoubleOrNull() ?: 0.0,
+                        rhpUrl = initialIpo?.rhpUrl.orEmpty(),
+                        drhpUrl = initialIpo?.drhpUrl.orEmpty(),
+                        prospectusUrl = initialIpo?.prospectusUrl.orEmpty(),
+                        sebiDocumentUrl = sebiDocumentUrl.trim(),
+                        allowGeminiFallbackWithoutSebi = useFallback,
+                    ),
+                )
+            },
+            onApplyToEditor = { editedDraft ->
+                if (editedDraft.overview.isNotBlank()) {
+                    overview = editedDraft.overview
+                }
+                objectsOfIssueOverride = editedDraft.objectsOfIssue.takeIf { it.isNotEmpty() }
+                valuationOverride = editedDraft.valuation
+                financialYearsOverride = editedDraft.financialYears.takeIf { it.isNotEmpty() }
+                manualPreviewDraft = null
+                onDismissAiFundamentals?.invoke()
+            },
+            onSaveToFirestore = { editedDraft ->
+                if (editedDraft.overview.isNotBlank()) {
+                    overview = editedDraft.overview
+                }
+                objectsOfIssueOverride = editedDraft.objectsOfIssue.takeIf { it.isNotEmpty() }
+                valuationOverride = editedDraft.valuation
+                financialYearsOverride = editedDraft.financialYears.takeIf { it.isNotEmpty() }
+                val saveDirect = onSaveAiFundamentalsToFirestore
+                if (saveDirect != null) {
+                    saveDirect(companyName.trim(), editedDraft) {
+                        manualPreviewDraft = null
+                    }
+                } else {
+                    manualPreviewDraft = null
+                    onDismissAiFundamentals?.invoke()
+                    attemptSave()
                 }
             },
         )

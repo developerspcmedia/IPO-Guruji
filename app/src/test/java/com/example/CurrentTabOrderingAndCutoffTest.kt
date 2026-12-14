@@ -7,10 +7,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
 import com.example.data.local.IpoSeedData
+import com.example.data.model.BoardType
 import com.example.data.model.IpoDateUtils
 import com.example.data.model.IpoEntity
 import com.example.data.model.IpoStatus
 import com.example.data.model.IpoTimelineBucket
+import com.example.ui.components.isIpoDateHighlightActive
 import com.example.ui.screens.IpoBoardScreen
 import com.example.ui.theme.IpoPulseTheme
 import com.example.ui.viewmodel.BoardSortMode
@@ -345,5 +347,77 @@ class CurrentTabOrderingAndCutoffTest {
 
         composeRule.onNodeWithTag("current_section_allotment_label").assertDoesNotExist()
         composeRule.onNodeWithTag("current_section_open_label").assertIsDisplayed()
+    }
+
+    @Test
+    fun `start and close date highlight is active only for open phase mainboard and sme ipos`() {
+        val refMs = istTimeMs(2026, Calendar.DECEMBER, 10, 12, 0)
+
+        val openMainboard = makeIpo(
+            id = "open-mb",
+            name = "Open Mainboard IPO",
+            openDate = "9 Dec 2026",
+            closeDate = "11 Dec 2026",
+            listingDate = "16 Dec 2026",
+            status = IpoStatus.LIVE,
+            sortOrder = 1,
+        ).copy(boardType = BoardType.MAINBOARD)
+
+        val openSme = openMainboard.copy(
+            id = "open-sme",
+            companyName = "Open SME IPO",
+            boardType = BoardType.SME,
+        )
+
+        val allotmentMainboard = makeIpo(
+            id = "allot-mb",
+            name = "Allotment Mainboard IPO",
+            openDate = "4 Dec 2026",
+            closeDate = "8 Dec 2026",
+            listingDate = "12 Dec 2026",
+            status = IpoStatus.CLOSED,
+            sortOrder = 2,
+        ).copy(boardType = BoardType.MAINBOARD)
+
+        val allotmentSme = allotmentMainboard.copy(
+            id = "allot-sme",
+            companyName = "Allotment SME IPO",
+            boardType = BoardType.SME,
+        )
+
+        val upcomingMainboard = makeIpo(
+            id = "upcoming-mb",
+            name = "Upcoming Mainboard IPO",
+            openDate = "15 Dec 2026",
+            closeDate = "17 Dec 2026",
+            listingDate = "22 Dec 2026",
+            status = IpoStatus.UPCOMING,
+            sortOrder = 3,
+        ).copy(boardType = BoardType.MAINBOARD)
+
+        val upcomingSmeStaleLive = upcomingMainboard.copy(
+            id = "upcoming-sme-stale",
+            companyName = "Upcoming SME Stale Live IPO",
+            boardType = BoardType.SME,
+            status = IpoStatus.LIVE,
+        )
+
+        val listedIpo = makeIpo(
+            id = "listed-mb",
+            name = "Listed Mainboard IPO",
+            openDate = "1 Dec 2026",
+            closeDate = "3 Dec 2026",
+            listingDate = "8 Dec 2026",
+            status = IpoStatus.CLOSED,
+            sortOrder = 4,
+        )
+
+        assertTrue(isIpoDateHighlightActive(openMainboard, referenceTimeMs = refMs))
+        assertTrue(isIpoDateHighlightActive(openSme, referenceTimeMs = refMs))
+        assertFalse(isIpoDateHighlightActive(allotmentMainboard, referenceTimeMs = refMs))
+        assertFalse(isIpoDateHighlightActive(allotmentSme, referenceTimeMs = refMs))
+        assertFalse(isIpoDateHighlightActive(upcomingMainboard, referenceTimeMs = refMs))
+        assertFalse(isIpoDateHighlightActive(upcomingSmeStaleLive, referenceTimeMs = refMs))
+        assertFalse(isIpoDateHighlightActive(listedIpo, isListedTab = true, referenceTimeMs = refMs))
     }
 }

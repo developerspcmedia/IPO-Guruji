@@ -30,7 +30,10 @@ data class UsIpoUiState(
     val upcomingCount: Int = 0,
     val pricedCount: Int = 0,
     val filedCount: Int = 0,
-)
+) {
+    val isCrossTabSearchActive: Boolean
+        get() = searchQuery.trim().isNotBlank()
+}
 
 private data class UsIpoFilterInputs(
     val selectedStatus: UsIpoStatus = UsIpoStatus.UPCOMING,
@@ -67,27 +70,34 @@ class UsIpoViewModel(
         val filedCount = allItems.count { it.status == UsIpoStatus.FILED }
 
         val query = filters.searchQuery.trim()
-        val statusMatched = allItems.filter { it.status == filters.selectedStatus }
-        val searchMatched = if (query.isBlank()) {
-            statusMatched
+        val sorted = if (query.isBlank()) {
+            val statusMatched = allItems.filter { it.status == filters.selectedStatus }
+            when (filters.selectedStatus) {
+                UsIpoStatus.UPCOMING -> statusMatched.sortedWith(
+                    compareBy<UsIpoEntity> { if (it.eventDateEpochMs > 0L) 0 else 1 }
+                        .thenBy { it.eventDateEpochMs }
+                        .thenByDescending { it.dealSizeNumericUsd }
+                        .thenBy { it.companyName },
+                )
+                UsIpoStatus.PRICED, UsIpoStatus.FILED -> statusMatched.sortedWith(
+                    compareByDescending<UsIpoEntity> { it.eventDateEpochMs }
+                        .thenByDescending { it.dealSizeNumericUsd }
+                        .thenBy { it.companyName },
+                )
+            }
         } else {
-            statusMatched.filter { item ->
+            val crossTabMatched = allItems.filter { item ->
                 item.companyName.contains(query, ignoreCase = true) ||
                     item.symbol.contains(query, ignoreCase = true) ||
-                    item.exchange.contains(query, ignoreCase = true)
+                    item.exchange.contains(query, ignoreCase = true) ||
+                    item.secFormType.contains(query, ignoreCase = true) ||
+                    item.status.label.contains(query, ignoreCase = true) ||
+                    item.status.badgeLabel.contains(query, ignoreCase = true)
             }
-        }
-
-        val sorted = when (filters.selectedStatus) {
-            UsIpoStatus.UPCOMING -> searchMatched.sortedWith(
-                compareBy<UsIpoEntity> { if (it.eventDateEpochMs > 0L) 0 else 1 }
-                    .thenBy { it.eventDateEpochMs }
+            crossTabMatched.sortedWith(
+                compareBy<UsIpoEntity> { statusSortOrder(it.status) }
                     .thenByDescending { it.dealSizeNumericUsd }
-                    .thenBy { it.companyName },
-            )
-            UsIpoStatus.PRICED, UsIpoStatus.FILED -> searchMatched.sortedWith(
-                compareByDescending<UsIpoEntity> { it.eventDateEpochMs }
-                    .thenByDescending { it.dealSizeNumericUsd }
+                    .thenByDescending { it.eventDateEpochMs }
                     .thenBy { it.companyName },
             )
         }
@@ -112,6 +122,12 @@ class UsIpoViewModel(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = UsIpoUiState(),
     )
+
+    private fun statusSortOrder(status: UsIpoStatus): Int = when (status) {
+        UsIpoStatus.UPCOMING -> 0
+        UsIpoStatus.PRICED -> 1
+        UsIpoStatus.FILED -> 2
+    }
 
     fun ensureLoaded() {
         val now = System.currentTimeMillis()
@@ -145,7 +161,13 @@ class UsIpoViewModel(
     }
 
     fun selectStatus(status: UsIpoStatus) {
-        filterInputs.update { it.copy(selectedStatus = status) }
+        filterInputs.update {
+            it.copy(
+                selectedStatus = status,
+                searchQuery = "",
+                isSearchActive = false,
+            )
+        }
     }
 
     fun setSearchQuery(query: String) {

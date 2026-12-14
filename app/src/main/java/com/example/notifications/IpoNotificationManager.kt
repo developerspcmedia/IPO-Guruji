@@ -10,10 +10,17 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.toBitmap
+import coil.request.ImageRequest
+import coil.request.SuccessResult
 import com.example.MainActivity
 import com.example.R
 import com.example.data.model.AllotmentWatchEntity
@@ -24,6 +31,10 @@ import com.example.data.model.IpoStatus
 import com.example.data.model.NewsCategory
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.AllotmentCheckEvent
+import com.example.ui.components.IpoImageLoader
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
@@ -40,6 +51,16 @@ data class NewsNotificationEvaluationResult(
     val newArticlesToAlert: List<IpoNewsArticle>,
     val updatedKnownNewsIds: Set<String>,
     val updatedUnreadNewsIds: Set<String>,
+)
+
+data class NewsPushThrottleDecision(
+    val shouldPostNotification: Boolean,
+    val leadArticle: IpoNewsArticle? = null,
+    val additionalArticleCount: Int = 0,
+    val updatedLastNotifiedAtMs: Long,
+    val updatedDayKey: String,
+    val updatedCountToday: Int,
+    val suppressedReason: String? = null,
 )
 
 data class SmartIpoAlertEvaluationResult(
@@ -67,6 +88,10 @@ object IpoNotificationManager {
     private const val SMART_ALERT_NOTIFICATION_BASE_ID = 50_000
     private const val PERIODIC_INTERVAL_MS = 60L * 60L * 1000L
     private const val ALLOTMENT_CHECK_INTERVAL_MS = 30L * 60L * 1000L
+    const val NEWS_ALERT_COOLDOWN_MS = 4L * 60L * 60L * 1000L
+    const val MAX_NEWS_ALERTS_PER_DAY = 3
+    const val NEWS_QUIET_HOURS_START_HOUR_IST = 22
+    const val NEWS_QUIET_HOURS_END_HOUR_IST = 8
 
     fun hasNotificationPermission(context: Context): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -111,11 +136,10 @@ object IpoNotificationManager {
 
         val newsChannel = NotificationChannel(
             CHANNEL_NEWS_ALERTS,
-            "Breaking IPO News Alerts",
-            NotificationManager.IMPORTANCE_HIGH,
+            "IPO News Alerts",
+            NotificationManager.IMPORTANCE_DEFAULT,
         ).apply {
-            description = "Instant alerts for breaking Mainboard & SME IPO news, listings, and SEBI filings."
-            enableVibration(true)
+            description = "Paced alerts for important Mainboard & SME IPO news, listings, and SEBI filings (max 3/day)."
         }
 
         val smartAlertsChannel = NotificationChannel(
@@ -240,7 +264,7 @@ object IpoNotificationManager {
         }
 
         val updatedKnown = if (hasNewsBaseline) {
-            (knownNewsIds + currentIds)
+            (currentIds + knownNewsIds)
         } else {
             currentIds
         }
@@ -258,10 +282,83 @@ object IpoNotificationManager {
         )
     }
 
+    internal fun evaluateNewsPushThrottle(
+        matchingArticles: List<IpoNewsArticle>,
+        lastNewsNotifiedAtMs: Long,
+        newsNotifiedDayKey: String,
+        newsNotifiedCountToday: Int,
+        nowEpochMs: Long = System.currentTimeMillis(),
+        allowSystemNotification: Boolean = true,
+    ): NewsPushThrottleDecision {
+        val ist = TimeZone.getTimeZone("Asia/Kolkata")
+        val nowCal = Calendar.getInstance(ist).apply { timeInMillis = nowEpochMs }
+        val todayKey = String.format(
+            Locale.US,
+            "%04d-%02d-%02d",
+            nowCal.get(Calendar.YEAR),
+            nowCal.get(Calendar.MONTH) + 1,
+            nowCal.get(Calendar.DAY_OF_MONTH),
+        )
+        val countToday = if (newsNotifiedDayKey == todayKey) newsNotifiedCountToday else 0
+
+        if (!allowSystemNotification || matchingArticles.isEmpty()) {
+            return NewsPushThrottleDecision(
+                shouldPostNotification = false,
+                updatedLastNotifiedAtMs = lastNewsNotifiedAtMs,
+                updatedDayKey = if (newsNotifiedDayKey.isBlank()) todayKey else newsNotifiedDayKey,
+                updatedCountToday = countToday,
+                suppressedReason = if (!allowSystemNotification) "foreground_silent" else "no_new_articles",
+            )
+        }
+
+        val hourIst = nowCal.get(Calendar.HOUR_OF_DAY)
+        if (hourIst < NEWS_QUIET_HOURS_END_HOUR_IST || hourIst >= NEWS_QUIET_HOURS_START_HOUR_IST) {
+            return NewsPushThrottleDecision(
+                shouldPostNotification = false,
+                updatedLastNotifiedAtMs = lastNewsNotifiedAtMs,
+                updatedDayKey = todayKey,
+                updatedCountToday = countToday,
+                suppressedReason = "quiet_hours",
+            )
+        }
+
+        if (countToday >= MAX_NEWS_ALERTS_PER_DAY) {
+            return NewsPushThrottleDecision(
+                shouldPostNotification = false,
+                updatedLastNotifiedAtMs = lastNewsNotifiedAtMs,
+                updatedDayKey = todayKey,
+                updatedCountToday = countToday,
+                suppressedReason = "daily_cap",
+            )
+        }
+
+        if (lastNewsNotifiedAtMs > 0L && (nowEpochMs - lastNewsNotifiedAtMs) < NEWS_ALERT_COOLDOWN_MS) {
+            return NewsPushThrottleDecision(
+                shouldPostNotification = false,
+                updatedLastNotifiedAtMs = lastNewsNotifiedAtMs,
+                updatedDayKey = todayKey,
+                updatedCountToday = countToday,
+                suppressedReason = "cooldown",
+            )
+        }
+
+        return NewsPushThrottleDecision(
+            shouldPostNotification = true,
+            leadArticle = matchingArticles.first(),
+            additionalArticleCount = (matchingArticles.size - 1).coerceAtLeast(0),
+            updatedLastNotifiedAtMs = nowEpochMs,
+            updatedDayKey = todayKey,
+            updatedCountToday = countToday + 1,
+            suppressedReason = null,
+        )
+    }
+
     suspend fun processNewsSyncNotifications(
         context: Context,
         preferencesRepository: UserPreferencesRepository,
         articles: List<IpoNewsArticle>,
+        allowSystemNotification: Boolean = true,
+        nowEpochMs: Long = System.currentTimeMillis(),
     ): NewsNotificationEvaluationResult {
         val snapshot = preferencesRepository.getNewsNotificationSnapshot()
         val result = evaluateNewsNotificationEvents(
@@ -273,16 +370,40 @@ object IpoNotificationManager {
             enabledCategories = snapshot.enabledCategories,
         )
 
-        preferencesRepository.updateNewsNotificationTracking(
-            knownNewsIds = result.updatedKnownNewsIds,
-            unreadNewsIds = result.updatedUnreadNewsIds,
+        val canNotify = allowSystemNotification && hasNotificationPermission(context)
+        val throttle = evaluateNewsPushThrottle(
+            matchingArticles = result.newArticlesToAlert,
+            lastNewsNotifiedAtMs = snapshot.lastNewsNotifiedAtMs,
+            newsNotifiedDayKey = snapshot.newsNotifiedDayKey,
+            newsNotifiedCountToday = snapshot.newsNotifiedCountToday,
+            nowEpochMs = nowEpochMs,
+            allowSystemNotification = canNotify,
         )
 
-        if (hasNotificationPermission(context) && result.newArticlesToAlert.isNotEmpty()) {
+        if (throttle.shouldPostNotification && throttle.leadArticle != null) {
             ensureChannels(context)
-            result.newArticlesToAlert.take(3).forEach { article ->
-                postNewsAlertNotification(context, article)
-            }
+            val thumbnailBitmap = fetchNewsThumbnailBitmap(
+                context = context,
+                imageUrl = throttle.leadArticle.imageUrl,
+            )
+            postNewsAlertNotification(
+                context = context,
+                article = throttle.leadArticle,
+                additionalArticleCount = throttle.additionalArticleCount,
+                thumbnailBitmap = thumbnailBitmap,
+            )
+            preferencesRepository.updateNewsNotificationTracking(
+                knownNewsIds = result.updatedKnownNewsIds,
+                unreadNewsIds = result.updatedUnreadNewsIds,
+                lastNewsNotifiedAtMs = throttle.updatedLastNotifiedAtMs,
+                newsNotifiedDayKey = throttle.updatedDayKey,
+                newsNotifiedCountToday = throttle.updatedCountToday,
+            )
+        } else {
+            preferencesRepository.updateNewsNotificationTracking(
+                knownNewsIds = result.updatedKnownNewsIds,
+                unreadNewsIds = result.updatedUnreadNewsIds,
+            )
         }
 
         return result
@@ -521,51 +642,102 @@ object IpoNotificationManager {
         NotificationManagerCompat.from(context).notify(notificationId, builder.build())
     }
 
-    fun postNewsAlertNotification(context: Context, article: IpoNewsArticle) {
+    suspend fun fetchNewsThumbnailBitmap(
+        context: Context,
+        imageUrl: String,
+    ): Bitmap? {
+        val cleanUrl = imageUrl.trim()
+        if (cleanUrl.isBlank()) return null
+        return withTimeoutOrNull(2_500L) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val loader = IpoImageLoader.get(context)
+                    val request = ImageRequest.Builder(context)
+                        .data(cleanUrl)
+                        .size(256, 256)
+                        .allowHardware(false)
+                        .build()
+                    val result = loader.execute(request) as? SuccessResult ?: return@runCatching null
+                    val rawBitmap = result.drawable.toBitmap()
+                    cropSquareThumbnail(rawBitmap, sizePx = 192)
+                }.getOrNull()
+            }
+        }
+    }
+
+    internal fun cropSquareThumbnail(
+        source: Bitmap,
+        sizePx: Int = 192,
+    ): Bitmap? {
+        if (source.width <= 0 || source.height <= 0 || sizePx <= 0) return null
+        val minSide = minOf(source.width, source.height)
+        val left = (source.width - minSide) / 2
+        val top = (source.height - minSide) / 2
+        val srcRect = Rect(left, top, left + minSide, top + minSide)
+        val dstRect = Rect(0, 0, sizePx, sizePx)
+        val output = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(source, srcRect, dstRect, paint)
+        return output
+    }
+
+    fun postNewsAlertNotification(
+        context: Context,
+        article: IpoNewsArticle,
+        additionalArticleCount: Int = 0,
+        thumbnailBitmap: Bitmap? = null,
+    ) {
         if (!hasNotificationPermission(context)) return
         ensureChannels(context)
 
         val notificationId = NEWS_NOTIFICATION_BASE_ID + abs(article.id.hashCode() % 9_000)
-        val prefix = if (article.category == NewsCategory.USA_IPOS) {
-            "USA IPO Alert"
-        } else {
-            article.category.label
-        }
-        val title = "$prefix: ${article.title}"
-        val body = "${article.source} • ${article.summary}"
-
-        val builder = NotificationCompat.Builder(context, CHANNEL_NEWS_ALERTS)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true)
-            .setContentIntent(createNewsPendingIntent(context, article.id, notificationId))
-
-        NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+        postNewsStyleNotification(
+            context = context,
+            article = article,
+            notificationId = notificationId,
+            priority = NotificationCompat.PRIORITY_DEFAULT,
+            thumbnailBitmap = thumbnailBitmap,
+        )
     }
 
-    fun postSampleNewsAlertNotification(context: Context, article: IpoNewsArticle) {
+    fun postSampleNewsAlertNotification(
+        context: Context,
+        article: IpoNewsArticle,
+        thumbnailBitmap: Bitmap? = null,
+    ) {
         if (!hasNotificationPermission(context)) return
         ensureChannels(context)
 
         val notificationId = NEWS_NOTIFICATION_BASE_ID + 9_999
-        val title = if (article.category == NewsCategory.USA_IPOS) {
-            "USA IPO News Alert: ${article.title}"
-        } else {
-            "IPO News Alert: ${article.title}"
-        }
-        val body = "${article.source} • ${article.category.label} — Tap to open the News tab."
+        postNewsStyleNotification(
+            context = context,
+            article = article,
+            notificationId = notificationId,
+            priority = NotificationCompat.PRIORITY_HIGH,
+            thumbnailBitmap = thumbnailBitmap,
+        )
+    }
 
+    private fun postNewsStyleNotification(
+        context: Context,
+        article: IpoNewsArticle,
+        notificationId: Int,
+        priority: Int,
+        thumbnailBitmap: Bitmap?,
+    ) {
+        val cleanTitle = article.title.trim()
         val builder = NotificationCompat.Builder(context, CHANNEL_NEWS_ALERTS)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentTitle(cleanTitle)
+            .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(cleanTitle))
+            .setPriority(priority)
             .setAutoCancel(true)
             .setContentIntent(createNewsPendingIntent(context, article.id, notificationId))
+
+        if (thumbnailBitmap != null) {
+            builder.setLargeIcon(thumbnailBitmap)
+        }
 
         NotificationManagerCompat.from(context).notify(notificationId, builder.build())
     }

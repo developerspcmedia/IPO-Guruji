@@ -99,6 +99,11 @@ import com.example.ui.components.AppNavigationDrawerSheet
 import com.example.ui.components.DrawerMenuItemId
 import com.example.ui.components.ExitAppDialog
 import com.example.ui.components.GlassBackdrop
+import com.example.ui.components.InAppUpdateBanner
+import com.example.ui.components.PLAY_STORE_APP_URL
+import com.example.update.InAppReviewEligibilityPolicy
+import com.example.update.InAppUpdateUiState
+import com.example.update.PlayStoreRatingHelper
 import com.example.ui.theme.LocalGlassStyle
 import com.example.ui.screens.AllotmentAlertsScreen
 import com.example.ui.screens.AllotmentHubScreen
@@ -227,6 +232,12 @@ fun AppNavigation(
     pendingOpenNewsTab: Boolean = false,
     pendingNewsArticleId: String? = null,
     onConsumeOpenNewsTab: () -> Unit = {},
+    inAppUpdateState: InAppUpdateUiState = InAppUpdateUiState(),
+    onStartAppUpdate: () -> Unit = {},
+    onCompleteAppUpdate: () -> Unit = {},
+    onOpenPlayStoreUpdate: () -> Unit = {},
+    onDismissAppUpdate: () -> Unit = {},
+    onRequestInAppReview: ((onAttempted: () -> Unit) -> Unit) = {},
     onExitApp: (() -> Unit)? = null,
 ) {
     val navController = rememberNavController()
@@ -507,6 +518,37 @@ fun AppNavigation(
         }
     }
 
+    // Contextual Google Play In-App Review trigger: fires silently when an engaged user
+    // returns to the main India or USA IPO board after viewing an IPO detail screen.
+    var hasVisitedDetailBeforeReturn by remember { mutableStateOf(false) }
+    LaunchedEffect(isDetailScreen, isUsDetailScreen, isBoardScreen, isUsBoardScreen) {
+        if (isDetailScreen || isUsDetailScreen) {
+            hasVisitedDetailBeforeReturn = true
+        } else if (hasVisitedDetailBeforeReturn && (isBoardScreen || isUsBoardScreen)) {
+            hasVisitedDetailBeforeReturn = false
+            val isOverlayBlocking = inAppUpdateState.isVisible ||
+                showSettingsSheet ||
+                showContactDialog ||
+                showExitDialog ||
+                drawerState.isOpen
+            val snapshot = runCatching { preferencesRepository.getInAppReviewSnapshot() }.getOrNull()
+            if (
+                snapshot != null &&
+                InAppReviewEligibilityPolicy.shouldPromptForReview(
+                    snapshot = snapshot,
+                    nowMs = System.currentTimeMillis(),
+                    isOverlayBlocking = isOverlayBlocking,
+                )
+            ) {
+                onRequestInAppReview {
+                    scope.launch {
+                        runCatching { preferencesRepository.recordReviewPromptAttempt() }
+                    }
+                }
+            }
+        }
+    }
+
     val activeDrawerItem = when {
         isUserProfileScreen -> DrawerMenuItemId.USER_PROFILE
         isAdminDashboardScreen -> DrawerMenuItemId.ADMIN_DASHBOARD
@@ -524,7 +566,6 @@ fun AppNavigation(
         isPrivacyScreen -> DrawerMenuItemId.PRIVACY_POLICY
         isTermsScreen -> DrawerMenuItemId.TERMS_CONDITIONS
         uiState.timelineTab == BoardTimelineTab.LISTED -> DrawerMenuItemId.LISTED
-        uiState.boardFilter == BoardFilter.MAINBOARD -> DrawerMenuItemId.MAINBOARD
         uiState.boardFilter == BoardFilter.SME -> DrawerMenuItemId.SME
         else -> DrawerMenuItemId.HOME
     }
@@ -574,18 +615,28 @@ fun AppNavigation(
         )
     }
 
+    fun navigateToBoardRoot() {
+        showSettingsSheet = false
+        showContactDialog = false
+        showExitDialog = false
+        if (navController.currentDestination?.hasRoute<IpoBoardRoute>() == true) {
+            return
+        }
+        val popped = navController.popBackStack(IpoBoardRoute, inclusive = false)
+        if (!popped) {
+            navController.navigate(IpoBoardRoute) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    inclusive = false
+                }
+                launchSingleTop = true
+            }
+        }
+    }
+
     fun handleBottomBarClick(action: BottomBarAction) {
         when (action) {
             BottomBarAction.India -> {
-                if (!isBoardScreen) {
-                    navController.navigate(IpoBoardRoute) {
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            saveState = true
-                        }
-                        launchSingleTop = true
-                        restoreState = true
-                    }
-                }
+                navigateToBoardRoot()
             }
 
             BottomBarAction.Usa -> {
@@ -638,18 +689,6 @@ fun AppNavigation(
         }
     }
 
-    fun navigateToBoardRoot() {
-        if (!isBoardScreen) {
-            navController.navigate(IpoBoardRoute) {
-                popUpTo(navController.graph.findStartDestination().id) {
-                    saveState = true
-                }
-                launchSingleTop = true
-                restoreState = true
-            }
-        }
-    }
-
     fun handleDrawerSelection(item: DrawerMenuItemId) {
         scope.launch { drawerState.close() }
         when (item) {
@@ -667,20 +706,27 @@ fun AppNavigation(
 
             DrawerMenuItemId.HOME -> {
                 boardViewModel.setTimelineTab(BoardTimelineTab.CURRENT)
-                boardViewModel.setBoardFilter(BoardFilter.ALL)
+                boardViewModel.setBoardFilter(BoardFilter.MAINBOARD)
                 boardViewModel.setStatusFilter(StatusFilter.ALL)
+                boardViewModel.setSearchQuery("")
+                boardViewModel.setSearchActive(false)
+                boardViewModel.setSavedOnlyFilter(false)
                 navigateToBoardRoot()
             }
 
             DrawerMenuItemId.MAINBOARD -> {
                 boardViewModel.setTimelineTab(BoardTimelineTab.CURRENT)
                 boardViewModel.setBoardFilter(BoardFilter.MAINBOARD)
+                boardViewModel.setSearchActive(false)
+                boardViewModel.setSavedOnlyFilter(false)
                 navigateToBoardRoot()
             }
 
             DrawerMenuItemId.SME -> {
                 boardViewModel.setTimelineTab(BoardTimelineTab.CURRENT)
                 boardViewModel.setBoardFilter(BoardFilter.SME)
+                boardViewModel.setSearchActive(false)
+                boardViewModel.setSavedOnlyFilter(false)
                 navigateToBoardRoot()
             }
 
@@ -689,8 +735,10 @@ fun AppNavigation(
             }
 
             DrawerMenuItemId.LISTED -> {
-                boardViewModel.setBoardFilter(BoardFilter.ALL)
+                boardViewModel.setBoardFilter(BoardFilter.MAINBOARD)
                 boardViewModel.setTimelineTab(BoardTimelineTab.LISTED)
+                boardViewModel.setSearchActive(false)
+                boardViewModel.setSavedOnlyFilter(false)
                 navigateToBoardRoot()
             }
 
@@ -699,7 +747,7 @@ fun AppNavigation(
             }
 
             DrawerMenuItemId.ALLOTMENT_ALERTS -> {
-                navController.navigate(AllotmentAlertsRoute()) { launchSingleTop = true }
+                handleBottomBarClick(BottomBarAction.Allotment)
             }
 
             DrawerMenuItemId.ALLOTMENT_HUB -> {
@@ -740,7 +788,7 @@ fun AppNavigation(
                     if (uiState.marketPulse.liveCount > 0) {
                         appendLine("Currently tracking ${uiState.marketPulse.liveCount} Open IPOs with live subscription updates.")
                     }
-                    append("Check out IPO Guruji on Android.")
+                    append("Download IPO Guruji on Google Play: $PLAY_STORE_APP_URL")
                 }
                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
@@ -750,6 +798,13 @@ fun AppNavigation(
                 runCatching {
                     context.startActivity(Intent.createChooser(shareIntent, "Share IPO Guruji"))
                 }
+            }
+
+            DrawerMenuItemId.RATE_APP -> {
+                scope.launch {
+                    runCatching { preferencesRepository.recordManualRateAppTap() }
+                }
+                PlayStoreRatingHelper.openPlayStoreForRating(context)
             }
 
             DrawerMenuItemId.PRIVACY_POLICY -> {
@@ -783,7 +838,7 @@ fun AppNavigation(
                     liveIpoCount = uiState.marketPulse.liveCount,
                     lastSyncedLabel = uiState.lastSyncedLabel,
                     drawerWidth = drawerWidth,
-                    onSelectItem = ::handleDrawerSelection,
+                    onSelectItem = { item -> handleDrawerSelection(item) },
                     onQuickSyncCatalog = {
                         scope.launch { drawerState.close() }
                         boardViewModel.refreshCatalogNow()
@@ -983,18 +1038,27 @@ fun AppNavigation(
                     }
                 }
 
-                Column(modifier = Modifier.weight(1f)) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .then(
-                                if (!isDetailScreen && !isUsDetailScreen) {
-                                    Modifier.windowInsetsPadding(WindowInsets.statusBars)
-                                } else {
-                                    Modifier
-                                },
-                            ),
-                    ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .then(
+                            if (!isDetailScreen && !isUsDetailScreen) {
+                                Modifier.windowInsetsPadding(WindowInsets.statusBars)
+                            } else {
+                                Modifier
+                            },
+                        ),
+                ) {
+                    if (!isDetailScreen && !isUsDetailScreen) {
+                        InAppUpdateBanner(
+                            state = inAppUpdateState,
+                            onDownloadClick = onStartAppUpdate,
+                            onInstallClick = onCompleteAppUpdate,
+                            onOpenPlayStoreClick = onOpenPlayStoreUpdate,
+                            onDismissClick = onDismissAppUpdate,
+                        )
+                    }
+                    Box(modifier = Modifier.weight(1f)) {
                         NavHost(
                             navController = navController,
                             startDestination = IpoBoardRoute,
@@ -1501,12 +1565,17 @@ fun AppNavigation(
                                             onBack = { navController.popBackStack() },
                                             onSearchQueryChange = adminViewModel::setSearchQuery,
                                             onSelectFilter = adminViewModel::setFilter,
+                                            onSelectTimelineTab = adminViewModel::setTimelineTab,
+                                            onResetFilters = adminViewModel::resetFilters,
                                             onRefreshCloudOverrides = adminViewModel::refreshCloudOverrides,
                                             onSaveOverride = adminViewModel::saveManualOverride,
                                             onToggleHideIpo = adminViewModel::toggleHideIpo,
                                             onResetToLiveSync = adminViewModel::resetToLiveSync,
                                             onClearFeedback = adminViewModel::clearFeedback,
                                             onLoadAdminNote = adminViewModel::fetchAdminNote,
+                                            onFetchAiFundamentals = adminViewModel::fetchAiFundamentals,
+                                            onDismissAiFundamentals = adminViewModel::dismissAiFundamentals,
+                                            onSaveAiFundamentalsToFirestore = adminViewModel::saveAiFundamentalsToFirestore,
                                         )
                                     }
                                 }

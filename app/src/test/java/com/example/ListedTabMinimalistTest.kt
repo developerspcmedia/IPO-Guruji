@@ -3,12 +3,18 @@ package com.example
 import android.content.Context
 import android.os.Looper
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.TextUnit
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -26,10 +32,19 @@ import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.IpoFilingVerifier
 import com.example.data.repository.IpoNewsRepository
 import com.example.data.repository.IpoRepository
+import com.example.data.repository.LiveIpoCloudRepository
+import androidx.compose.ui.graphics.Color
 import com.example.ui.components.LISTED_BSE_URL
 import com.example.ui.components.LISTED_NSE_URL
+import com.example.ui.components.ListedIpoCard
+import com.example.ui.components.formatListedPriceAmount
+import com.example.ui.components.formatListingPriceChange
 import com.example.ui.screens.IpoBoardScreen
+import com.example.ui.theme.AppTypography
+import com.example.ui.theme.BearishCrimson
+import com.example.ui.theme.BullishEmerald
 import com.example.ui.theme.IpoPulseTheme
+import com.example.ui.theme.MutedSlate
 import com.example.ui.viewmodel.BoardTimelineTab
 import com.example.ui.viewmodel.IpoBoardUiState
 import com.example.ui.viewmodel.IpoBoardViewModel
@@ -40,6 +55,7 @@ import java.util.TimeZone
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -291,6 +307,8 @@ class ListedTabMinimalistTest {
         }
         composeRule.waitForIdle()
 
+        composeRule.onNodeWithTag("ipo_lazy_column")
+            .performScrollToNode(hasTestTag("listed_tab_disclaimer_card"))
         composeRule.onNodeWithTag("listed_tab_disclaimer_card").assertIsDisplayed()
         composeRule
             .onNodeWithText("These IPOs have listed. Please check the listing details on NSE or BSE before you act.")
@@ -345,21 +363,27 @@ class ListedTabMinimalistTest {
         composeRule.waitForIdle()
 
         // Allowed fields ARE shown
+        composeRule.onNodeWithTag("ipo_lazy_column")
+            .performScrollToNode(hasTestTag("listed_ipo_card_rich-listed-ipo"))
         composeRule.onNodeWithText("Matangi Rubber Industries").assertIsDisplayed()
         composeRule.onNodeWithTag("listed_ipo_board_rich-listed-ipo").assertIsDisplayed()
         composeRule.onNodeWithText("Listed on 03 Dec 2026").assertIsDisplayed()
+        composeRule.onNodeWithText("Listing price ₹192").assertIsDisplayed()
+        composeRule.onNodeWithTag("ipo_lazy_column")
+            .performScrollToNode(hasTestTag("listed_tab_source_note"))
+        composeRule
+            .onNodeWithText("Source: InvestorGain / IPOWatch. Verify on NSE or BSE.")
+            .assertIsDisplayed()
 
         // Disallowed fields MUST NOT appear anywhere on the Listed tab
         val forbiddenSnippets = listOf(
             "163",
             "172",
-            "192",
             "78",
             "450.5",
             "14.25",
             "Price Band",
             "Issue Price",
-            "Listing Price",
             "Lot Size",
             "Subscription",
             "GMP",
@@ -393,7 +417,7 @@ class ListedTabMinimalistTest {
                 baseEntity().copy(
                     id = "listed-day-$day",
                     companyName = "Listed Company $day",
-                    boardType = if (day % 2 == 0) BoardType.MAINBOARD else BoardType.SME,
+                    boardType = BoardType.MAINBOARD,
                     status = IpoStatus.CLOSED,
                     openDate = "",
                     closeDate = "",
@@ -486,5 +510,473 @@ class ListedTabMinimalistTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("listed_empty_state").assertIsDisplayed()
         composeRule.onNodeWithText("No recently listed IPOs.").assertIsDisplayed()
+        composeRule.onNodeWithTag("listed_tab_disclaimer_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("listed_tab_source_note").assertDoesNotExist()
+        assertEquals(
+            0,
+            composeRule.onAllNodesWithText("Source: InvestorGain / IPOWatch. Verify on NSE or BSE.")
+                .fetchSemanticsNodes().size,
+        )
+    }
+
+    private fun SemanticsNode.renderedFontSize(): TextUnit {
+        val results = mutableListOf<TextLayoutResult>()
+        val action = config[SemanticsActions.GetTextLayoutResult].action
+        action?.invoke(results)
+        assertTrue("Expected text layout result for node", results.isNotEmpty())
+        return results.first().layoutInput.style.fontSize
+    }
+
+    private fun SemanticsNode.renderedTextColor(): Color {
+        val results = mutableListOf<TextLayoutResult>()
+        val action = config[SemanticsActions.GetTextLayoutResult].action
+        action?.invoke(results)
+        assertTrue("Expected text layout result for node", results.isNotEmpty())
+        return results.first().layoutInput.style.color
+    }
+
+    @Test
+    fun `listed IPO card with listingPrice 172 shows price in date font size and contains no source text`() {
+        val ipo = baseEntity().copy(
+            id = "listed-172",
+            companyName = "Swara Precision Systems",
+            boardType = BoardType.MAINBOARD,
+            status = IpoStatus.CLOSED,
+            listingDate = "05 Dec 2026",
+            listingPrice = 172.0,
+        )
+
+        composeRule.setContent {
+            IpoPulseTheme(darkTheme = false) {
+                ListedIpoCard(ipo = ipo)
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("listed_ipo_name_listed-172").assertIsDisplayed()
+        composeRule.onNodeWithTag("listed_ipo_date_listed-172").assertIsDisplayed()
+        composeRule.onNodeWithText("Listed on 05 Dec 2026").assertIsDisplayed()
+        composeRule.onNodeWithTag("listed_ipo_price_listed-172").assertIsDisplayed()
+        composeRule.onNodeWithText("Listing price ₹172").assertIsDisplayed()
+
+        // No ListedIpoCard contains the source text
+        assertEquals(
+            0,
+            composeRule.onAllNodesWithText("Source: InvestorGain", substring = true, ignoreCase = true)
+                .fetchSemanticsNodes().size,
+        )
+
+        val dateFontSize = composeRule.onNodeWithTag("listed_ipo_date_listed-172").fetchSemanticsNode().renderedFontSize()
+        val priceFontSize = composeRule.onNodeWithTag("listed_ipo_price_listed-172").fetchSemanticsNode().renderedFontSize()
+        assertEquals(dateFontSize, priceFontSize)
+    }
+
+    @Test
+    fun `disclaimer is at the bottom below last card and single source line appears once below disclaimer`() {
+        val firstPriced = baseEntity().copy(
+            id = "listed-first",
+            companyName = "First Priced Tech",
+            boardType = BoardType.MAINBOARD,
+            status = IpoStatus.CLOSED,
+            listingDate = "06 Dec 2026",
+            listingPrice = 172.0,
+        )
+        val secondPriced = baseEntity().copy(
+            id = "listed-second",
+            companyName = "Second Priced Infra",
+            boardType = BoardType.SME,
+            status = IpoStatus.CLOSED,
+            listingDate = "05 Dec 2026",
+            listingPrice = 245.5,
+        )
+
+        composeRule.setContent {
+            IpoPulseTheme(darkTheme = false) {
+                IpoBoardScreen(
+                    uiState = IpoBoardUiState(
+                        allIpos = listOf(firstPriced, secondPriced),
+                        filteredIpos = listOf(firstPriced, secondPriced),
+                        timelineTab = BoardTimelineTab.LISTED,
+                        isLoading = false,
+                    ),
+                    onSelectBoardFilter = {},
+                    onSelectStatusFilter = {},
+                    onSearchQueryChange = {},
+                    onToggleSearch = {},
+                    onRefresh = {},
+                    onOpenRadar = {},
+                    onOpenSettings = {},
+                    onIpoClick = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Both listed cards render above the disclaimer card
+        composeRule.onNodeWithTag("ipo_lazy_column")
+            .performScrollToNode(hasTestTag("listed_tab_source_note"))
+
+        val secondCardBounds = composeRule
+            .onNodeWithTag("listed_ipo_card_listed-second")
+            .fetchSemanticsNode()
+            .boundsInRoot
+        val disclaimerBounds = composeRule
+            .onNodeWithTag("listed_tab_disclaimer_card")
+            .fetchSemanticsNode()
+            .boundsInRoot
+        val sourceBounds = composeRule
+            .onNodeWithTag("listed_tab_source_note")
+            .fetchSemanticsNode()
+            .boundsInRoot
+
+        // Disclaimer card is below the last listed IPO card
+        assertTrue(
+            "Expected disclaimer card (${disclaimerBounds.top}) below last listed card (${secondCardBounds.bottom})",
+            disclaimerBounds.top >= secondCardBounds.bottom,
+        )
+        // Source line is below the disclaimer card
+        assertTrue(
+            "Expected source line (${sourceBounds.top}) below disclaimer card (${disclaimerBounds.bottom})",
+            sourceBounds.top >= disclaimerBounds.bottom,
+        )
+
+        // Source text appears exactly once across the entire Listed list
+        assertEquals(
+            1,
+            composeRule.onAllNodesWithText("Source: InvestorGain / IPOWatch. Verify on NSE or BSE.")
+                .fetchSemanticsNodes().size,
+        )
+
+        // Source text uses extra small style (<= labelSmall)
+        val sourceFontSize = composeRule
+            .onNodeWithTag("listed_tab_source_note")
+            .fetchSemanticsNode()
+            .renderedFontSize()
+        assertTrue(sourceFontSize.value <= AppTypography.labelSmall.fontSize.value)
+    }
+
+    @Test
+    fun `when no listed card has a listing price disclaimer is last item and no source line is shown`() {
+        val unpricedOne = baseEntity().copy(
+            id = "listed-unpriced-1",
+            companyName = "Unpriced Alpha Ltd",
+            boardType = BoardType.MAINBOARD,
+            status = IpoStatus.CLOSED,
+            listingDate = "06 Dec 2026",
+            listingPrice = 0.0,
+        )
+        val unpricedTwo = baseEntity().copy(
+            id = "listed-unpriced-2",
+            companyName = "Unpriced Beta Ltd",
+            boardType = BoardType.SME,
+            status = IpoStatus.CLOSED,
+            listingDate = "05 Dec 2026",
+            listingPrice = 0.0,
+        )
+
+        composeRule.setContent {
+            IpoPulseTheme(darkTheme = false) {
+                IpoBoardScreen(
+                    uiState = IpoBoardUiState(
+                        allIpos = listOf(unpricedOne, unpricedTwo),
+                        filteredIpos = listOf(unpricedOne, unpricedTwo),
+                        timelineTab = BoardTimelineTab.LISTED,
+                        isLoading = false,
+                    ),
+                    onSelectBoardFilter = {},
+                    onSelectStatusFilter = {},
+                    onSearchQueryChange = {},
+                    onToggleSearch = {},
+                    onRefresh = {},
+                    onOpenRadar = {},
+                    onOpenSettings = {},
+                    onIpoClick = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("ipo_lazy_column")
+            .performScrollToNode(hasTestTag("listed_tab_disclaimer_card"))
+        composeRule.onNodeWithTag("listed_tab_disclaimer_card").assertIsDisplayed()
+
+        val lastCardBounds = composeRule
+            .onNodeWithTag("listed_ipo_card_listed-unpriced-2")
+            .fetchSemanticsNode()
+            .boundsInRoot
+        val disclaimerBounds = composeRule
+            .onNodeWithTag("listed_tab_disclaimer_card")
+            .fetchSemanticsNode()
+            .boundsInRoot
+        assertTrue(disclaimerBounds.top >= lastCardBounds.bottom)
+
+        composeRule.onNodeWithTag("listed_tab_source_note").assertDoesNotExist()
+        assertEquals(
+            0,
+            composeRule.onAllNodesWithText("Source: InvestorGain", substring = true, ignoreCase = true)
+                .fetchSemanticsNodes().size,
+        )
+    }
+
+    @Test
+    fun `listed IPO with listingPrice null shows neither price nor source line`() {
+        assertNull(formatListedPriceAmount(null))
+
+        val snapshot = LiveIpoCloudRepository.mapDocumentData(
+            data = mapOf(
+                "sourcesOk" to listOf("ipowatch_listed"),
+                "ipos" to listOf(
+                    mapOf(
+                        "id" to "listed-null-price",
+                        "companyName" to "Null Price Ventures Ltd",
+                        "boardType" to "SME",
+                        "status" to "CLOSED",
+                        "listingDate" to "04 Dec 2026",
+                        "listingPrice" to null,
+                    ),
+                ),
+            ),
+            isFromCache = false,
+        )
+        val ipo = snapshot.ipos.single()
+
+        composeRule.setContent {
+            IpoPulseTheme(darkTheme = false) {
+                ListedIpoCard(ipo = ipo)
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Null Price Ventures Ltd").assertIsDisplayed()
+        composeRule.onNodeWithText("Listed on 04 Dec 2026").assertIsDisplayed()
+        composeRule.onNodeWithTag("listed_ipo_price_listed-null-price").assertDoesNotExist()
+        assertEquals(
+            0,
+            composeRule.onAllNodesWithText("Listing price", substring = true, ignoreCase = true)
+                .fetchSemanticsNodes().size,
+        )
+        assertEquals(
+            0,
+            composeRule.onAllNodesWithText("Source: InvestorGain", substring = true, ignoreCase = true)
+                .fetchSemanticsNodes().size,
+        )
+        assertEquals(
+            0,
+            composeRule.onAllNodesWithText("₹0", substring = true)
+                .fetchSemanticsNodes().size,
+        )
+    }
+
+    @Test
+    fun `no listed card shows rupee zero for zero negative or invalid listingPrice`() {
+        assertNull(formatListedPriceAmount(0.0))
+        assertNull(formatListedPriceAmount(-25.0))
+        assertNull(formatListedPriceAmount(Double.NaN))
+        assertNull(formatListedPriceAmount(0.001))
+
+        val zeroPriceIpo = baseEntity().copy(
+            id = "listed-zero",
+            companyName = "Zero Price Foods",
+            boardType = BoardType.MAINBOARD,
+            status = IpoStatus.CLOSED,
+            listingDate = "06 Dec 2026",
+            listingPrice = 0.0,
+        )
+        val negativePriceIpo = baseEntity().copy(
+            id = "listed-neg",
+            companyName = "Negative Price Tech",
+            boardType = BoardType.SME,
+            status = IpoStatus.CLOSED,
+            listingDate = "05 Dec 2026",
+            listingPrice = -10.0,
+        )
+        val positivePriceIpo = baseEntity().copy(
+            id = "listed-pos",
+            companyName = "Positive Price Bio",
+            boardType = BoardType.MAINBOARD,
+            status = IpoStatus.CLOSED,
+            listingDate = "04 Dec 2026",
+            listingPrice = 172.0,
+        )
+
+        composeRule.setContent {
+            IpoPulseTheme(darkTheme = false) {
+                IpoBoardScreen(
+                    uiState = IpoBoardUiState(
+                        allIpos = listOf(zeroPriceIpo, negativePriceIpo, positivePriceIpo),
+                        filteredIpos = listOf(zeroPriceIpo, negativePriceIpo, positivePriceIpo),
+                        timelineTab = BoardTimelineTab.LISTED,
+                        isLoading = false,
+                    ),
+                    onSelectBoardFilter = {},
+                    onSelectStatusFilter = {},
+                    onSearchQueryChange = {},
+                    onToggleSearch = {},
+                    onRefresh = {},
+                    onOpenRadar = {},
+                    onOpenSettings = {},
+                    onIpoClick = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(
+            0,
+            composeRule.onAllNodesWithText("₹0", substring = true)
+                .fetchSemanticsNodes().size,
+        )
+        composeRule.onNodeWithTag("listed_ipo_price_listed-zero").assertDoesNotExist()
+        composeRule.onNodeWithTag("listed_ipo_price_listed-neg").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("ipo_lazy_column")
+            .performScrollToNode(hasTestTag("listed_ipo_card_listed-pos"))
+        composeRule.onNodeWithTag("listed_ipo_price_listed-pos").assertIsDisplayed()
+        composeRule.onNodeWithText("Listing price ₹172").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("ipo_lazy_column")
+            .performScrollToNode(hasTestTag("listed_tab_source_note"))
+        composeRule.onNodeWithTag("listed_tab_source_note").assertIsDisplayed()
+        assertEquals(
+            1,
+            composeRule.onAllNodesWithText("Source: InvestorGain / IPOWatch. Verify on NSE or BSE.")
+                .fetchSemanticsNodes().size,
+        )
+        assertEquals(
+            0,
+            composeRule.onAllNodesWithText("₹0", substring = true)
+                .fetchSemanticsNodes().size,
+        )
+    }
+
+    @Test
+    fun `listingPrice 77 and priceHigh 65 shows +18_5 percent in green on same line`() {
+        val ipo = baseEntity().copy(
+            id = "listed-gain",
+            companyName = "Gain Tech Ltd",
+            boardType = BoardType.MAINBOARD,
+            status = IpoStatus.CLOSED,
+            listingDate = "06 Dec 2026",
+            priceHigh = 65,
+            listingPrice = 77.0,
+        )
+
+        composeRule.setContent {
+            IpoPulseTheme(darkTheme = false) {
+                ListedIpoCard(ipo = ipo)
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("listed_ipo_price_listed-gain").assertIsDisplayed()
+        composeRule.onNodeWithText("Listing price ₹77").assertIsDisplayed()
+        composeRule.onNodeWithTag("listed_ipo_price_change_listed-gain").assertIsDisplayed()
+        composeRule.onNodeWithText("(+18.5%)").assertIsDisplayed()
+
+        val priceNode = composeRule.onNodeWithTag("listed_ipo_price_listed-gain").fetchSemanticsNode()
+        val changeNode = composeRule.onNodeWithTag("listed_ipo_price_change_listed-gain").fetchSemanticsNode()
+        assertEquals(BullishEmerald, changeNode.renderedTextColor())
+        assertTrue(changeNode.renderedFontSize().value <= AppTypography.labelSmall.fontSize.value)
+        assertTrue(changeNode.boundsInRoot.left >= priceNode.boundsInRoot.right)
+        assertTrue(changeNode.boundsInRoot.top < priceNode.boundsInRoot.bottom)
+        assertTrue(changeNode.boundsInRoot.bottom > priceNode.boundsInRoot.top)
+    }
+
+    @Test
+    fun `listingPrice 134 and priceHigh 136 shows -1_5 percent in red`() {
+        val ipo = baseEntity().copy(
+            id = "listed-discount",
+            companyName = "Discount Infra Ltd",
+            boardType = BoardType.MAINBOARD,
+            status = IpoStatus.CLOSED,
+            listingDate = "06 Dec 2026",
+            priceHigh = 136,
+            listingPrice = 134.0,
+        )
+
+        composeRule.setContent {
+            IpoPulseTheme(darkTheme = false) {
+                ListedIpoCard(ipo = ipo)
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Listing price ₹134").assertIsDisplayed()
+        composeRule.onNodeWithTag("listed_ipo_price_change_listed-discount").assertIsDisplayed()
+        composeRule.onNodeWithText("(-1.5%)").assertIsDisplayed()
+
+        val changeNode = composeRule.onNodeWithTag("listed_ipo_price_change_listed-discount").fetchSemanticsNode()
+        assertEquals(BearishCrimson, changeNode.renderedTextColor())
+    }
+
+    @Test
+    fun `listingPrice 172 and priceHigh 172 shows 0_0 percent in muted colour`() {
+        val ipo = baseEntity().copy(
+            id = "listed-flat",
+            companyName = "Flat Listing Ltd",
+            boardType = BoardType.MAINBOARD,
+            status = IpoStatus.CLOSED,
+            listingDate = "06 Dec 2026",
+            priceHigh = 172,
+            listingPrice = 172.0,
+        )
+
+        composeRule.setContent {
+            IpoPulseTheme(darkTheme = false) {
+                ListedIpoCard(ipo = ipo)
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Listing price ₹172").assertIsDisplayed()
+        composeRule.onNodeWithTag("listed_ipo_price_change_listed-flat").assertIsDisplayed()
+        composeRule.onNodeWithText("(0.0%)").assertIsDisplayed()
+
+        val changeNode = composeRule.onNodeWithTag("listed_ipo_price_change_listed-flat").fetchSemanticsNode()
+        assertEquals(MutedSlate, changeNode.renderedTextColor())
+    }
+
+    @Test
+    fun `priceHigh 0 or non-finite listingPrice shows no bracket and never NaN or Infinity`() {
+        assertNull(formatListingPriceChange(77.0, 0))
+        assertNull(formatListingPriceChange(77.0, -10))
+        assertNull(formatListingPriceChange(Double.NaN, 65))
+        assertNull(formatListingPriceChange(Double.POSITIVE_INFINITY, 65))
+        assertNull(formatListingPriceChange(0.0, 65))
+
+        val ipo = baseEntity().copy(
+            id = "listed-no-high",
+            companyName = "No Band Listed Ltd",
+            boardType = BoardType.SME,
+            status = IpoStatus.CLOSED,
+            listingDate = "06 Dec 2026",
+            priceHigh = 0,
+            listingPrice = 172.0,
+        )
+
+        composeRule.setContent {
+            IpoPulseTheme(darkTheme = false) {
+                ListedIpoCard(ipo = ipo)
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Listing price ₹172").assertIsDisplayed()
+        composeRule.onNodeWithTag("listed_ipo_price_change_listed-no-high").assertDoesNotExist()
+        assertEquals(
+            0,
+            composeRule.onAllNodesWithText("%", substring = true)
+                .fetchSemanticsNodes().size,
+        )
+        assertEquals(
+            0,
+            composeRule.onAllNodesWithText("NaN", substring = true, ignoreCase = true)
+                .fetchSemanticsNodes().size,
+        )
+        assertEquals(
+            0,
+            composeRule.onAllNodesWithText("Infinity", substring = true, ignoreCase = true)
+                .fetchSemanticsNodes().size,
+        )
     }
 }

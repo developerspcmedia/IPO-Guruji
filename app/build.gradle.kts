@@ -17,8 +17,8 @@ android {
     applicationId = "com.aistudio.ipopulse.mktqrz"
     minSdk = 24
     targetSdk = 36
-    versionCode = 4
-    versionName = "3.1"
+    versionCode = 9
+    versionName = "9.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -45,9 +45,12 @@ android {
     release {
       buildConfigField("boolean", "AI_SUMMARY_ENABLED", "false")
       isCrunchPngs = false
-      isMinifyEnabled = false
-      isShrinkResources = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      ndk {
+        debugSymbolLevel = "FULL"
+      }
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("release")
@@ -133,6 +136,10 @@ dependencies {
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.play.services.ads)
   implementation(libs.user.messaging.platform)
+  implementation(libs.play.app.update)
+  implementation(libs.play.app.update.ktx)
+  implementation(libs.play.review)
+  implementation(libs.play.review.ktx)
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)

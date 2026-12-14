@@ -1,6 +1,7 @@
 import { FirebaseAdminStore, FIRESTORE_DATABASE_ID } from "./firestore.js";
 import { GeminiFallbackExtractor } from "./geminiFallback.js";
 import { PoliteHttpClient } from "./http.js";
+import { enrichBundleWithProspectusSummaries } from "./prospectusSummary.js";
 import { fetchSebiOfferDocuments } from "./sebiDocuments.js";
 import { fetchAllEnabledSources } from "./sources.js";
 import {
@@ -50,6 +51,13 @@ async function main(): Promise<void> {
         context?.dailySubTargets ?? []
       ),
     fetchOfferDocuments: () => fetchSebiOfferDocuments(httpClient, console.log),
+    enrichProspectusSummaries: (items, log, runNowMs, queuePosition) =>
+      enrichBundleWithProspectusSummaries(items, {
+        httpClient,
+        nowMs: runNowMs ?? nowMs,
+        log: log ?? console.log,
+        queuePosition
+      }),
     getGeminiCallsUsed: () => gemini.getCallsUsed()
   });
 

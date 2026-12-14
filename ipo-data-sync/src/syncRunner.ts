@@ -17,10 +17,12 @@ import {
   canonicalizeOverridesOnLoad,
   cleanAndDedupeBaseList,
   computeIposHash,
+  evaluateSubscriptionFreeze,
   finalizePriceBandsForWrite,
   hasLegacyGmpFields,
   hasLegacyGmpSourceNames,
   isClosedSubscriptionFrozen,
+  isIpoClosedBeforeTodayIst,
   MAX_BUNDLE_BYTES,
   mergeIpoCatalogWithStats,
   parseMaxIposActive,
@@ -52,6 +54,11 @@ import {
   applyOfferDocumentsToBundle,
   SEBI_MAX_NOT_MATCHED_LOG
 } from "./sebiDocuments.js";
+import {
+  computeProspectusSummaryCoverage,
+  type ProspectusEnrichmentResult,
+  type ProspectusTextSummaryStats
+} from "./prospectusSummary.js";
 import {
   DISABLED_SOURCES,
   getRememberedNseSmeSeries,
@@ -298,6 +305,12 @@ export interface RunSyncDependencies {
     context?: FetchSourcesContext
   ) => Promise<SourceFetchResult[]>;
   fetchOfferDocuments?: () => Promise<SebiOfferDocumentFetchResult>;
+  enrichProspectusSummaries?: (
+    items: IpoBundleItem[],
+    log?: (line: string) => void,
+    nowMs?: number,
+    queuePosition?: number
+  ) => Promise<ProspectusEnrichmentResult>;
   getGeminiCallsUsed?: () => number;
   runMode?: RunMode;
   isManualDispatch?: boolean;
@@ -368,6 +381,15 @@ export async function runSyncPipeline(
         event: "purgedJunkRecords",
         count: baseCleanup.purgedIds.length,
         ids: baseCleanup.purgedIds
+      })
+    );
+  }
+  for (const dropped of baseCleanup.droppedNonIpo) {
+    log(
+      JSON.stringify({
+        event: "droppedNonIpo",
+        id: dropped.id,
+        companyName: dropped.companyName
       })
     );
   }
@@ -501,6 +523,9 @@ export async function runSyncPipeline(
         lastCatalogRunAt: existingMeta?.lastCatalogRunAt,
         lastCatalogSyncAtMs: existingMeta?.lastCatalogSyncAtMs,
         lastBundleHash: nextHash,
+        ...(existingMeta?.prospectusQueuePosition !== undefined
+          ? { prospectusQueuePosition: existingMeta.prospectusQueuePosition }
+          : {}),
         geminiCallsUsed: deps.getGeminiCallsUsed?.() ?? 0
       });
       return {
@@ -642,7 +667,7 @@ export async function runSyncPipeline(
     );
   }
 
-  const geminiCallsUsed = deps.getGeminiCallsUsed?.() ?? 0;
+  let geminiCallsUsed = deps.getGeminiCallsUsed?.() ?? 0;
 
   // If every source fails, write NOTHING to ipo_live_bundle/current.
   // Only update sourcesFailed, sourceErrors, and lastError in ipo_live_meta/sync.
@@ -665,6 +690,9 @@ export async function runSyncPipeline(
       lastCatalogSyncAtMs: existingMeta?.lastCatalogSyncAtMs,
       lastBundleHash: existingMeta?.lastBundleHash,
       ...(nextNseSmeSeries ? { nseSmeSeries: nextNseSmeSeries } : {}),
+      ...(existingMeta?.prospectusQueuePosition !== undefined
+        ? { prospectusQueuePosition: existingMeta.prospectusQueuePosition }
+        : {}),
       geminiCallsUsed
     });
 
@@ -778,7 +806,47 @@ export async function runSyncPipeline(
       nowMs
     );
   }
-  const finalizedIpos = docOverridesResult.items;
+  const existingProspectusQueuePosition =
+    typeof existingMeta?.prospectusQueuePosition === "number" &&
+    Number.isInteger(existingMeta.prospectusQueuePosition) &&
+    existingMeta.prospectusQueuePosition >= 0
+      ? existingMeta.prospectusQueuePosition
+      : 0;
+  let nextProspectusQueuePosition = existingProspectusQueuePosition;
+  let prospectusSummaryStats: ProspectusTextSummaryStats = {
+    idsProcessed: [],
+    pagesFound: [],
+    geminiCallsUsed: 0,
+    rejected: []
+  };
+  let enrichedIpos = docOverridesResult.items;
+  if (phases.runCatalog && deps.enrichProspectusSummaries) {
+    try {
+      const prospectusResult = await deps.enrichProspectusSummaries(
+        docOverridesResult.items,
+        log,
+        nowMs,
+        existingProspectusQueuePosition
+      );
+      enrichedIpos = prospectusResult.items;
+      prospectusSummaryStats = prospectusResult.summary;
+      if (
+        typeof prospectusResult.nextQueuePosition === "number" &&
+        Number.isInteger(prospectusResult.nextQueuePosition) &&
+        prospectusResult.nextQueuePosition >= 0
+      ) {
+        nextProspectusQueuePosition = prospectusResult.nextQueuePosition;
+      }
+      geminiCallsUsed += prospectusSummaryStats.geminiCallsUsed;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      prospectusSummaryStats = {
+        ...prospectusSummaryStats,
+        rejected: [{ id: "_pipeline", reason: message.slice(0, 200) }]
+      };
+    }
+  }
+  const finalizedIpos = enrichedIpos;
   const finalIssueSizeChanged = issueSizeReconciled.issueSizeChanged;
   const finalKeptStoredValue = [
     ...mergeResult.keptStoredValue,
@@ -796,6 +864,16 @@ export async function runSyncPipeline(
       junkPurged: totalJunkPurged
     })
   );
+
+  for (const dropped of mergeResult.droppedNonIpo) {
+    log(
+      JSON.stringify({
+        event: "droppedNonIpo",
+        id: dropped.id,
+        companyName: dropped.companyName
+      })
+    );
+  }
 
   // Log any field/date/subscription/issueSize/boardType conflicts resolved by priority
   for (const conflict of mergeResult.conflicts) {
@@ -1041,6 +1119,20 @@ export async function runSyncPipeline(
     })
   );
 
+  // Log any listingPrice skipped due to canonical company name mismatch
+  for (const mismatch of mergeResult.listingPriceNameMismatch) {
+    log(
+      JSON.stringify({
+        event: "listingPriceNameMismatch",
+        id: mismatch.id,
+        companyName: mismatch.companyName,
+        candidateCompanyName: mismatch.candidateCompanyName,
+        listingPrice: mismatch.candidateListingPrice,
+        source: mismatch.source
+      })
+    );
+  }
+
   // ONE subscriptionFrozen event per run: count of frozen closed IPOs and their ids
   const frozenClosedIds = finalizedIpos
     .filter((item) => isClosedSubscriptionFrozen(item, nowMs))
@@ -1052,6 +1144,32 @@ export async function runSyncPipeline(
       ids: frozenClosedIds
     })
   );
+
+  // Log subscriptionFreezeDeferred for each item whose freeze was deferred (id + reason)
+  const deferredById = new Map<string, string>();
+  for (const notice of mergeResult.subscriptionFreezeDeferred) {
+    if (!deferredById.has(notice.id)) {
+      deferredById.set(notice.id, notice.reason);
+    }
+  }
+  for (const item of finalizedIpos) {
+    if (deferredById.has(item.id)) continue;
+    if (isIpoClosedBeforeTodayIst(item, nowMs)) {
+      const decision = evaluateSubscriptionFreeze(item, nowMs);
+      if (!decision.canFreeze && decision.reason !== "no_subscription_metric") {
+        deferredById.set(item.id, decision.reason);
+      }
+    }
+  }
+  for (const [id, reason] of deferredById.entries()) {
+    log(
+      JSON.stringify({
+        event: "subscriptionFreezeDeferred",
+        id,
+        reason
+      })
+    );
+  }
 
   // ONE listedByDate event per run: ids of IPOs classified as listed by listingDate (IST)
   const listedByDateIds = finalizedIpos
@@ -1105,6 +1223,29 @@ export async function runSyncPipeline(
     );
   }
 
+  // ONE prospectus_text_summary event per run
+  log(
+    JSON.stringify({
+      event: "prospectus_text_summary",
+      idsProcessed: prospectusSummaryStats.idsProcessed,
+      pagesFound: prospectusSummaryStats.pagesFound,
+      geminiCallsUsed: prospectusSummaryStats.geminiCallsUsed,
+      rejected: prospectusSummaryStats.rejected
+    })
+  );
+
+  // ONE summary_coverage event per run
+  const summaryCoverage = computeProspectusSummaryCoverage(
+    finalizedIpos,
+    nextProspectusQueuePosition
+  );
+  log(
+    JSON.stringify({
+      event: "summary_coverage",
+      ...summaryCoverage
+    })
+  );
+
   const candidateDoc: Omit<IpoLiveBundleDoc, "updatedAt"> = {
     version: 1,
     lastSuccessAt: new Date(nowMs).toISOString(),
@@ -1152,6 +1293,9 @@ export async function runSyncPipeline(
       lastCatalogSyncAtMs: existingMeta?.lastCatalogSyncAtMs,
       lastBundleHash: existingMeta?.lastBundleHash,
       ...(nextNseSmeSeries ? { nseSmeSeries: nextNseSmeSeries } : {}),
+      ...(existingMeta?.prospectusQueuePosition !== undefined
+        ? { prospectusQueuePosition: existingMeta.prospectusQueuePosition }
+        : {}),
       geminiCallsUsed
     });
 
@@ -1254,6 +1398,7 @@ export async function runSyncPipeline(
       lastCatalogSyncAtMs: nextCatalogSyncAtMs,
       lastBundleHash: nextHash,
       ...(nextNseSmeSeries ? { nseSmeSeries: nextNseSmeSeries } : {}),
+      prospectusQueuePosition: nextProspectusQueuePosition,
       geminiCallsUsed
     });
 
@@ -1292,6 +1437,7 @@ export async function runSyncPipeline(
     lastCatalogSyncAtMs: nextCatalogSyncAtMs,
     lastBundleHash: nextHash,
     ...(nextNseSmeSeries ? { nseSmeSeries: nextNseSmeSeries } : {}),
+    prospectusQueuePosition: nextProspectusQueuePosition,
     geminiCallsUsed
   });
 

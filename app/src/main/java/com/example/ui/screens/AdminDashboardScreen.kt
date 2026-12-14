@@ -64,23 +64,29 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ai.AdminAiFundamentalsDraft
+import com.example.ai.AdminAiFundamentalsRequest
 import com.example.data.firebase.AdminAuthManager
 import com.example.data.firebase.AdminAuthSession
 import com.example.data.model.IpoOverrideDocument
+import com.example.data.model.IpoTimelineBucket
 import com.example.ui.theme.LocalMarketColors
 import com.example.ui.viewmodel.AdminDashboardUiState
 import com.example.ui.viewmodel.AdminFilterTab
 import com.example.ui.viewmodel.AdminIpoRowItem
+import com.example.ui.viewmodel.AdminTimelineTab
 
 @Composable
 fun AdminDashboardScreen(
@@ -99,6 +105,11 @@ fun AdminDashboardScreen(
     onResetToLiveSync: (overrideId: String, companyName: String, onReset: () -> Unit) -> Unit,
     onClearFeedback: () -> Unit,
     onLoadAdminNote: suspend (overrideId: String) -> String? = { null },
+    onFetchAiFundamentals: ((AdminAiFundamentalsRequest) -> Unit)? = null,
+    onDismissAiFundamentals: (() -> Unit)? = null,
+    onSaveAiFundamentalsToFirestore: ((editingRow: AdminIpoRowItem?, companyName: String, draft: AdminAiFundamentalsDraft, onSaved: () -> Unit) -> Unit)? = null,
+    onSelectTimelineTab: (AdminTimelineTab) -> Unit = {},
+    onResetFilters: () -> Unit = {},
 ) {
     val marketColors = LocalMarketColors.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -306,7 +317,19 @@ fun AdminDashboardScreen(
                             )
                         }
 
-                        // Filter Chips
+                        // Row 1: Segmented Timeline Tabs (Current / Upcoming / Listed / All)
+                        item(key = "admin_timeline_tabs") {
+                            AdminTimelineSegmentedTabs(
+                                selectedTab = uiState.selectedTimelineTab,
+                                currentCount = uiState.currentTabCount,
+                                upcomingCount = uiState.upcomingTabCount,
+                                listedCount = uiState.listedTabCount,
+                                allCount = uiState.totalCount,
+                                onSelectTab = onSelectTimelineTab,
+                            )
+                        }
+
+                        // Row 2: Secondary Admin Status Chips (scoped to active timeline tab)
                         item(key = "admin_filter_chips") {
                             Row(
                                 modifier = Modifier
@@ -316,10 +339,10 @@ fun AdminDashboardScreen(
                             ) {
                                 AdminFilterTab.entries.forEach { tab ->
                                     val count = when (tab) {
-                                        AdminFilterTab.ALL -> uiState.totalCount
-                                        AdminFilterTab.OVERRIDDEN -> uiState.overriddenCount
-                                        AdminFilterTab.CUSTOM -> uiState.customCount
-                                        AdminFilterTab.HIDDEN -> uiState.hiddenCount
+                                        AdminFilterTab.ALL -> uiState.scopedAllCount
+                                        AdminFilterTab.OVERRIDDEN -> uiState.scopedOverriddenCount
+                                        AdminFilterTab.CUSTOM -> uiState.scopedCustomCount
+                                        AdminFilterTab.HIDDEN -> uiState.scopedHiddenCount
                                     }
                                     FilterChip(
                                         selected = uiState.selectedFilter == tab,
@@ -333,6 +356,9 @@ fun AdminDashboardScreen(
 
                         if (uiState.rows.isEmpty()) {
                             item(key = "admin_empty_state") {
+                                val hasActiveFilter = uiState.selectedTimelineTab != AdminTimelineTab.ALL ||
+                                    uiState.selectedFilter != AdminFilterTab.ALL ||
+                                    uiState.searchQuery.isNotBlank()
                                 Surface(
                                     shape = RoundedCornerShape(16.dp),
                                     color = MaterialTheme.colorScheme.surface,
@@ -344,19 +370,45 @@ fun AdminDashboardScreen(
                                             .fillMaxWidth()
                                             .padding(24.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
                                         Text(
-                                            text = "No matching IPO entries",
+                                            text = if (uiState.selectedTimelineTab == AdminTimelineTab.ALL) {
+                                                "No matching IPO entries"
+                                            } else {
+                                                "No matching IPOs in ${uiState.selectedTimelineTab.label}"
+                                            },
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.SemiBold,
+                                            textAlign = TextAlign.Center,
                                         )
                                         Text(
-                                            text = "Try a different filter or tap Add IPO to publish a new entry manually.",
+                                            text = if (hasActiveFilter && uiState.totalCount > 0) {
+                                                "Try switching timeline tabs, resetting active filters, or tapping Add IPO to publish a new entry."
+                                            } else {
+                                                "Try a different filter or tap Add IPO to publish a new entry manually."
+                                            },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = marketColors.mutedText,
                                             textAlign = TextAlign.Center,
                                         )
+                                        if (hasActiveFilter) {
+                                            OutlinedButton(
+                                                onClick = onResetFilters,
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("admin_reset_filters_button"),
+                                            ) {
+                                                Text(
+                                                    text = if (uiState.selectedTimelineTab != AdminTimelineTab.ALL) {
+                                                        "Show All Tabs (${uiState.totalCount})"
+                                                    } else {
+                                                        "Reset Filters"
+                                                    },
+                                                    fontWeight = FontWeight.SemiBold,
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -384,9 +436,23 @@ fun AdminDashboardScreen(
         AdminIpoEditorSheet(
             editingRow = null,
             isSaving = uiState.isSaving,
-            onDismiss = { showCreateSheet = false },
+            onDismiss = {
+                onDismissAiFundamentals?.invoke()
+                showCreateSheet = false
+            },
             onSave = { doc ->
                 onSaveOverride(doc) { showCreateSheet = false }
+            },
+            aiFundamentalsState = uiState.aiFundamentalsState,
+            onFetchAiFundamentals = onFetchAiFundamentals,
+            onDismissAiFundamentals = onDismissAiFundamentals,
+            onSaveAiFundamentalsToFirestore = onSaveAiFundamentalsToFirestore?.let { handler ->
+                { name, draft, onSaved ->
+                    handler(null, name, draft) {
+                        onSaved()
+                        showCreateSheet = false
+                    }
+                }
             },
         )
     }
@@ -395,7 +461,10 @@ fun AdminDashboardScreen(
         AdminIpoEditorSheet(
             editingRow = row,
             isSaving = uiState.isSaving,
-            onDismiss = { editingRow = null },
+            onDismiss = {
+                onDismissAiFundamentals?.invoke()
+                editingRow = null
+            },
             onSave = { doc ->
                 onSaveOverride(doc) { editingRow = null }
             },
@@ -403,6 +472,14 @@ fun AdminDashboardScreen(
                 onResetToLiveSync(overrideId, name) { editingRow = null }
             },
             onLoadAdminNote = onLoadAdminNote,
+            aiFundamentalsState = uiState.aiFundamentalsState,
+            onFetchAiFundamentals = onFetchAiFundamentals,
+            onDismissAiFundamentals = onDismissAiFundamentals,
+            onSaveAiFundamentalsToFirestore = onSaveAiFundamentalsToFirestore?.let { handler ->
+                { name, draft, onSaved ->
+                    handler(row, name, draft, onSaved)
+                }
+            },
         )
     }
 
@@ -818,6 +895,44 @@ private fun AdminIpoManageCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Column(modifier = Modifier.weight(1f)) {
+                    // Color-coded Home Tab Clarification Badge + Allotment Indicator
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        val (tabLabel, tabBg, tabFg) = when (row.timelineBucket) {
+                            IpoTimelineBucket.CURRENT -> Triple(
+                                "CURRENT",
+                                marketColors.bullishContainer,
+                                marketColors.bullish,
+                            )
+                            IpoTimelineBucket.UPCOMING -> Triple(
+                                "UPCOMING",
+                                MaterialTheme.colorScheme.primaryContainer,
+                                MaterialTheme.colorScheme.primary,
+                            )
+                            IpoTimelineBucket.LISTED -> Triple(
+                                "LISTED",
+                                marketColors.smeContainer,
+                                marketColors.smeBadge,
+                            )
+                        }
+                        StatusMiniPill(
+                            text = tabLabel,
+                            bg = tabBg,
+                            fg = tabFg,
+                            modifier = Modifier.testTag("admin_card_timeline_badge_${row.id}"),
+                        )
+                        if (row.isAllotmentPhase) {
+                            StatusMiniPill(
+                                text = "ALLOTMENT",
+                                bg = MaterialTheme.colorScheme.secondaryContainer,
+                                fg = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.testTag("admin_card_allotment_badge_${row.id}"),
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = ipo.companyName,
                         style = MaterialTheme.typography.titleSmall,
@@ -826,8 +941,14 @@ private fun AdminIpoManageCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(modifier = Modifier.height(3.dp))
+                    val scheduleSummary = when {
+                        row.timelineBucket == IpoTimelineBucket.LISTED && ipo.listingDate.isNotBlank() ->
+                            "${ipo.boardType.displayLabel} • Listed ${ipo.listingDate}"
+                        else ->
+                            "${ipo.boardType.displayLabel} • ${ipo.status.displayLabel} • ${ipo.openDate} → ${ipo.closeDate}"
+                    }
                     Text(
-                        text = "${ipo.boardType.displayLabel} • ${ipo.status.displayLabel} • ${ipo.openDate} → ${ipo.closeDate}",
+                        text = scheduleSummary,
                         style = MaterialTheme.typography.bodySmall,
                         color = marketColors.mutedText,
                         maxLines = 1,
@@ -906,10 +1027,38 @@ private fun AdminIpoManageCard(
                     label = "Lot",
                     value = if (ipo.lotSize > 0) "${ipo.lotSize}" else "TBA",
                 )
-                MetricMiniColumn(
-                    label = "Sub",
-                    value = if (ipo.totalSubX > 0.0) "${"%.2f".format(ipo.totalSubX)}x" else "—",
-                )
+                if (row.timelineBucket == IpoTimelineBucket.LISTED) {
+                    if (ipo.listingPrice > 0.0) {
+                        val listingPriceColor = when {
+                            ipo.priceHigh > 0 && ipo.listingPrice > ipo.priceHigh -> marketColors.bullish
+                            ipo.priceHigh > 0 && ipo.listingPrice < ipo.priceHigh -> marketColors.bearish
+                            else -> MaterialTheme.colorScheme.onSurface
+                        }
+                        val formattedListingPrice = if (ipo.listingPrice % 1.0 == 0.0) {
+                            "₹${ipo.listingPrice.toInt()}"
+                        } else {
+                            "₹${"%.1f".format(ipo.listingPrice)}"
+                        }
+                        MetricMiniColumn(
+                            label = "Listed",
+                            value = formattedListingPrice,
+                            valueColor = listingPriceColor,
+                            modifier = Modifier.testTag("admin_card_listing_price_${row.id}"),
+                        )
+                    } else {
+                        MetricMiniColumn(
+                            label = "Listed",
+                            value = "Missing",
+                            valueColor = marketColors.smeBadge,
+                            modifier = Modifier.testTag("admin_card_listing_missing_${row.id}"),
+                        )
+                    }
+                } else {
+                    MetricMiniColumn(
+                        label = "Sub",
+                        value = if (ipo.totalSubX > 0.0) "${"%.2f".format(ipo.totalSubX)}x" else "—",
+                    )
+                }
             }
 
             HorizontalDivider(color = marketColors.border.copy(alpha = 0.5f), thickness = 0.7.dp)
@@ -992,7 +1141,7 @@ private fun StatusMiniPill(
     Surface(
         shape = RoundedCornerShape(6.dp),
         color = bg,
-        modifier = modifier,
+        modifier = modifier.semantics(mergeDescendants = true) {},
     ) {
         Text(
             text = text,
@@ -1008,13 +1157,107 @@ private fun StatusMiniPill(
 }
 
 @Composable
+private fun AdminTimelineSegmentedTabs(
+    selectedTab: AdminTimelineTab,
+    currentCount: Int,
+    upcomingCount: Int,
+    listedCount: Int,
+    allCount: Int,
+    onSelectTab: (AdminTimelineTab) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val marketColors = LocalMarketColors.current
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("admin_timeline_segmented_tabs"),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+        border = BorderStroke(1.dp, marketColors.border.copy(alpha = 0.85f)),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AdminTimelineTab.entries.forEach { tab ->
+                val isSelected = selectedTab == tab
+                val count = when (tab) {
+                    AdminTimelineTab.CURRENT -> currentCount
+                    AdminTimelineTab.UPCOMING -> upcomingCount
+                    AdminTimelineTab.LISTED -> listedCount
+                    AdminTimelineTab.ALL -> allCount
+                }
+                val accentColor = when (tab) {
+                    AdminTimelineTab.CURRENT -> marketColors.bullish
+                    AdminTimelineTab.UPCOMING -> MaterialTheme.colorScheme.primary
+                    AdminTimelineTab.LISTED -> marketColors.smeBadge
+                    AdminTimelineTab.ALL -> MaterialTheme.colorScheme.onSurface
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isSelected) MaterialTheme.colorScheme.surface else Color.Transparent,
+                    border = if (isSelected) {
+                        BorderStroke(1.dp, accentColor.copy(alpha = 0.55f))
+                    } else {
+                        null
+                    },
+                    shadowElevation = if (isSelected) 2.dp else 0.dp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onSelectTab(tab) }
+                        .testTag("admin_timeline_tab_${tab.name.lowercase()}"),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontSize = 12.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            ),
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                marketColors.mutedText
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = count.toString(),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = if (isSelected) accentColor else marketColors.mutedText.copy(alpha = 0.85f),
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun MetricMiniColumn(
     label: String,
     value: String,
     valueColor: Color = MaterialTheme.colorScheme.onSurface,
+    modifier: Modifier = Modifier,
 ) {
     val marketColors = LocalMarketColors.current
-    Column {
+    Column(modifier = modifier) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,

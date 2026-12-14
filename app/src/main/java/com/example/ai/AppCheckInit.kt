@@ -20,10 +20,6 @@ private const val DEBUG_PROVIDER_FACTORY_CLASS =
 private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 
 fun configureAppCheck(context: Context, intent: Intent?) {
-    if (!BuildConfig.AI_SUMMARY_ENABLED) {
-        Log.d(TAG, "AI summary disabled; skipping Firebase App Check initialization.")
-        return
-    }
     try {
         // 1. Ensure FirebaseApp is initialized
         if (FirebaseApp.getApps(context).isEmpty()) {

@@ -93,6 +93,7 @@ class OfferDocumentsTest {
     fun `offer documents card shows Open button only for safe URLs and Mainboard fallback button`() {
         val mainboardSample = IpoSeedData.createInitialCatalog().first().copy(
             boardType = BoardType.MAINBOARD,
+            listingDate = "28 Dec 2034",
             rhpUrl = "https://www.sebi.gov.in/safe_rhp.pdf",
             drhpUrl = "http://unsafe-http.com/drhp.pdf", // unsafe (http)
             prospectusUrl = "",
@@ -131,6 +132,7 @@ class OfferDocumentsTest {
     fun `offer documents card shows SME fallback button`() {
         val smeSample = IpoSeedData.createInitialCatalog().first().copy(
             boardType = BoardType.SME,
+            listingDate = "28 Dec 2034",
             rhpUrl = "https://www.nseindia.in/safe_rhp.pdf",
         )
 

@@ -89,6 +89,24 @@ export interface IpoBundleItem {
   prospectusUrl?: string;
   documentsSource?: string;
   documentsUpdatedAtMs?: number | null;
+  businessOverview?: ProspectusBusinessOverview;
+  objectsOfIssue?: ProspectusObjectOfIssue[];
+}
+
+export type ProspectusDocumentSource = "RHP" | "Prospectus";
+
+export interface ProspectusBusinessOverview {
+  text: string;
+  pageRef: number;
+  source: ProspectusDocumentSource;
+  documentUrl: string;
+  summarizedAtMs?: number;
+}
+
+export interface ProspectusObjectOfIssue {
+  text: string;
+  amountCr: number | null;
+  pageRef: number;
 }
 
 export type OfferDocumentField = "drhpUrl" | "rhpUrl" | "prospectusUrl";
@@ -132,6 +150,11 @@ export interface IpoOverrideRecord {
   };
   priceLow?: number;
   priceHigh?: number;
+}
+
+export interface DroppedNonIpoNotice {
+  id: string;
+  companyName: string;
 }
 
 export interface DroppedByReason {
@@ -224,6 +247,8 @@ export interface IpoLiveMetaDoc {
   lastBundleHash?: string;
   geminiCallsUsed?: number;
   nseSmeSeries?: string;
+  /** Resumable queue position for catalog prospectus summary processing */
+  prospectusQueuePosition?: number;
 }
 
 export interface RawIpoRecord {
@@ -352,6 +377,22 @@ export interface SubscriptionNseIgnoredNotice {
     niiSubX: number | null;
     retailSubX: number | null;
   };
+}
+
+export interface SubscriptionFreezeDeferredNotice {
+  id: string;
+  companyName: string;
+  closeDate: string;
+  subUpdatedAtMs: number | null;
+  reason: string;
+}
+
+export interface ListingPriceNameMismatchNotice {
+  id: string;
+  companyName: string;
+  candidateCompanyName: string;
+  candidateListingPrice: number;
+  source: string;
 }
 
 export interface MergeConflict {

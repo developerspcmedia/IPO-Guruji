@@ -31,7 +31,7 @@
         },
         "meta": {
           "type": "object",
-          "description": "Nested map containing shortCode, sector, boardType, exchange, status, and overview."
+          "description": "Nested map containing shortCode, sector, boardType, exchange, status, overview, and optional objectsOfIssue string list (max 10 items)."
         },
         "schedule": {
           "type": "object",
@@ -39,7 +39,7 @@
         },
         "pricing": {
           "type": "object",
-          "description": "Nested map containing priceLow, priceHigh, faceValue, lotSize, issueSizeCr, freshIssueCr, ofsCr, gmpRupees, and kostakRupees."
+          "description": "Nested map containing priceLow, priceHigh, faceValue, lotSize, issueSizeCr, freshIssueCr, ofsCr, listingPrice, gmpRupees, and kostakRupees."
         },
         "subscription": {
           "type": "object",
@@ -48,6 +48,26 @@
         "registrar": {
           "type": "object",
           "description": "Nested map containing registrarName and registrarUrl."
+        },
+        "valuation": {
+          "type": "object",
+          "description": "Optional nested map containing Key Valuation Ratios: eps, peRatio, ronwPercent, roePercent, debtToEquity, navPerShare, priceToBook, and marketCapCr."
+        },
+        "financialYears": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "fiscalYear": { "type": "string" },
+              "assetsCr": { "type": "number" },
+              "revenueCr": { "type": "number" },
+              "ebitdaCr": { "type": "number" },
+              "patCr": { "type": "number" },
+              "netWorthCr": { "type": "number" },
+              "totalDebtCr": { "type": "number" }
+            }
+          },
+          "description": "Optional list (max 6 rows) of restated annual/interim Financial Report metrics in Rs. Crores."
         },
         "createdAt": {
           "type": "string",

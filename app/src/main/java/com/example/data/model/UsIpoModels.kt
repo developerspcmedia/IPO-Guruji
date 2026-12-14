@@ -10,11 +10,19 @@ import java.util.Locale
 import java.util.TimeZone
 
 @Serializable
-enum class UsIpoStatus(val label: String) {
-    UPCOMING("Upcoming"),
-    PRICED("Priced"),
-    FILED("Filed"),
+enum class UsIpoStatus(
+    val label: String,
+    val badgeLabel: String = label,
+) {
+    UPCOMING("Upcoming", "Upcoming"),
+    PRICED("Priced", "Priced"),
+    FILED("Filings", "Filed"),
 }
+
+data class UsExchangeLink(
+    val buttonLabel: String,
+    val url: String,
+)
 
 @Entity(tableName = "us_ipos")
 data class UsIpoEntity(
@@ -35,8 +43,20 @@ data class UsIpoEntity(
     val sourceLabel: String,
     val syncedAtMs: Long,
 ) {
+    val hasAssignedTicker: Boolean
+        get() {
+            val clean = symbol.trim()
+            return clean.isNotBlank() && !clean.equals("TBD", ignoreCase = true)
+        }
+
     val displayTicker: String
         get() = symbol.trim().ifBlank { "TBD" }
+
+    val companyMonogram: String
+        get() = UsIpoFormatters.buildCompanyMonogram(companyName)
+
+    val badgeSymbolText: String
+        get() = if (hasAssignedTicker) displayTicker else companyMonogram
 
     val compactDealSize: String
         get() = UsIpoFormatters.formatCompactUsd(dealSizeNumericUsd, dealSizeUsd)
@@ -64,6 +84,13 @@ data class UsIpoEntity(
             UsIpoStatus.FILED -> "Filed"
         }
 
+    val cardFooterActionLabel: String
+        get() = when {
+            secFormType.isNotBlank() -> "Form $secFormType"
+            status == UsIpoStatus.PRICED -> "Deal Overview"
+            else -> "Deal & Filing"
+        }
+
     val hasDirectSecArchiveUrl: Boolean
         get() = secFilingUrl.contains("sec.gov/Archives/edgar/data/", ignoreCase = true)
 
@@ -72,6 +99,13 @@ data class UsIpoEntity(
 
     val resolvedNasdaqUrl: String
         get() = nasdaqUrl.ifBlank { UsIpoFormatters.buildNasdaqIpoUrl(symbol) }
+
+    val smartExchangeLink: UsExchangeLink
+        get() = UsIpoFormatters.resolveSmartExchangeLink(
+            exchange = exchange,
+            symbol = symbol,
+            fallbackNasdaqUrl = nasdaqUrl,
+        )
 }
 
 object UsIpoFormatters {
@@ -83,6 +117,67 @@ object UsIpoFormatters {
         "MMM dd, yyyy",
         "dd MMM yyyy",
     )
+
+    private val monogramIgnoredWords = setOf(
+        "the", "of", "and", "in", "on", "for", "a", "an",
+        "inc", "corp", "corporation", "ltd", "limited", "plc", "llc", "lp",
+        "holdings", "holding", "group", "co", "company", "nv", "sa", "ag",
+    )
+
+    fun buildCompanyMonogram(companyName: String): String {
+        val tokens = companyName
+            .split(Regex("[^A-Za-z0-9]+"))
+            .filter { it.isNotBlank() }
+        if (tokens.isEmpty()) return "US"
+        val meaningful = tokens.filter { it.lowercase(Locale.US) !in monogramIgnoredWords }
+            .ifEmpty { tokens }
+        return when {
+            meaningful.size >= 2 -> "${meaningful[0].first().uppercaseChar()}${meaningful[1].first().uppercaseChar()}"
+            meaningful[0].length >= 2 -> meaningful[0].take(2).uppercase(Locale.US)
+            else -> meaningful[0].uppercase(Locale.US)
+        }
+    }
+
+    fun resolveSmartExchangeLink(
+        exchange: String,
+        symbol: String,
+        fallbackNasdaqUrl: String = "",
+    ): UsExchangeLink {
+        val cleanSymbol = symbol.trim().uppercase(Locale.US)
+        val hasValidSymbol = cleanSymbol.isNotBlank() &&
+            cleanSymbol != "TBD" &&
+            cleanSymbol.all { it.isLetterOrDigit() || it == '.' || it == '-' }
+        if (!hasValidSymbol) {
+            return UsExchangeLink(
+                buttonLabel = "IPO Calendar",
+                url = "https://www.nasdaq.com/market-activity/ipos",
+            )
+        }
+
+        val upperExchange = exchange.trim().uppercase(Locale.US)
+        return when {
+            upperExchange.contains("NYSE AMERICAN") || upperExchange.contains("AMEX") -> UsExchangeLink(
+                buttonLabel = "NYSE Page",
+                url = "https://www.nyse.com/quote/XASE:$cleanSymbol",
+            )
+            upperExchange.contains("NYSE ARCA") -> UsExchangeLink(
+                buttonLabel = "NYSE Page",
+                url = "https://www.nyse.com/quote/ARCX:$cleanSymbol",
+            )
+            upperExchange.contains("NYSE") || upperExchange.contains("NEW YORK") -> UsExchangeLink(
+                buttonLabel = "NYSE Page",
+                url = "https://www.nyse.com/quote/XNYS:$cleanSymbol",
+            )
+            upperExchange.contains("NASDAQ") -> UsExchangeLink(
+                buttonLabel = "Nasdaq Page",
+                url = fallbackNasdaqUrl.ifBlank { buildNasdaqIpoUrl(cleanSymbol) },
+            )
+            else -> UsExchangeLink(
+                buttonLabel = "Market Quote",
+                url = fallbackNasdaqUrl.ifBlank { buildNasdaqIpoUrl(cleanSymbol) },
+            )
+        }
+    }
 
     fun parseUsdAmount(raw: String?): Double {
         if (raw.isNullOrBlank()) return 0.0
@@ -129,7 +224,7 @@ object UsIpoFormatters {
 
     fun normalizeExchange(raw: String?): String {
         val value = raw?.trim().orEmpty()
-        if (value.isBlank()) return "US Market"
+        if (value.isBlank()) return "USA Market"
         val upper = value.uppercase(Locale.US)
         return when {
             upper.contains("NASDAQ") -> "NASDAQ"

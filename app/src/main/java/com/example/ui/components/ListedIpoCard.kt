@@ -32,12 +32,17 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.model.BoardType
 import com.example.data.model.IpoDateUtils
 import com.example.data.model.IpoEntity
 import com.example.ui.theme.LocalGlassStyle
 import com.example.ui.theme.LocalMarketColors
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.util.Locale
+import kotlin.math.abs
 
 const val LISTED_NSE_URL = "https://www.nseindia.com/market-data/all-upcoming-issues-ipo"
 const val LISTED_BSE_URL = "https://www.bseindia.com"
@@ -149,6 +154,57 @@ fun ListedTabDisclaimerCard(
     }
 }
 
+internal fun formatListedPriceAmount(listingPrice: Double?): String? {
+    if (listingPrice == null || !listingPrice.isFinite() || listingPrice <= 0.0) return null
+    val formatted = if (listingPrice % 1.0 == 0.0) {
+        listingPrice.toLong().toString()
+    } else {
+        String.format(Locale.US, "%.2f", listingPrice)
+            .trimEnd('0')
+            .trimEnd('.')
+    }
+    return formatted.takeIf { it.isNotBlank() && it != "0" && it != "0.0" && it != "0.00" }
+}
+
+internal enum class ListingChangeTone {
+    POSITIVE,
+    NEGATIVE,
+    NEUTRAL,
+}
+
+internal data class ListingChangeDisplay(
+    val bracketText: String,
+    val tone: ListingChangeTone,
+)
+
+internal fun formatListingPriceChange(
+    listingPrice: Double?,
+    priceHigh: Int,
+): ListingChangeDisplay? {
+    if (listingPrice == null || !listingPrice.isFinite() || listingPrice <= 0.0) return null
+    if (priceHigh <= 0) return null
+    val rawPct = ((listingPrice - priceHigh.toDouble()) / priceHigh.toDouble()) * 100.0
+    if (!rawPct.isFinite()) return null
+    val rounded = BigDecimal.valueOf(rawPct)
+        .setScale(1, RoundingMode.HALF_UP)
+        .toDouble()
+    if (!rounded.isFinite()) return null
+    return when {
+        rounded > 0.0 -> ListingChangeDisplay(
+            bracketText = String.format(Locale.US, "(+%.1f%%)", rounded),
+            tone = ListingChangeTone.POSITIVE,
+        )
+        rounded < 0.0 -> ListingChangeDisplay(
+            bracketText = String.format(Locale.US, "(-%.1f%%)", abs(rounded)),
+            tone = ListingChangeTone.NEGATIVE,
+        )
+        else -> ListingChangeDisplay(
+            bracketText = "(0.0%)",
+            tone = ListingChangeTone.NEUTRAL,
+        )
+    }
+}
+
 @Composable
 fun ListedIpoCard(
     ipo: IpoEntity,
@@ -158,6 +214,12 @@ fun ListedIpoCard(
     val glass = LocalGlassStyle.current
     val formattedListingDate = remember(ipo.listingDate) {
         IpoDateUtils.normalizeDateString(ipo.listingDate)
+    }
+    val formattedListingPrice = remember(ipo.listingPrice) {
+        formatListedPriceAmount(ipo.listingPrice)
+    }
+    val listingPriceChange = remember(ipo.listingPrice, ipo.priceHigh) {
+        formatListingPriceChange(ipo.listingPrice, ipo.priceHigh)
     }
     val boardLabel = when (ipo.boardType) {
         BoardType.MAINBOARD -> stringResource(R.string.listed_board_mainboard)
@@ -245,6 +307,65 @@ fun ListedIpoCard(
                     modifier = Modifier.testTag("listed_ipo_date_${ipo.id}"),
                 )
             }
+
+            if (formattedListingPrice != null) {
+                Spacer(modifier = Modifier.height(3.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.listed_price_label, formattedListingPrice),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .alignByBaseline()
+                            .testTag("listed_ipo_price_${ipo.id}"),
+                    )
+                    if (listingPriceChange != null) {
+                        val changeColor = when (listingPriceChange.tone) {
+                            ListingChangeTone.POSITIVE -> marketColors.bullish
+                            ListingChangeTone.NEGATIVE -> marketColors.bearish
+                            ListingChangeTone.NEUTRAL -> marketColors.mutedText
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = listingPriceChange.bracketText,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = changeColor,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier
+                                .alignByBaseline()
+                                .testTag("listed_ipo_price_change_${ipo.id}"),
+                        )
+                    }
+                }
+            }
         }
     }
+}
+
+@Composable
+fun ListedPriceSourceNote(
+    modifier: Modifier = Modifier,
+) {
+    val marketColors = LocalMarketColors.current
+    Text(
+        text = stringResource(R.string.listed_price_source_note),
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontSize = 10.sp,
+            lineHeight = 13.sp,
+        ),
+        color = marketColors.mutedText,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp)
+            .testTag("listed_tab_source_note"),
+    )
 }

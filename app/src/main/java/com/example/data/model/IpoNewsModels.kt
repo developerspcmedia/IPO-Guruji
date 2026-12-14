@@ -26,10 +26,162 @@ data class IpoNewsArticle(
     val imageUrl: String = "",
     val articleUrl: String = "",
     val isFeatured: Boolean = false,
+    val publishedAtEpochMs: Long = 0L,
+    val sourceLogoUrl: String = "",
 )
 
+object NewsSourceLogoResolver {
+    private val KNOWN_PUBLISHER_DOMAINS: List<Pair<String, String>> = listOf(
+        "economic times" to "economictimes.indiatimes.com",
+        "et ipo" to "economictimes.indiatimes.com",
+        "et markets" to "economictimes.indiatimes.com",
+        "livemint" to "livemint.com",
+        "mint" to "livemint.com",
+        "moneycontrol" to "moneycontrol.com",
+        "business standard" to "business-standard.com",
+        "financial express" to "financialexpress.com",
+        "chittorgarh" to "chittorgarh.com",
+        "ndtv profit" to "ndtvprofit.com",
+        "ndtv" to "ndtv.com",
+        "zee business" to "zeebiz.com",
+        "business today" to "businesstoday.in",
+        "businessline" to "thehindubusinessline.com",
+        "the hindu" to "thehindu.com",
+        "times of india" to "timesofindia.indiatimes.com",
+        "hindustan times" to "hindustantimes.com",
+        "cnbc tv18" to "cnbctv18.com",
+        "cnbctv18" to "cnbctv18.com",
+        "cnbc" to "cnbc.com",
+        "reuters" to "reuters.com",
+        "marketwatch" to "marketwatch.com",
+        "nasdaq" to "nasdaq.com",
+        "globenewswire" to "globenewswire.com",
+        "bloomberg" to "bloomberg.com",
+        "barron" to "barrons.com",
+        "yahoo finance" to "finance.yahoo.com",
+        "seeking alpha" to "seekingalpha.com",
+        "wall street journal" to "wsj.com",
+        "wsj" to "wsj.com",
+        "financial times" to "ft.com",
+        "techcrunch" to "techcrunch.com",
+        "inc42" to "inc42.com",
+        "yourstory" to "yourstory.com",
+        "entrackr" to "entrackr.com",
+        "investing.com" to "investing.com",
+        "benzinga" to "benzinga.com",
+        "business wire" to "businesswire.com",
+        "pr newswire" to "prnewswire.com",
+        "renaissance capital" to "renaissancecapital.com",
+        "forbes" to "forbes.com",
+        "fortune" to "fortune.com",
+        "sec edgar" to "sec.gov",
+        "sebi" to "sebi.gov.in",
+        "nse" to "nseindia.com",
+        "bse" to "bseindia.com",
+        "google news" to "news.google.com",
+    )
+
+    fun resolveSourceDomain(
+        source: String,
+        sourceUrl: String = "",
+        articleUrl: String = "",
+    ): String {
+        extractUsableDomain(sourceUrl)?.let { return it }
+
+        val lowerSource = source.trim().lowercase()
+        if (lowerSource.isNotBlank()) {
+            KNOWN_PUBLISHER_DOMAINS.firstOrNull { (needle, _) ->
+                lowerSource.contains(needle)
+            }?.let { return it.second }
+        }
+
+        extractUsableDomain(articleUrl)?.let { return it }
+
+        return ""
+    }
+
+    fun resolveSourceLogoUrl(
+        source: String,
+        sourceUrl: String = "",
+        articleUrl: String = "",
+    ): String {
+        val domain = resolveSourceDomain(
+            source = source,
+            sourceUrl = sourceUrl,
+            articleUrl = articleUrl,
+        )
+        if (domain.isBlank()) return ""
+        return "https://www.google.com/s2/favicons?domain=$domain&sz=128"
+    }
+
+    private fun extractUsableDomain(rawUrl: String): String? {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isBlank()) return null
+        val host = runCatching {
+            java.net.URI(trimmed).host?.lowercase()?.trim().orEmpty()
+        }.getOrDefault("")
+            .removePrefix("www.")
+            .removePrefix("m.")
+            .removePrefix("amp.")
+        if (host.isBlank() || !host.contains('.')) return null
+        if (host == "news.google.com" || host == "google.com") return null
+        return host
+    }
+}
+
+object IpoNewsOrdering {
+    private val RELATIVE_AGE_REGEX = Regex(
+        """^\s*(\d+)\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|wk|wks|week|weeks|mo|month|months)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private const val UNKNOWN_AGE_MINUTES = 365L * 24L * 60L * 10L
+
+    fun parseRelativeAgeMinutes(publishedAgo: String): Long {
+        val normalized = publishedAgo.trim().lowercase()
+        if (normalized.isBlank()) return UNKNOWN_AGE_MINUTES
+        if (normalized == "just now" || normalized == "now" || normalized == "live") return 0L
+        if (normalized == "today") return 12L * 60L
+        if (normalized == "yesterday") return 24L * 60L
+
+        val match = RELATIVE_AGE_REGEX.find(normalized) ?: return UNKNOWN_AGE_MINUTES
+        val value = match.groupValues[1].toLongOrNull() ?: return UNKNOWN_AGE_MINUTES
+        val unit = match.groupValues[2].lowercase()
+        return when {
+            unit.startsWith("s") -> 0L
+            unit == "mo" || unit.startsWith("month") -> value * 30L * 24L * 60L
+            unit.startsWith("m") -> value
+            unit.startsWith("h") -> value * 60L
+            unit.startsWith("d") -> value * 24L * 60L
+            unit.startsWith("w") -> value * 7L * 24L * 60L
+            else -> UNKNOWN_AGE_MINUTES
+        }
+    }
+
+    fun effectiveEpochMs(
+        article: IpoNewsArticle,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): Long {
+        if (article.publishedAtEpochMs > 0L) {
+            return article.publishedAtEpochMs
+        }
+        val ageMinutes = parseRelativeAgeMinutes(article.publishedAgo)
+        if (ageMinutes >= UNKNOWN_AGE_MINUTES) return 0L
+        return (nowEpochMs - ageMinutes * 60_000L).coerceAtLeast(1L)
+    }
+
+    fun sortNewestFirst(
+        articles: List<IpoNewsArticle>,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): List<IpoNewsArticle> {
+        if (articles.size <= 1) return articles
+        return articles.sortedByDescending { effectiveEpochMs(it, nowEpochMs) }
+    }
+}
+
 object IpoNewsCatalog {
-    fun getLatestNews(): List<IpoNewsArticle> = listOf(
+    fun getLatestNews(): List<IpoNewsArticle> = IpoNewsOrdering.sortNewestFirst(
+        listOf(
         IpoNewsArticle(
             id = "news-phonepe-drhp",
             title = "PhonePe Sets ₹910–₹955 Price Band Ahead of Mega ₹12,500 Cr Mainboard IPO",
@@ -240,6 +392,7 @@ object IpoNewsCatalog {
             logoUrl = "https://www.google.com/s2/favicons?domain=sec.gov&sz=128",
             imageUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/NASDAQ_MarketSite.jpg?width=900",
             articleUrl = "https://www.sec.gov/edgar/search/#/forms=S-1,F-1",
+        ),
         ),
     )
 }

@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.UsIpoEntity
 import com.example.data.model.UsIpoStatus
 import com.example.ui.components.GlassCircleIconButton
+import com.example.ui.components.PLAY_STORE_APP_URL
 import com.example.ui.components.glassPanel
 import com.example.ui.theme.LocalGlassStyle
 import com.example.ui.theme.LocalMarketColors
@@ -114,7 +115,13 @@ fun UsIpoDetailScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = ipo?.let { "${it.displayTicker} • ${it.exchange}" } ?: "NASDAQ / NYSE",
+                        text = ipo?.let {
+                            if (it.hasAssignedTicker) {
+                                "${it.displayTicker} • ${it.exchange}"
+                            } else {
+                                "${it.exchange} • Ticker TBD"
+                            }
+                        } ?: "NASDAQ / NYSE",
                         style = MaterialTheme.typography.labelSmall,
                         color = marketColors.mutedText,
                         maxLines = 1,
@@ -186,16 +193,18 @@ fun UsIpoDetailScreen(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(statusBg)
+                                        .background(
+                                            if (ipo.hasAssignedTicker) statusBg else MaterialTheme.colorScheme.surfaceVariant,
+                                        )
                                         .padding(horizontal = 10.dp, vertical = 5.dp),
                                 ) {
                                     Text(
-                                        text = ipo.displayTicker,
+                                        text = ipo.badgeSymbolText,
                                         style = MonoNumericStyle.copy(
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.Bold,
                                         ),
-                                        color = statusColor,
+                                        color = if (ipo.hasAssignedTicker) statusColor else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                                 Box(
@@ -205,7 +214,7 @@ fun UsIpoDetailScreen(
                                         .padding(horizontal = 10.dp, vertical = 4.dp),
                                 ) {
                                     Text(
-                                        text = ipo.status.label.uppercase(),
+                                        text = ipo.status.badgeLabel.uppercase(),
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                         color = statusColor,
                                     )
@@ -429,12 +438,13 @@ fun UsIpoDetailScreen(
                                 )
                             }
 
+                            val exchangeLink = ipo.smartExchangeLink
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 OutlinedButton(
-                                    onClick = { openExternalUrl(context, ipo.resolvedNasdaqUrl) },
+                                    onClick = { openExternalUrl(context, exchangeLink.url) },
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(48.dp)
@@ -448,7 +458,7 @@ fun UsIpoDetailScreen(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "Nasdaq Page",
+                                        text = exchangeLink.buttonLabel,
                                         style = MaterialTheme.typography.labelMedium,
                                         maxLines = 1,
                                     )
@@ -503,7 +513,7 @@ fun UsIpoDetailScreen(
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                             }
-                            UsKeyValueRow(label = "Status", value = ipo.status.label)
+                            UsKeyValueRow(label = "Status", value = ipo.status.badgeLabel)
                             UsKeyValueRow(label = ipo.dateLabel, value = ipo.displayEventDate)
                             UsKeyValueRow(label = "Form Type", value = ipo.secFormType.ifBlank { "S-1 / F-1" })
                             UsKeyValueRow(label = "Public Feed", value = ipo.sourceLabel)
@@ -620,11 +630,12 @@ internal fun openExternalUrl(context: Context, url: String) {
 private fun shareUsIpoSummary(context: Context, ipo: UsIpoEntity) {
     val text = buildString {
         appendLine("${ipo.companyName} (${ipo.displayTicker}) — USA IPO")
-        appendLine("Exchange: ${ipo.exchange} • Status: ${ipo.status.label}")
+        appendLine("Exchange: ${ipo.exchange} • Status: ${ipo.status.badgeLabel}")
         appendLine("Price: ${ipo.displayPrice} • Deal Size: ${ipo.compactDealSize}")
         appendLine("Shares Offered: ${ipo.displayShares}")
         appendLine("${ipo.dateLabel}: ${ipo.displayEventDate}")
-        append("SEC Filing: ${ipo.resolvedSecFilingUrl}")
+        appendLine("SEC Filing: ${ipo.resolvedSecFilingUrl}")
+        append("Download IPO Guruji: $PLAY_STORE_APP_URL")
     }
     runCatching {
         val shareIntent = Intent(Intent.ACTION_SEND).apply {

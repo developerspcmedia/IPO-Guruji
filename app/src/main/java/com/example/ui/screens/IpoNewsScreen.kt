@@ -33,7 +33,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.outlined.Newspaper
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Schedule
@@ -71,9 +70,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ads.AdBannerSlot
 import com.example.ads.BannerAdPlacement
@@ -82,16 +83,22 @@ import com.example.ads.NativeAdPlacement
 import com.example.ads.NativeAdSlot
 import com.example.data.model.IpoNewsArticle
 import com.example.data.model.IpoNewsCatalog
+import com.example.data.model.IpoNewsOrdering
 import com.example.data.model.NewsCategory
 import com.example.data.preferences.NewsNotificationPreferencesSnapshot
-import com.example.ui.components.CompanyBannerImage
-import com.example.ui.components.CompanyLogo
 import com.example.ui.components.GlassCircleIconButton
+import com.example.ui.components.NewsCompactThumbnail
+import com.example.ui.components.NewsEditorialFeaturePhoto
+import com.example.ui.components.NewsPublisherMiniBadge
 import com.example.ui.components.glassBorderStroke
-import com.example.ui.components.glassPanel
+import com.example.ui.theme.InterSans
 import com.example.ui.theme.LocalGlassStyle
 import com.example.ui.theme.LocalMarketColors
 import com.example.ui.theme.MonoNumericStyle
+import com.example.ui.theme.PlusJakartaSans
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -136,16 +143,20 @@ fun IpoNewsScreen(
     }
 
     val filteredArticles = remember(selectedCategory, articles) {
-        if (selectedCategory == NewsCategory.ALL) {
+        val matching = if (selectedCategory == NewsCategory.ALL) {
             articles
         } else {
             articles.filter { it.category == selectedCategory }
         }
+        IpoNewsOrdering.sortNewestFirst(matching)
     }
 
-    val featuredArticle = filteredArticles.firstOrNull { it.isFeatured }
-        ?: filteredArticles.firstOrNull()
-    val listArticles = filteredArticles.filter { it.id != featuredArticle?.id }
+    val featuredArticle = filteredArticles.firstOrNull()
+    val listArticles = if (featuredArticle != null) {
+        filteredArticles.drop(1)
+    } else {
+        emptyList()
+    }
 
     Column(
         modifier = modifier.fillMaxSize(),
@@ -157,11 +168,14 @@ fun IpoNewsScreen(
                 .widthIn(max = 760.dp),
         ) {
             val glass = LocalGlassStyle.current
-            // Minimalist Liquid Glass News Header
+            val editionDateLabel = remember {
+                SimpleDateFormat("EEE, MMM d", Locale.US).format(Date()).uppercase(Locale.US)
+            }
+            // Modern Newspaper Masthead Header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 6.dp),
+                    .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -171,16 +185,41 @@ fun IpoNewsScreen(
                     contentDescription = "Open navigation menu",
                     modifier = Modifier.testTag("news_menu_drawer_button"),
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                Column(modifier = Modifier.weight(1f)) {
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("news_magazine_masthead"),
+                ) {
+                    Text(
+                        text = "IPO CHRONICLE • $editionDateLabel",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.1.sp,
+                        ),
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     Text(
                         text = "IPO News",
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontFamily = PlusJakartaSans,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 25.sp,
+                            lineHeight = 30.sp,
+                            letterSpacing = (-0.5).sp,
+                        ),
                         color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = "$sourcesSummary • $lastSyncedLabel",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            letterSpacing = 0.4.sp,
+                        ),
                         color = marketColors.mutedText,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -248,9 +287,26 @@ fun IpoNewsScreen(
                 }
             }
 
-            // Frosted Glass Category Filter Pills
+            // Classic Broadsheet Double-Rule Divider
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                HorizontalDivider(
+                    thickness = 1.4.dp,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
+                )
+                HorizontalDivider(
+                    thickness = 0.6.dp,
+                    color = marketColors.border,
+                )
+            }
+
+            // Magazine Section Strip
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(NewsCategory.entries) { category ->
@@ -264,19 +320,19 @@ fun IpoNewsScreen(
                             Text(
                                 text = category.label,
                                 style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             )
                         },
                         colors = FilterChipDefaults.filterChipColors(
                             containerColor = glass.pillFill,
-                            selectedContainerColor = glass.elevatedFill,
-                            selectedLabelColor = MaterialTheme.colorScheme.primary,
+                            selectedContainerColor = MaterialTheme.colorScheme.onBackground,
+                            selectedLabelColor = MaterialTheme.colorScheme.background,
                         ),
                         border = FilterChipDefaults.filterChipBorder(
                             enabled = true,
                             selected = selected,
                             borderColor = glass.specularBorderBottom,
-                            selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                            selectedBorderColor = MaterialTheme.colorScheme.onBackground,
                         ),
                     )
                 }
@@ -310,6 +366,36 @@ fun IpoNewsScreen(
                                 onClick = { activeArticle = featuredArticle },
                             )
                         }
+                    } else {
+                        item(key = "news_empty_category") {
+                            Surface(
+                                shape = MaterialTheme.shapes.large,
+                                color = glass.cardFill,
+                                border = glassBorderStroke(glass = glass, width = 1.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("news_empty_state"),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(20.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = "No recent ${selectedCategory.label} headlines",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = "Pull to refresh or switch back to All News for the latest updates.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = marketColors.mutedText,
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     if (canRequestAds) {
@@ -322,17 +408,39 @@ fun IpoNewsScreen(
                         }
                     }
 
+                    if (listArticles.isNotEmpty()) {
+                        item(key = "news_dispatch_header") {
+                            EditorialSectionHeader(
+                                title = if (selectedCategory == NewsCategory.ALL) {
+                                    "THE DISPATCH"
+                                } else {
+                                    selectedCategory.label.uppercase(Locale.US)
+                                },
+                                countLabel = "${listArticles.size} STORIES",
+                            )
+                        }
+                    }
+
                     val bannerInsertIndex = if (listArticles.size >= 3) 2 else listArticles.lastIndex
                     itemsIndexed(
                         items = listArticles,
                         key = { _, article -> article.id },
                     ) { index, article ->
+                        val useSpotlightFeature = index >= 2 && index % 4 == 2 && article.imageUrl.isNotBlank()
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            NewsArticleCard(
-                                article = article,
-                                onClick = { activeArticle = article },
-                                onOpenLinkedIpo = { ipoId -> onOpenIpoDetail(ipoId) },
-                            )
+                            if (useSpotlightFeature) {
+                                MagazineSpotlightCard(
+                                    article = article,
+                                    onClick = { activeArticle = article },
+                                    onOpenLinkedIpo = { ipoId -> onOpenIpoDetail(ipoId) },
+                                )
+                            } else {
+                                NewsArticleCard(
+                                    article = article,
+                                    onClick = { activeArticle = article },
+                                    onOpenLinkedIpo = { ipoId -> onOpenIpoDetail(ipoId) },
+                                )
+                            }
                             if (index == bannerInsertIndex) {
                                 AdBannerSlot(
                                     placement = BannerAdPlacement.SECONDARY,
@@ -374,62 +482,99 @@ fun IpoNewsScreen(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(bottom = 28.dp)
+                    .testTag("news_article_reader_sheet"),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     NewsCategoryBadge(category = article.category)
                     Text(
-                        text = "${article.source} • ${article.publishedAgo}",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "${article.readTimeMinutes} MIN READ • ${article.publishedAgo.uppercase(Locale.US)}",
+                        style = MonoNumericStyle.copy(
+                            fontSize = 11.sp,
+                            letterSpacing = 0.5.sp,
+                        ),
                         color = marketColors.mutedText,
                     )
                 }
 
+                Text(
+                    text = article.title,
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontFamily = PlusJakartaSans,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 22.sp,
+                        lineHeight = 28.sp,
+                        letterSpacing = (-0.35).sp,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    CompanyLogo(
-                        logoUrl = article.logoUrl,
-                        companyName = article.linkedIpoName ?: article.source,
-                        shortCode = article.linkedShortCode,
-                        boardType = article.linkedBoardType,
-                        size = 44.dp,
-                    )
+                    NewsPublisherMiniBadge(article = article, size = 24.dp)
                     Text(
-                        text = article.title,
-                        style = MaterialTheme.typography.headlineSmall,
+                        text = article.source,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f),
                     )
                 }
 
-                if (article.imageUrl.isNotBlank()) {
-                    CompanyBannerImage(
-                        bannerUrl = article.imageUrl,
-                        contentDescriptionName = article.linkedIpoName ?: article.source,
-                        headline = article.linkedIpoName ?: article.source,
-                        subheadline = "${article.category.label} • ${article.source}",
-                        height = 136.dp,
-                    )
-                }
+                NewsEditorialFeaturePhoto(
+                    article = article,
+                    height = if (article.imageUrl.isNotBlank()) 200.dp else 132.dp,
+                    shape = RoundedCornerShape(18.dp),
+                    imageTag = "news_reader_feature_photo_${article.id}",
+                    showBottomScrim = false,
+                )
 
                 HorizontalDivider(color = marketColors.border)
 
-                article.fullBody.forEach { paragraph ->
-                    Text(
-                        text = paragraph,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+                article.fullBody.forEachIndexed { paragraphIndex, paragraph ->
+                    if (paragraphIndex == 0) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(3.dp)
+                                    .height(54.dp)
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .background(MaterialTheme.colorScheme.primary),
+                            )
+                            Text(
+                                text = paragraph,
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontFamily = InterSans,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 16.sp,
+                                    lineHeight = 24.5.sp,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = paragraph,
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                lineHeight = 25.sp,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
 
                 if (article.linkedIpoId != null && article.linkedIpoName != null) {
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Button(
                         onClick = {
                             val targetId = article.linkedIpoId
@@ -776,7 +921,7 @@ private fun NewsAlertsBottomSheet(
                     color = marketColors.mutedText,
                 )
                 Text(
-                    text = "Choose which IPO news categories trigger a notification (at least 1 active).",
+                    text = "Choose which IPO news categories trigger a notification (at least 1 active). Paced to max 3 alerts/day, spaced 4 hours apart, and paused 10 PM–8 AM IST.",
                     style = MaterialTheme.typography.bodySmall,
                     color = marketColors.mutedText,
                 )
@@ -840,6 +985,47 @@ private fun NewsAlertsBottomSheet(
 }
 
 @Composable
+private fun EditorialSectionHeader(
+    title: String,
+    countLabel: String,
+) {
+    val marketColors = LocalMarketColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp, bottom = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.4.sp,
+                ),
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            Text(
+                text = countLabel,
+                style = MonoNumericStyle.copy(
+                    fontSize = 10.5.sp,
+                    letterSpacing = 0.6.sp,
+                ),
+                color = marketColors.mutedText,
+            )
+        }
+        HorizontalDivider(
+            thickness = 1.dp,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.25f),
+        )
+    }
+}
+
+@Composable
 private fun FeaturedNewsCard(
     article: IpoNewsArticle,
     onClick: () -> Unit,
@@ -847,101 +1033,255 @@ private fun FeaturedNewsCard(
     val glass = LocalGlassStyle.current
     val marketColors = LocalMarketColors.current
 
-    Box(
+    Card(
         modifier = Modifier
             .fillMaxWidth()
-            .glassPanel(
-                glass = glass,
-                shape = MaterialTheme.shapes.large,
-                fillColor = glass.elevatedFill,
-                borderWidth = 1.dp,
-                accentTint = MaterialTheme.colorScheme.primary,
-            )
+            .clip(MaterialTheme.shapes.large)
             .clickable(onClick = onClick)
-            .testTag("featured_news_card")
-            .padding(18.dp),
+            .testTag("featured_news_card"),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(
+            containerColor = glass.elevatedFill,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        border = glassBorderStroke(
+            glass = glass,
+            width = 1.dp,
+            accentTint = MaterialTheme.colorScheme.primary,
+        ),
+        elevation = CardDefaults.cardElevation(
+            defaultElevation = if (glass.isDark || glass.isGlass) 0.dp else 2.dp,
+        ),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+        Column(modifier = Modifier.fillMaxWidth()) {
+            NewsEditorialFeaturePhoto(
+                article = article,
+                height = 228.dp,
+                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                imageTag = "news_cover_photo_${article.id}",
+                showBottomScrim = true,
+                fallbackLogoTopPadding = 28.dp,
+                fallbackLogoBottomPadding = 92.dp,
             ) {
-                Box(
+                Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(99.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer)
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                        .align(Alignment.TopStart)
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "TOP STORY • ${article.category.label.uppercase()}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold,
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(MaterialTheme.colorScheme.primary)
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = "COVER STORY",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.9.sp,
+                                ),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                        }
+                        NewsCategoryBadge(category = article.category)
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(Color.Black.copy(alpha = 0.55f))
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = "${article.readTimeMinutes}m read",
+                            style = MonoNumericStyle.copy(
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = Color.White,
+                        )
+                    }
                 }
 
-                Text(
-                    text = article.publishedAgo,
-                    style = MonoNumericStyle.copy(
-                        fontSize = MaterialTheme.typography.labelSmall.fontSize,
-                    ),
-                    color = marketColors.mutedText,
-                )
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = article.title,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = PlusJakartaSans,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 21.5.sp,
+                            lineHeight = 27.sp,
+                            letterSpacing = (-0.35).sp,
+                        ),
+                        color = Color.White,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        NewsPublisherMiniBadge(article = article, size = 20.dp)
+                        Text(
+                            text = "${article.source} • ${article.publishedAgo}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White.copy(alpha = 0.90f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
 
-            if (article.imageUrl.isNotBlank()) {
-                CompanyBannerImage(
-                    bannerUrl = article.imageUrl,
-                    contentDescriptionName = article.linkedIpoName ?: article.source,
-                    headline = article.linkedIpoName ?: article.source,
-                    subheadline = "${article.category.label} • ${article.source}",
-                    height = 128.dp,
-                )
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                CompanyLogo(
-                    logoUrl = article.logoUrl,
-                    companyName = article.linkedIpoName ?: article.source,
-                    shortCode = article.linkedShortCode,
-                    boardType = article.linkedBoardType,
-                    size = 44.dp,
+                Text(
+                    text = article.summary,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        lineHeight = 21.sp,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
                 )
+
+                HorizontalDivider(color = marketColors.border.copy(alpha = 0.65f), thickness = 0.6.dp)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (article.linkedIpoName != null) {
+                            article.linkedIpoName
+                        } else {
+                            "Primary Market Briefing"
+                        },
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontStyle = FontStyle.Italic,
+                        ),
+                        color = marketColors.mutedText,
+                    )
+                    Text(
+                        text = "Read Feature →",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MagazineSpotlightCard(
+    article: IpoNewsArticle,
+    onClick: () -> Unit,
+    onOpenLinkedIpo: (String) -> Unit,
+) {
+    val marketColors = LocalMarketColors.current
+    val glass = LocalGlassStyle.current
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
+            .clickable(onClick = onClick)
+            .testTag("news_card_${article.id}"),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(
+            containerColor = glass.cardFill,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        border = glassBorderStroke(glass = glass, width = 1.dp),
+        elevation = CardDefaults.cardElevation(
+            defaultElevation = if (glass.isDark || glass.isGlass) 0.dp else 1.5.dp,
+        ),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            NewsEditorialFeaturePhoto(
+                article = article,
+                height = 176.dp,
+                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                imageTag = "news_spotlight_photo_${article.id}",
+                showBottomScrim = true,
+                fallbackLogoTopPadding = 24.dp,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(Color.Black.copy(alpha = 0.65f))
+                            .padding(horizontal = 9.dp, vertical = 3.dp),
+                    ) {
+                        Text(
+                            text = "IN FOCUS",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.8.sp,
+                            ),
+                            color = Color.White,
+                        )
+                    }
+                    NewsCategoryBadge(category = article.category)
+                }
+            }
+
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text(
                     text = article.title,
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontFamily = PlusJakartaSans,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 19.sp,
+                        lineHeight = 25.sp,
+                        letterSpacing = (-0.3).sp,
+                    ),
                     color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
                 )
-            }
 
-            Text(
-                text = article.summary,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
                 Text(
-                    text = "${article.source} • ${article.readTimeMinutes} min read",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = marketColors.mutedText,
+                    text = article.summary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = "Read Brief →",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
+
+                HorizontalDivider(color = marketColors.border.copy(alpha = 0.7f), thickness = 0.6.dp)
+
+                ArticleBylineFooter(
+                    article = article,
+                    onOpenLinkedIpo = onOpenLinkedIpo,
                 )
             }
         }
@@ -974,7 +1314,7 @@ private fun NewsArticleCard(
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1005,75 +1345,92 @@ private fun NewsArticleCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                CompanyLogo(
-                    logoUrl = article.logoUrl,
-                    companyName = article.linkedIpoName ?: article.source,
-                    shortCode = article.linkedShortCode,
-                    boardType = article.linkedBoardType,
-                    size = 42.dp,
-                )
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
                         text = article.title,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = PlusJakartaSans,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 16.5.sp,
+                            lineHeight = 22.5.sp,
+                            letterSpacing = (-0.25).sp,
+                        ),
                         color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
                     )
 
                     Text(
                         text = article.summary,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 3,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+
+                NewsCompactThumbnail(
+                    article = article,
+                    size = 86.dp,
+                )
             }
 
             HorizontalDivider(color = marketColors.border.copy(alpha = 0.7f), thickness = 0.6.dp)
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Newspaper,
-                        contentDescription = null,
-                        tint = marketColors.mutedText,
-                        modifier = Modifier.size(15.dp),
-                    )
-                    Text(
-                        text = article.source,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = marketColors.mutedText,
-                    )
-                }
+            ArticleBylineFooter(
+                article = article,
+                onOpenLinkedIpo = onOpenLinkedIpo,
+            )
+        }
+    }
+}
 
-                if (article.linkedIpoId != null && article.linkedIpoName != null) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onOpenLinkedIpo(article.linkedIpoId) },
-                    ) {
-                        Text(
-                            text = "${article.linkedIpoName.substringBefore(" ")} IPO →",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        )
-                    }
-                }
+@Composable
+private fun ArticleBylineFooter(
+    article: IpoNewsArticle,
+    onOpenLinkedIpo: (String) -> Unit,
+) {
+    val marketColors = LocalMarketColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            NewsPublisherMiniBadge(article = article, size = 20.dp)
+            Text(
+                text = "${article.source} • ${article.readTimeMinutes}m read",
+                style = MaterialTheme.typography.labelMedium,
+                color = marketColors.mutedText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        if (article.linkedIpoId != null && article.linkedIpoName != null) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onOpenLinkedIpo(article.linkedIpoId) },
+            ) {
+                Text(
+                    text = "${article.linkedIpoName.substringBefore(" ")} IPO →",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                )
             }
         }
     }

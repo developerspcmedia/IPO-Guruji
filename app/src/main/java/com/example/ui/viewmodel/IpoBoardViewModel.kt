@@ -83,7 +83,7 @@ data class IpoBoardUiState(
     val filteredIpos: List<IpoEntity> = emptyList(),
     val radarIpos: List<IpoEntity> = emptyList(),
     val newsArticles: List<IpoNewsArticle> = IpoNewsCatalog.getLatestNews(),
-    val boardFilter: BoardFilter = BoardFilter.ALL,
+    val boardFilter: BoardFilter = BoardFilter.MAINBOARD,
     val timelineTab: BoardTimelineTab = BoardTimelineTab.CURRENT,
     val statusFilter: StatusFilter = StatusFilter.ALL,
     val boardSortMode: BoardSortMode = BoardSortMode.DEFAULT,
@@ -123,7 +123,7 @@ class IpoBoardViewModel(
     private val clockMs: () -> Long = { System.currentTimeMillis() },
 ) : ViewModel() {
 
-    private val boardFilter = MutableStateFlow(BoardFilter.ALL)
+    private val boardFilter = MutableStateFlow(BoardFilter.MAINBOARD)
     private val timelineTab = MutableStateFlow(BoardTimelineTab.CURRENT)
     private val statusFilter = MutableStateFlow(StatusFilter.ALL)
     private val boardSortMode = MutableStateFlow(BoardSortMode.DEFAULT)
@@ -459,7 +459,7 @@ class IpoBoardViewModel(
     }
 
     fun setBoardFilter(filter: BoardFilter) {
-        boardFilter.value = filter
+        boardFilter.value = if (filter == BoardFilter.ALL) BoardFilter.MAINBOARD else filter
     }
 
     fun setTimelineTab(tab: BoardTimelineTab) {
@@ -593,6 +593,7 @@ class IpoBoardViewModel(
             context = ctx,
             preferencesRepository = preferencesRepository,
             articles = articles,
+            allowSystemNotification = false,
         )
     }
 
@@ -770,7 +771,14 @@ class IpoBoardViewModel(
         val candidate = articles.firstOrNull { it.category in enabledCats }
             ?: articles.firstOrNull()
             ?: return
-        IpoNotificationManager.postSampleNewsAlertNotification(ctx, candidate)
+        viewModelScope.launch {
+            val thumbnailBitmap = IpoNotificationManager.fetchNewsThumbnailBitmap(ctx, candidate.imageUrl)
+            IpoNotificationManager.postSampleNewsAlertNotification(
+                context = ctx,
+                article = candidate,
+                thumbnailBitmap = thumbnailBitmap,
+            )
+        }
     }
 
     fun sendSampleUsaNewsNotification() {
@@ -779,7 +787,14 @@ class IpoBoardViewModel(
         val candidate = articles.firstOrNull { it.category == NewsCategory.USA_IPOS }
             ?: IpoNewsCatalog.getLatestNews().firstOrNull { it.category == NewsCategory.USA_IPOS }
             ?: return
-        IpoNotificationManager.postSampleNewsAlertNotification(ctx, candidate)
+        viewModelScope.launch {
+            val thumbnailBitmap = IpoNotificationManager.fetchNewsThumbnailBitmap(ctx, candidate.imageUrl)
+            IpoNotificationManager.postSampleNewsAlertNotification(
+                context = ctx,
+                article = candidate,
+                thumbnailBitmap = thumbnailBitmap,
+            )
+        }
     }
 
     fun recordAdImpression() {

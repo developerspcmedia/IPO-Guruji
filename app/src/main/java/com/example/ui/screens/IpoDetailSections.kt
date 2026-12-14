@@ -125,6 +125,7 @@ internal fun DetailHeroSummaryCard(
     onRefresh: () -> Unit,
     onShareIpo: () -> Unit,
     onVerifyOnline: () -> Unit,
+    nowMs: Long = System.currentTimeMillis(),
 ) {
     val marketColors = LocalMarketColors.current
     val offerDateRange = formatDetailOfferDateRange(ipo.openDate, ipo.closeDate)
@@ -170,12 +171,14 @@ internal fun DetailHeroSummaryCard(
                     closeDate = ipo.closeDate,
                     listingDate = ipo.listingDate,
                     status = ipo.status,
+                    referenceTimeMs = nowMs,
                 )
                 val isBiddingOpen = IpoDateUtils.isBiddingOpenToday(
                     openDate = ipo.openDate,
                     closeDate = ipo.closeDate,
                     listingDate = ipo.listingDate,
                     status = ipo.status,
+                    referenceTimeMs = nowMs,
                 )
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -413,6 +416,14 @@ internal fun IpoScheduleTimelineCard(
 
     val activeStages = remember(ipo.openDate, ipo.closeDate, ipo.allotmentDate, ipo.listingDate, nowMs) {
         computeCompletedScheduleStages(ipo, nowMs)
+    }
+    val isListingDateArrived = remember(ipo.listingDate, ipo.closeDate, ipo.status, nowMs) {
+        IpoDateUtils.isListingDateArrived(
+            listingDate = ipo.listingDate,
+            closeDate = ipo.closeDate,
+            status = ipo.status,
+            referenceTimeMs = nowMs,
+        )
     }
     val isCloseDateToday = closeMs != null && today == closeMs
     val highlightedStageIdx = when {
@@ -698,39 +709,49 @@ internal fun IpoScheduleTimelineCard(
 
                             Spacer(modifier = Modifier.height(6.dp))
 
-                            Text(
-                                text = stage.shortDate,
-                                style = MonoNumericStyle.copy(
-                                    fontSize = 11.5.sp,
-                                    fontWeight = if (isSelected || isCurrent) FontWeight.Bold else FontWeight.SemiBold,
-                                ),
-                                color = if (isCompleted || isCurrent || isSelected) {
-                                    MaterialTheme.colorScheme.onSurface
-                                } else {
-                                    marketColors.mutedText
-                                },
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = stage.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = when {
-                                    isSelected -> MaterialTheme.colorScheme.primary
-                                    isCompleted -> marketColors.bullish
-                                    isCurrent -> MaterialTheme.colorScheme.primary
-                                    else -> marketColors.mutedText
-                                },
-                                fontWeight = if (isSelected || isCompleted || isCurrent) {
-                                    FontWeight.SemiBold
-                                } else {
-                                    FontWeight.Normal
-                                },
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                            )
+                            val hideAllotmentResultAwaitedDate = isListingDateArrived &&
+                                idx == 2 &&
+                                stage.shortDate.contains("result awaited", ignoreCase = true)
+                            if (!hideAllotmentResultAwaitedDate) {
+                                Text(
+                                    text = stage.shortDate,
+                                    style = MonoNumericStyle.copy(
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (isSelected || isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                                    ),
+                                    color = if (isCompleted || isCurrent || isSelected) {
+                                        MaterialTheme.colorScheme.onSurface
+                                    } else {
+                                        marketColors.mutedText
+                                    },
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            val hideAllotmentResultAwaitedLabel = isListingDateArrived &&
+                                idx == 2 &&
+                                (stage.label.contains("result awaited", ignoreCase = true) || hideAllotmentResultAwaitedDate)
+                            if (!hideAllotmentResultAwaitedLabel) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = stage.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = when {
+                                        isSelected -> MaterialTheme.colorScheme.primary
+                                        isCompleted -> marketColors.bullish
+                                        isCurrent -> MaterialTheme.colorScheme.primary
+                                        else -> marketColors.mutedText
+                                    },
+                                    fontWeight = if (isSelected || isCompleted || isCurrent) {
+                                        FontWeight.SemiBold
+                                    } else {
+                                        FontWeight.Normal
+                                    },
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }
@@ -1534,6 +1555,11 @@ internal fun isValidHttpsRegistrarUrl(url: String): Boolean {
 internal fun RegistrarContactDetailsCard(
     ipo: IpoEntity,
     onOpenAllotmentPortal: () -> Unit,
+    isListed: Boolean = IpoDateUtils.isListingDateArrived(
+        listingDate = ipo.listingDate,
+        closeDate = ipo.closeDate,
+        status = ipo.status,
+    ),
 ) {
     val marketColors = LocalMarketColors.current
     val trimmedRegistrarName = ipo.registrarName.trim()
@@ -1581,53 +1607,55 @@ internal fun RegistrarContactDetailsCard(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    Text(
-                        text = "Allotment:",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = marketColors.mutedText,
-                        modifier = Modifier.weight(0.30f),
-                    )
-                    Text(
-                        text = ipo.allotmentDate,
-                        style = MonoNumericStyle.copy(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(0.70f),
-                    )
-                }
-
-                if (hasValidHttpsUrl) {
+                if (!isListed) {
                     Spacer(modifier = Modifier.height(8.dp))
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.Top,
                     ) {
                         Text(
-                            text = "Website:",
+                            text = "Allotment:",
                             style = MaterialTheme.typography.bodyMedium,
                             color = marketColors.mutedText,
                             modifier = Modifier.weight(0.30f),
                         )
                         Text(
-                            text = trimmedRegistrarUrl,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                textDecoration = TextDecoration.Underline,
-                            ),
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .weight(0.70f)
-                                .clickable(onClick = onOpenAllotmentPortal),
+                            text = ipo.allotmentDate,
+                            style = MonoNumericStyle.copy(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(0.70f),
                         )
+                    }
+
+                    if (hasValidHttpsUrl) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Text(
+                                text = "Website:",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = marketColors.mutedText,
+                                modifier = Modifier.weight(0.30f),
+                            )
+                            Text(
+                                text = trimmedRegistrarUrl,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    textDecoration = TextDecoration.Underline,
+                                ),
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .weight(0.70f)
+                                    .clickable(onClick = onOpenAllotmentPortal),
+                            )
+                        }
                     }
                 }
             }
 
-            if (hasValidHttpsUrl) {
+            if (!isListed && hasValidHttpsUrl) {
                 val buttonLabel = if (trimmedRegistrarName.isNotBlank()) {
                     "Check on $trimmedRegistrarName"
                 } else {

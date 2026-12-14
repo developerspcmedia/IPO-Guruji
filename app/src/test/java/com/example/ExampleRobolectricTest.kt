@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
+import android.graphics.Bitmap
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.collectAsState
@@ -95,6 +96,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -330,17 +333,16 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("bottom_bar_mainboard").assertDoesNotExist()
         composeTestRule.onNodeWithTag("bottom_bar_sme").assertDoesNotExist()
 
-        composeTestRule.onNodeWithTag("board_filter_mainboard").assertIsDisplayed().performClick()
-        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("board_filter_all").assertDoesNotExist()
         assertEquals(BoardFilter.MAINBOARD, viewModel.uiState.value.boardFilter)
 
         composeTestRule.onNodeWithTag("board_filter_sme").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
         assertEquals(BoardFilter.SME, viewModel.uiState.value.boardFilter)
 
-        composeTestRule.onNodeWithTag("board_filter_all").performClick()
+        composeTestRule.onNodeWithTag("board_filter_mainboard").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
-        assertEquals(BoardFilter.ALL, viewModel.uiState.value.boardFilter)
+        assertEquals(BoardFilter.MAINBOARD, viewModel.uiState.value.boardFilter)
 
         composeTestRule.onNodeWithTag("share_board_button").performClick()
         composeTestRule.waitForIdle()
@@ -540,6 +542,7 @@ class ExampleRobolectricTest {
         assertTrue(message.contains(sample.closeDate))
         assertTrue(message.contains(sample.listingDate))
         assertTrue(message.contains("₹${sample.priceLow}–₹${sample.priceHigh}"))
+        assertTrue(message.contains("https://play.google.com/store/apps/details?id=com.aistudio.ipopulse.mktqrz"))
         assertFalse(message.contains("GMP", ignoreCase = true))
         assertFalse(message.contains("Est. Listing", ignoreCase = true))
     }
@@ -601,14 +604,15 @@ class ExampleRobolectricTest {
             }
         }
         val expectedActiveCount = IpoSeedData.createInitialCatalog().count {
-            IpoDateUtils.classifyTimelineTab(
-                openDate = it.openDate,
-                closeDate = it.closeDate,
-                listingDate = it.listingDate,
-                status = it.status,
-            ) == com.example.data.model.IpoTimelineBucket.CURRENT
+            it.boardType == BoardType.MAINBOARD &&
+                IpoDateUtils.classifyTimelineTab(
+                    openDate = it.openDate,
+                    closeDate = it.closeDate,
+                    listingDate = it.listingDate,
+                    status = it.status,
+                ) == com.example.data.model.IpoTimelineBucket.CURRENT
         }
-        val expectedLabel = if (expectedActiveCount == 1) "All • 1 IPO" else "All • $expectedActiveCount IPOs"
+        val expectedLabel = if (expectedActiveCount == 1) "Mainboard • 1 IPO" else "Mainboard • $expectedActiveCount IPOs"
 
         composeTestRule.waitForIdle()
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
@@ -1947,14 +1951,137 @@ class ExampleRobolectricTest {
         notificationManager.cancelAll()
 
         Shadows.shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        IpoNotificationManager.postNewsAlertNotification(context, matchingArticle)
-        IpoNotificationManager.postSampleNewsAlertNotification(context, matchingArticle)
+        val rawFeatured = Bitmap.createBitmap(400, 200, Bitmap.Config.ARGB_8888)
+        val croppedFeatured = IpoNotificationManager.cropSquareThumbnail(rawFeatured, sizePx = 192)
+        assertNotNull(croppedFeatured)
+        assertEquals(192, croppedFeatured!!.width)
+        assertEquals(192, croppedFeatured.height)
+
+        IpoNotificationManager.postNewsAlertNotification(
+            context = context,
+            article = matchingArticle,
+            thumbnailBitmap = croppedFeatured,
+        )
+        IpoNotificationManager.postSampleNewsAlertNotification(
+            context = context,
+            article = matchingArticle,
+            thumbnailBitmap = null,
+        )
 
         val posted = shadowNotificationManager.allNotifications
         assertEquals(2, posted.size)
         val titles = posted.map { it.extras.getString("android.title").orEmpty() }
-        assertTrue(titles.any { it.contains("Listing & Allotment: Mainboard IPO Allotment Finalized Ahead of NSE Listing") })
-        assertTrue(titles.any { it.contains("IPO News Alert: Mainboard IPO Allotment Finalized Ahead of NSE Listing") })
+        assertTrue(titles.all { it == matchingArticle.title })
+        assertTrue(posted.all { it.extras.getCharSequence("android.text") == null })
+        assertTrue(posted.all { it.extras.getCharSequence("android.bigText") == null })
+        assertTrue(posted.none { it.extras.containsKey("android.picture") })
+
+        // Exactly one notification includes compact side thumbnail; the other omits largeIcon for text-only fallback
+        assertEquals(1, posted.count { it.getLargeIcon() != null })
+        assertEquals(1, posted.count { it.getLargeIcon() == null })
+    }
+
+    @Test
+    fun `news push throttle enforces single digest per sync 4h cooldown 3 per day cap quiet hours and foreground silence`() {
+        val ist = TimeZone.getTimeZone("Asia/Kolkata")
+        fun istMs(day: Int, hour: Int, minute: Int = 0): Long = Calendar.getInstance(ist).apply {
+            set(2026, Calendar.DECEMBER, day, hour, minute, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val articles = IpoNewsCatalog.getLatestNews().take(3)
+        val morning10 = istMs(day = 10, hour = 10)
+
+        // 1) Foreground refresh stays silent
+        val foreground = IpoNotificationManager.evaluateNewsPushThrottle(
+            matchingArticles = articles,
+            lastNewsNotifiedAtMs = 0L,
+            newsNotifiedDayKey = "",
+            newsNotifiedCountToday = 0,
+            nowEpochMs = morning10,
+            allowSystemNotification = false,
+        )
+        assertFalse(foreground.shouldPostNotification)
+        assertEquals("foreground_silent", foreground.suppressedReason)
+
+        // 2) First background sync at 10 AM IST collapses 3 articles into 1 notification (+2 more)
+        val first = IpoNotificationManager.evaluateNewsPushThrottle(
+            matchingArticles = articles,
+            lastNewsNotifiedAtMs = 0L,
+            newsNotifiedDayKey = "",
+            newsNotifiedCountToday = 0,
+            nowEpochMs = morning10,
+            allowSystemNotification = true,
+        )
+        assertTrue(first.shouldPostNotification)
+        assertEquals(articles.first().id, first.leadArticle?.id)
+        assertEquals(2, first.additionalArticleCount)
+        assertEquals(1, first.updatedCountToday)
+
+        // 3) Sync 2 hours later (12 PM IST) is suppressed by 4-hour cooldown
+        val tooSoon = IpoNotificationManager.evaluateNewsPushThrottle(
+            matchingArticles = articles,
+            lastNewsNotifiedAtMs = first.updatedLastNotifiedAtMs,
+            newsNotifiedDayKey = first.updatedDayKey,
+            newsNotifiedCountToday = first.updatedCountToday,
+            nowEpochMs = istMs(day = 10, hour = 12),
+        )
+        assertFalse(tooSoon.shouldPostNotification)
+        assertEquals("cooldown", tooSoon.suppressedReason)
+
+        // 4) Sync 4+ hours later (2:15 PM IST) succeeds (count = 2)
+        val second = IpoNotificationManager.evaluateNewsPushThrottle(
+            matchingArticles = articles.take(1),
+            lastNewsNotifiedAtMs = first.updatedLastNotifiedAtMs,
+            newsNotifiedDayKey = first.updatedDayKey,
+            newsNotifiedCountToday = first.updatedCountToday,
+            nowEpochMs = istMs(day = 10, hour = 14, minute = 15),
+        )
+        assertTrue(second.shouldPostNotification)
+        assertEquals(2, second.updatedCountToday)
+
+        // 5) Once daily cap (3) is reached, another sync on same day is suppressed
+        val capped = IpoNotificationManager.evaluateNewsPushThrottle(
+            matchingArticles = articles.take(1),
+            lastNewsNotifiedAtMs = istMs(day = 10, hour = 14),
+            newsNotifiedDayKey = first.updatedDayKey,
+            newsNotifiedCountToday = IpoNotificationManager.MAX_NEWS_ALERTS_PER_DAY,
+            nowEpochMs = istMs(day = 10, hour = 19),
+        )
+        assertFalse(capped.shouldPostNotification)
+        assertEquals("daily_cap", capped.suppressedReason)
+
+        // 6) Quiet hours at 11 PM IST and 6:30 AM IST are suppressed
+        val lateNight = IpoNotificationManager.evaluateNewsPushThrottle(
+            matchingArticles = articles.take(1),
+            lastNewsNotifiedAtMs = 0L,
+            newsNotifiedDayKey = "",
+            newsNotifiedCountToday = 0,
+            nowEpochMs = istMs(day = 10, hour = 23),
+        )
+        assertFalse(lateNight.shouldPostNotification)
+        assertEquals("quiet_hours", lateNight.suppressedReason)
+
+        val earlyMorning = IpoNotificationManager.evaluateNewsPushThrottle(
+            matchingArticles = articles.take(1),
+            lastNewsNotifiedAtMs = 0L,
+            newsNotifiedDayKey = "",
+            newsNotifiedCountToday = 0,
+            nowEpochMs = istMs(day = 11, hour = 6, minute = 30),
+        )
+        assertFalse(earlyMorning.shouldPostNotification)
+        assertEquals("quiet_hours", earlyMorning.suppressedReason)
+
+        // 7) Next day at 9 AM IST resets daily counter cleanly
+        val nextDay = IpoNotificationManager.evaluateNewsPushThrottle(
+            matchingArticles = articles.take(1),
+            lastNewsNotifiedAtMs = istMs(day = 10, hour = 19),
+            newsNotifiedDayKey = first.updatedDayKey,
+            newsNotifiedCountToday = IpoNotificationManager.MAX_NEWS_ALERTS_PER_DAY,
+            nowEpochMs = istMs(day = 11, hour = 9),
+        )
+        assertTrue(nextDay.shouldPostNotification)
+        assertEquals(1, nextDay.updatedCountToday)
     }
 
     @Test

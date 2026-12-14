@@ -46,6 +46,9 @@ import com.example.ui.theme.LocalMarketColors
 import com.example.ui.theme.MonoNumericStyle
 import java.util.Locale
 
+const val PLAY_STORE_APP_URL =
+    "https://play.google.com/store/apps/details?id=com.aistudio.ipopulse.mktqrz"
+
 fun buildIpoShareMessage(ipo: IpoEntity): String = buildString {
     appendLine("${ipo.companyName} (${ipo.exchange}) • ${ipo.status.displayLabel.uppercase(Locale.US)}")
     appendLine("Offer Dates: ${ipo.openDate} – ${ipo.closeDate}")
@@ -70,7 +73,8 @@ fun buildIpoShareMessage(ipo: IpoEntity): String = buildString {
             "Subscription: ${formatSubX(ipo.totalSubX)} Total (QIB ${formatSubX(ipo.qibSubX)} | NII ${formatSubX(ipo.niiCombinedSubX)} | Retail ${formatSubX(ipo.retailSubX)})",
         )
     }
-    append("Source: ${ipo.dataSourceLabel} • Data from public sources. Not investment advice.")
+    appendLine("Source: ${ipo.dataSourceLabel} • Data from public sources. Not investment advice.")
+    append("Download IPO Guruji: $PLAY_STORE_APP_URL")
 }
 
 fun buildBoardShareMessage(ipos: List<IpoEntity>): String {
@@ -97,7 +101,8 @@ fun buildBoardShareMessage(ipos: List<IpoEntity>): String {
                 "   Dates: ${ipo.openDate} – ${ipo.closeDate}$subText",
             )
         }
-        append("Data from public sources. Not investment advice.")
+        appendLine("Data from public sources. Not investment advice.")
+        append("Download IPO Guruji: $PLAY_STORE_APP_URL")
     }
 }
 

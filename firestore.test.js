@@ -610,5 +610,240 @@ test("ipo_live_bundle and ipo_live_meta allow public get only; list and all writ
   }
 });
 
+test("Verified admin can create and update 3-card fundamentals (overview/objectsOfIssue, valuation, financialYears), while invalid payloads and non-admin writes fail", async () => {
+  const adminDb = testEnv
+    .authenticatedContext(ADMIN_UID, {
+      email: ADMIN_EMAIL,
+      email_verified: true,
+    })
+    .firestore();
+  const viewerDb = testEnv
+    .authenticatedContext(OTHER_UID, {
+      email: OTHER_EMAIL,
+      email_verified: true,
+    })
+    .firestore();
+
+  const ref = adminDb.collection("ipo_overrides").doc("encube-ethicals");
+  const valid3CardPayload = validOverridePayload({
+    targetIpoId: "encube-ethicals",
+    normalizedKey: "encubeethicals",
+    companyName: "Encube Ethicals Limited",
+    meta: {
+      overview: "Contract development and manufacturing organization focused on topical pharmaceutical formulations.",
+      objectsOfIssue: [
+        "Repayment of certain borrowings",
+        "Funding capital expenditure for new manufacturing line",
+        "General corporate purposes",
+      ],
+    },
+    valuation: {
+      eps: 24.15,
+      peRatio: 27.2,
+      roePercent: 18.4,
+      ronwPercent: 17.9,
+      debtToEquity: 0.42,
+      navPerShare: 132.5,
+      priceToBook: 4.96,
+      marketCapCr: 4850.0,
+    },
+    financialYears: [
+      {
+        fiscalYear: "FY23",
+        assetsCr: 910.2,
+        revenueCr: 740.5,
+        ebitdaCr: 158.0,
+        patCr: 84.2,
+        netWorthCr: 430.0,
+        totalDebtCr: 215.4,
+      },
+      {
+        fiscalYear: "FY24",
+        assetsCr: 1085.4,
+        revenueCr: 892.3,
+        ebitdaCr: 204.6,
+        patCr: 118.5,
+        netWorthCr: 548.5,
+        totalDebtCr: 240.1,
+      },
+      {
+        fiscalYear: "FY25",
+        assetsCr: 1290.8,
+        revenueCr: 1064.7,
+        ebitdaCr: 256.4,
+        patCr: -12.4, // negative PAT is valid for loss-making periods
+        netWorthCr: 682.9,
+        totalDebtCr: 210.0,
+      },
+    ],
+  });
+
+  // Admin create succeeds
+  await assertSucceeds(ref.set(valid3CardPayload));
+
+  // Public/regular user can read published 3-card override
+  await assertSucceeds(
+    viewerDb.collection("ipo_overrides").where("published", "==", true).get()
+  );
+
+  // Admin partial update of valuation & financialYears succeeds
+  await assertSucceeds(
+    ref.update({
+      valuation: {
+        eps: 25.0,
+        peRatio: 26.28,
+        roePercent: 19.1,
+        ronwPercent: 18.5,
+        debtToEquity: 0.38,
+        navPerShare: 138.0,
+        priceToBook: 4.76,
+        marketCapCr: 4920.0,
+      },
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Non-admin cannot update 3-card fundamentals
+  await assertFails(
+    viewerDb.collection("ipo_overrides").doc("encube-ethicals").update({
+      valuation: { peRatio: 10.0 },
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+
+  // Reject extra/unknown key inside valuation
+  await assertFails(
+    adminDb.collection("ipo_overrides").doc("bad-valuation").set(
+      validOverridePayload({
+        targetIpoId: "bad-valuation",
+        valuation: { peRatio: 20.0, gmpTarget: 999 },
+      })
+    )
+  );
+
+  // Reject negative marketCapCr
+  await assertFails(
+    adminDb.collection("ipo_overrides").doc("neg-mcap").set(
+      validOverridePayload({
+        targetIpoId: "neg-mcap",
+        valuation: { marketCapCr: -50 },
+      })
+    )
+  );
+
+  // Reject > 6 financialYears rows
+  const sevenYears = Array.from({ length: 7 }, (_, i) => ({
+    fiscalYear: `FY2${i}`,
+    assetsCr: 100,
+    revenueCr: 80,
+    ebitdaCr: 20,
+    patCr: 10,
+    netWorthCr: 50,
+    totalDebtCr: 10,
+  }));
+  await assertFails(
+    adminDb.collection("ipo_overrides").doc("too-many-fy").set(
+      validOverridePayload({
+        targetIpoId: "too-many-fy",
+        financialYears: sevenYears,
+      })
+    )
+  );
+
+  // Reject > 10 objectsOfIssue items
+  await assertFails(
+    adminDb.collection("ipo_overrides").doc("too-many-objects").set(
+      validOverridePayload({
+        targetIpoId: "too-many-objects",
+        meta: {
+          overview: "Valid overview",
+          objectsOfIssue: Array.from({ length: 11 }, (_, i) => `Objective ${i + 1}`),
+        },
+      })
+    )
+  );
+
+  // Reject missing required field inside financialYears row
+  await assertFails(
+    adminDb.collection("ipo_overrides").doc("bad-fy-row").set(
+      validOverridePayload({
+        targetIpoId: "bad-fy-row",
+        financialYears: [{ fiscalYear: "FY25", revenueCr: 100 }],
+      })
+    )
+  );
+});
+
+test("Verified admin can set and update pricing.listingPrice while negative, non-numeric, and non-admin writes fail", async () => {
+  const adminDb = testEnv
+    .authenticatedContext(ADMIN_UID, {
+      email: ADMIN_EMAIL,
+      email_verified: true,
+    })
+    .firestore();
+  const viewerDb = testEnv
+    .authenticatedContext(OTHER_UID, {
+      email: OTHER_EMAIL,
+      email_verified: true,
+    })
+    .firestore();
+
+  const ref = adminDb.collection("ipo_overrides").doc("listed-sample-ipo");
+  await assertSucceeds(
+    ref.set(
+      validOverridePayload({
+        targetIpoId: "listed-sample-ipo",
+        normalizedKey: "listedsampleipo",
+        companyName: "Listed Sample Ltd",
+        pricing: {
+          priceLow: 140,
+          priceHigh: 150,
+          listingPrice: 184.5,
+        },
+      })
+    )
+  );
+
+  // Admin can update listingPrice
+  await assertSucceeds(
+    ref.update({
+      pricing: {
+        listingPrice: 192.25,
+      },
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Non-admin cannot update listingPrice
+  await assertFails(
+    viewerDb.collection("ipo_overrides").doc("listed-sample-ipo").update({
+      pricing: { listingPrice: 200 },
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+
+  // Reject negative listingPrice
+  await assertFails(
+    adminDb.collection("ipo_overrides").doc("neg-listing").set(
+      validOverridePayload({
+        targetIpoId: "neg-listing",
+        pricing: { listingPrice: -5 },
+      })
+    )
+  );
+
+  // Reject non-numeric listingPrice
+  await assertFails(
+    adminDb.collection("ipo_overrides").doc("str-listing").set(
+      validOverridePayload({
+        targetIpoId: "str-listing",
+        pricing: { listingPrice: "184.5" },
+      })
+    )
+  );
+});
+
+
+
 
 

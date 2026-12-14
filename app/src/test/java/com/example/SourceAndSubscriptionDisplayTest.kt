@@ -16,6 +16,7 @@ import com.example.ui.components.buildBoardShareMessage
 import com.example.ui.components.buildIpoShareMessage
 import com.example.ui.screens.AllotmentProbabilityCard
 import com.example.ui.screens.ApplicationBreakupCard
+import com.example.ui.screens.CompanyOverviewCard
 import com.example.ui.screens.CompareIposScreen
 import com.example.ui.screens.DetailHeroSummaryCard
 import com.example.ui.screens.IpoDetailsBreakdownCard
@@ -160,7 +161,10 @@ class SourceAndSubscriptionDisplayTest {
 
         assertEquals("InvestorGain (NSE + BSE combined)", combined.subscriptionSourceLabel)
         assertEquals("Updated • InvestorGain • NSE India", combined.dataSourceLabel)
-        assertTrue(combined.overview.contains("InvestorGain • NSE India"))
+        assertEquals("", combined.overview)
+        assertFalse(combined.overview.contains("tracked via", ignoreCase = true))
+        assertFalse(combined.overview.contains("InvestorGain", ignoreCase = true))
+        assertFalse(combined.overview.contains("NSE", ignoreCase = true))
         assertFalse(combined.overview.contains("gmp", ignoreCase = true))
         assertFalse(combined.overview.contains("Chittorgarh"))
 
@@ -532,5 +536,113 @@ class SourceAndSubscriptionDisplayTest {
         composeRule.waitForIdle()
 
         assertTrue(composeRule.onAllNodesWithText("Price band TBA").fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
+    fun `business overview card shows fallback when blank and never displays tracked via, InvestorGain, or NSE`() {
+        val fallbackText = "Business details are not available yet. Check the RHP for details."
+        val base = IpoSeedData.createInitialCatalog().first().copy(
+            id = "overview-fallback-test",
+            companyName = "Apex Industrial Corp",
+            overview = "",
+            objectsOfIssue = emptyList(),
+        )
+        val legacyPlaceholder = base.copy(
+            overview = "Apex Industrial Corp filing, lot size, issue size, and subscription tracked via InvestorGain • NSE India.",
+        )
+        val validOverview = base.copy(
+            overview = "Apex Industrial Corp manufactures precision valves and flow-control assemblies for water utilities across India.",
+        )
+
+        val activeIpo = androidx.compose.runtime.mutableStateOf(base)
+        composeRule.setContent {
+            IpoPulseTheme {
+                CompanyOverviewCard(ipo = activeIpo.value)
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 1. Blank overview shows fallback
+        composeRule.onNodeWithTag("business_overview_card").assertIsDisplayed()
+        composeRule.onNodeWithText(fallbackText).assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithText("tracked via", substring = true, ignoreCase = true).fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("InvestorGain", substring = true, ignoreCase = true).fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("NSE", substring = true, ignoreCase = true).fetchSemanticsNodes().isEmpty())
+
+        // 2. Legacy cached placeholder text is suppressed and falls back cleanly
+        activeIpo.value = legacyPlaceholder
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(fallbackText).assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithText("tracked via", substring = true, ignoreCase = true).fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("InvestorGain", substring = true, ignoreCase = true).fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("NSE", substring = true, ignoreCase = true).fetchSemanticsNodes().isEmpty())
+
+        // 3. Valid RHP business overview displays as-is
+        activeIpo.value = validOverview
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(validOverview.overview).assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithText("tracked via", substring = true, ignoreCase = true).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun `mapDocumentData maps prospectus businessOverview and leaves blank when missing`() {
+        val nowMs = istTimeMs(11, 30)
+        val rawDoc: Map<String, Any?> = mapOf(
+            "version" to 1,
+            "lastSuccessAtMs" to nowMs,
+            "sourcesOk" to listOf("investorgain_catalog_html", "nse_current"),
+            "ipos" to listOf(
+                mapOf(
+                    "id" to "with-rhp-overview",
+                    "companyName" to "Encube Ethicals",
+                    "boardType" to "MAINBOARD",
+                    "status" to "UPCOMING",
+                    "priceLow" to 500,
+                    "priceHigh" to 525,
+                    "lotSize" to 28,
+                    "sources" to listOf("investorgain_catalog_html", "nse_current"),
+                    "businessOverview" to mapOf(
+                        "text" to "Encube Ethicals develops and manufactures topical pharmaceutical formulations for global healthcare partners.",
+                        "pageRef" to 142,
+                        "source" to "RHP",
+                        "documentUrl" to "https://www.sebi.gov.in/filings/encube-rhp.pdf",
+                    ),
+                    "objectsOfIssue" to listOf(
+                        mapOf(
+                            "text" to "Capital expenditure for manufacturing facility expansion",
+                            "amountCr" to 250.5,
+                            "pageRef" to 88,
+                        ),
+                    ),
+                ),
+                mapOf(
+                    "id" to "without-rhp-overview",
+                    "companyName" to "No Overview Yet Ltd",
+                    "boardType" to "SME",
+                    "status" to "UPCOMING",
+                    "priceLow" to 0,
+                    "priceHigh" to 0,
+                    "lotSize" to 0,
+                    "sources" to listOf("investorgain_catalog_html", "nse_current"),
+                ),
+            ),
+        )
+
+        val snapshot = LiveIpoCloudRepository.mapDocumentData(rawDoc, isFromCache = false, nowMs = nowMs)
+        val withOverview = snapshot.ipos.first { it.id == "with-rhp-overview" }
+        val withoutOverview = snapshot.ipos.first { it.id == "without-rhp-overview" }
+
+        assertEquals(
+            "Encube Ethicals develops and manufactures topical pharmaceutical formulations for global healthcare partners.",
+            withOverview.overview,
+        )
+        assertEquals(
+            listOf("Capital expenditure for manufacturing facility expansion (₹250.5 Cr)"),
+            withOverview.objectsOfIssue,
+        )
+        assertEquals("", withoutOverview.overview)
+        assertFalse(withoutOverview.overview.contains("tracked via", ignoreCase = true))
+        assertFalse(withoutOverview.overview.contains("InvestorGain", ignoreCase = true))
+        assertFalse(withoutOverview.overview.contains("NSE", ignoreCase = true))
     }
 }

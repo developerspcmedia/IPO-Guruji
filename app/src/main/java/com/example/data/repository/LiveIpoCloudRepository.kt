@@ -290,11 +290,8 @@ class LiveIpoCloudRepository(
                 ""
             }
 
-            val overview = if (priceHigh > 0 && lotSize > 0) {
-                "$companyName filing, lot size, issue size, and subscription tracked via $formattedSources."
-            } else {
-                "$companyName upcoming IPO tracked via $formattedSources. Official dates, price band, and lot size will update once announced."
-            }
+            val overview = parseBusinessOverview(item["businessOverview"])
+            val objectsOfIssue = parseObjectsOfIssue(item["objectsOfIssue"])
 
             return IpoEntity(
                 id = id,
@@ -325,7 +322,7 @@ class LiveIpoCloudRepository(
                 registrarUrl = registrarUrl,
                 leadManagers = listOf("Not available"),
                 overview = overview,
-                objectsOfIssue = emptyList(),
+                objectsOfIssue = objectsOfIssue,
                 strengths = emptyList(),
                 risks = emptyList(),
                 financialYears = emptyList(),
@@ -589,6 +586,55 @@ class LiveIpoCloudRepository(
                 else -> 0.0
             }
             return if (parsed.isFinite()) parsed else 0.0
+        }
+
+        private val NSE_WORD_REGEX = Regex("""\bNSE\b""", RegexOption.IGNORE_CASE)
+
+        internal fun isDisallowedOverviewText(text: String): Boolean {
+            val trimmed = text.trim()
+            if (trimmed.isBlank()) return true
+            if (trimmed.contains("tracked via", ignoreCase = true)) return true
+            if (trimmed.contains("investorgain", ignoreCase = true)) return true
+            if (NSE_WORD_REGEX.containsMatchIn(trimmed)) return true
+            return false
+        }
+
+        private fun parseBusinessOverview(raw: Any?): String {
+            val candidate = when (raw) {
+                is Map<*, *> -> asCleanString(raw["text"])
+                is String -> asCleanString(raw)
+                else -> ""
+            }
+            return if (isDisallowedOverviewText(candidate)) "" else candidate
+        }
+
+        private fun parseObjectsOfIssue(raw: Any?): List<String> {
+            val list = raw as? List<*> ?: return emptyList()
+            return list.mapNotNull { entry ->
+                val formatted = when (entry) {
+                    is Map<*, *> -> {
+                        val text = asCleanString(entry["text"])
+                        if (text.isBlank()) {
+                            ""
+                        } else {
+                            val amountCr = asSafeDouble(entry["amountCr"])
+                            if (amountCr > 0.0 && !text.contains("₹") && !text.contains("Cr", ignoreCase = true)) {
+                                val amountLabel = if (amountCr % 1.0 == 0.0) {
+                                    amountCr.toLong().toString()
+                                } else {
+                                    String.format(Locale.US, "%.2f", amountCr).trimEnd('0').trimEnd('.')
+                                }
+                                "$text (₹$amountLabel Cr)"
+                            } else {
+                                text
+                            }
+                        }
+                    }
+                    is String -> asCleanString(entry)
+                    else -> ""
+                }
+                formatted.takeIf { !isDisallowedOverviewText(it) }
+            }
         }
     }
 }
