@@ -1506,9 +1506,9 @@ internal fun KnowBeforeInvestingCard(ipo: IpoEntity) {
             if (itemsToShow.isEmpty()) {
                 Text(
                     text = if (selectedTab == 0) {
-                        "Key strengths will populate once the RHP analysis is published."
+                        "Key strengths are available after the RHP is parsed. Check the RHP for details."
                     } else {
-                        "Key risk factors will populate once the RHP analysis is published."
+                        "Key risk factors are available after the RHP is parsed. Check the RHP for details."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = marketColors.mutedText,

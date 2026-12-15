@@ -168,7 +168,7 @@ object AllotmentProbabilityCalculator {
             !hasAnySubData && unitMinInvestment > 0L ->
                 "Live subscription data is pending. Applying across $panLabel requires ${formatRupees(retailCapital)} in Retail (${formatRupees(sHniCapital)} in sHNI, ${formatRupees(bHniCapital)} in bHNI)—allotment odds will update once bidding data arrives."
             !hasAnySubData ->
-                "Live subscription data and price band are pending. Allotment odds and capital estimates will populate once bidding opens."
+                "Live subscription data and price band are pending. Allotment odds and capital estimates are shown once bidding opens."
             !retailResolved.hasData -> {
                 val leadLabel = if (bHniResolved.hasData && (!sHniResolved.hasData || bHniPct >= sHniPct)) {
                     "Big HNI (${formatOddsPct(bHniPct)} across $panLabel)"

@@ -1437,7 +1437,7 @@ internal fun ApplicationBreakupCard(ipo: IpoEntity) {
 
                 if (rows.isEmpty()) {
                     Text(
-                        text = "Application-wise breakup will populate once total issue size and final price band are published.",
+                        text = "Application-wise breakup is available once total issue size and final price band are published.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = marketColors.mutedText,
                     )
@@ -1832,38 +1832,51 @@ private fun OfferDocumentsCard(
     }
 }
 
+private fun Double.isNonZeroFinite(): Boolean = isFinite() && this != 0.0
+
+private fun Double.isPositiveFinite(): Boolean = isFinite() && this > 0.0
+
 internal fun hasAvailableFinancialYears(years: List<com.example.data.model.FinancialYearReport>): Boolean =
     years.any { y ->
-        y.assetsCr != 0.0 ||
-            y.revenueCr != 0.0 ||
-            y.ebitdaCr != 0.0 ||
-            y.patCr != 0.0 ||
-            y.netWorthCr != 0.0 ||
-            y.totalDebtCr != 0.0
+        y.assetsCr.isNonZeroFinite() ||
+            y.revenueCr.isNonZeroFinite() ||
+            y.ebitdaCr.isNonZeroFinite() ||
+            y.patCr.isNonZeroFinite() ||
+            y.netWorthCr.isNonZeroFinite() ||
+            y.totalDebtCr.isNonZeroFinite()
     }
 
 internal fun hasAvailableValuationMetrics(v: com.example.data.model.ValuationMetrics): Boolean =
-    v.eps != 0.0 ||
-        v.peRatio > 0.0 ||
-        v.ronwPercent != 0.0 ||
-        v.roePercent != 0.0 ||
-        v.debtToEquity != 0.0 ||
-        v.navPerShare > 0.0 ||
-        v.priceToBook > 0.0 ||
-        v.marketCapCr > 0.0
+    v.eps.isNonZeroFinite() ||
+        v.peRatio.isPositiveFinite() ||
+        v.ronwPercent.isNonZeroFinite() ||
+        v.roePercent.isNonZeroFinite() ||
+        v.debtToEquity.isNonZeroFinite() ||
+        v.navPerShare.isPositiveFinite() ||
+        v.priceToBook.isPositiveFinite() ||
+        v.marketCapCr.isPositiveFinite()
+
+@Composable
+internal fun FinancialDetailsUnavailableLine(
+    modifier: Modifier = Modifier,
+) {
+    val marketColors = LocalMarketColors.current
+    Text(
+        text = stringResource(R.string.financial_details_unavailable),
+        style = MaterialTheme.typography.bodyMedium,
+        color = marketColors.mutedText,
+        modifier = modifier,
+    )
+}
 
 @Composable
 internal fun FinancialChartCard(ipo: IpoEntity) {
-    val marketColors = LocalMarketColors.current
     SectionCard(
         title = "3-Year Financial Performance (₹ Cr)",
         modifier = Modifier.testTag("financial_chart_card"),
     ) {
         if (!hasAvailableFinancialYears(ipo.financialYears)) {
-            Text(
-                text = stringResource(R.string.financial_details_unavailable),
-                style = MaterialTheme.typography.bodyMedium,
-                color = marketColors.mutedText,
+            FinancialDetailsUnavailableLine(
                 modifier = Modifier.testTag("financial_chart_empty_text"),
             )
         } else {
@@ -1881,10 +1894,7 @@ internal fun FinancialStatementTableCard(ipo: IpoEntity) {
         modifier = Modifier.testTag("financial_statement_card"),
     ) {
         if (!hasAvailableFinancialYears(years)) {
-            Text(
-                text = stringResource(R.string.financial_details_unavailable),
-                style = MaterialTheme.typography.bodyMedium,
-                color = marketColors.mutedText,
+            FinancialDetailsUnavailableLine(
                 modifier = Modifier.testTag("financial_statement_empty_text"),
             )
             return@SectionCard
@@ -1960,10 +1970,7 @@ internal fun ValuationRatiosCard(ipo: IpoEntity) {
             title = "Key Valuation Ratios",
             modifier = Modifier.testTag("valuation_ratios_card"),
         ) {
-            Text(
-                text = stringResource(R.string.financial_details_unavailable),
-                style = MaterialTheme.typography.bodyMedium,
-                color = marketColors.mutedText,
+            FinancialDetailsUnavailableLine(
                 modifier = Modifier.testTag("valuation_ratios_empty_text"),
             )
         }

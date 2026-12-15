@@ -72,14 +72,6 @@ val JetBrainsMono = FontFamily(
     Font(R.font.jetbrains_mono, FontWeight.Bold),
 )
 
-/** Classic editorial serif (Playfair Display) for modern newspaper mastheads and magazine headlines. */
-val EditorialSerif = FontFamily(
-    Font(R.font.playfair_display, FontWeight.Normal),
-    Font(R.font.playfair_display, FontWeight.Medium),
-    Font(R.font.playfair_display, FontWeight.SemiBold),
-    Font(R.font.playfair_display, FontWeight.Bold),
-)
-
 val MonoNumericStyle = TextStyle(
     fontFamily = JetBrainsMono,
     fontFeatureSettings = "tnum",
