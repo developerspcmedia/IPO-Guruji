@@ -558,14 +558,15 @@ describe("Two-group selection caps (MAX_IPOS_ACTIVE & MAX_IPOS_LISTED) and listi
   });
 
   it("drops a listing older than 14 days under droppedByReason.tooOld and caps recently listed at MAX_IPOS_LISTED (most recent first)", () => {
-    // 10 recently listed within 14 days (days -1 .. -10) + 1 listing older than 14 days (-15d)
-    const listedItems: IpoBundleItem[] = Array.from({ length: 10 }, (_, idx) => {
-      const daysAgo = idx + 1; // 1..10 days ago
+    // 18 recently listed within 14 days + 1 listing older than 14 days (-15d)
+    const listedItems: IpoBundleItem[] = Array.from({ length: 18 }, (_, idx) => {
+      const daysAgo = Math.min(14, Math.floor((idx * 13) / 17) + 1); // spread within 1..14 days ago
       const listMs = DEC_04_2026_NOON_IST - daysAgo * DAY_MS;
+      const num = String(idx + 1).padStart(2, "0");
       return makeItem({
-        id: `listed-${daysAgo}d-mainboard`,
-        companyName: `Listed ${daysAgo}d Ago Ltd`,
-        normalizedKey: `listed ${daysAgo}d ago`,
+        id: `listed-${num}-mainboard`,
+        companyName: `Listed ${num} Ago Ltd`,
+        normalizedKey: `listed ${num} ago`,
         status: "CLOSED",
         openDate: formatIstDate(listMs - 6 * DAY_MS),
         closeDate: formatIstDate(listMs - 4 * DAY_MS),
@@ -586,30 +587,21 @@ describe("Two-group selection caps (MAX_IPOS_ACTIVE & MAX_IPOS_LISTED) and listi
       listingDate: formatIstDate(olderThan14DaysMs)
     });
 
-    const { ipos, stats } = selectRelevantIpos(
+    const { ipos, stats, listedCapDroppedIds } = selectRelevantIpos(
       [...listedItems, oldListing],
       DEC_04_2026_NOON_IST
     );
 
-    expect(ipos).toHaveLength(8);
-    expect(ipos.map((i) => i.id)).toEqual([
-      "listed-1d-mainboard",
-      "listed-2d-mainboard",
-      "listed-3d-mainboard",
-      "listed-4d-mainboard",
-      "listed-5d-mainboard",
-      "listed-6d-mainboard",
-      "listed-7d-mainboard",
-      "listed-8d-mainboard"
-    ]);
+    expect(ipos).toHaveLength(16);
     expect(ipos.some((i) => i.id === "old-listed-15d-mainboard")).toBe(false);
     expect(stats.activeCount).toBe(0);
-    expect(stats.listedCount).toBe(8);
-    expect(stats.listedBeforeCap).toBe(10);
+    expect(stats.listedCount).toBe(16);
+    expect(stats.listedBeforeCap).toBe(18);
     expect(stats.droppedByReason.tooOld).toBe(1);
     expect(stats.droppedByReason.overListedCap).toBe(2);
     expect(stats.droppedByReason.overActiveCap).toBe(0);
     expect(stats.droppedByReason.overCap).toBe(2);
+    expect(listedCapDroppedIds).toEqual(["listed-17-mainboard", "listed-18-mainboard"]);
   });
 
   it("supports overriding both MAX_IPOS_ACTIVE and MAX_IPOS_LISTED via env variables", () => {
@@ -669,20 +661,14 @@ describe("Two-group selection caps (MAX_IPOS_ACTIVE & MAX_IPOS_LISTED) and listi
       lastSeenAtMs: DEC_04_2026_NOON_IST - 2 * 60 * 60 * 1000
     });
 
-    // Day 1 (04 Dec — within 3-day window): InvestorGain reports updated L@145.5 -> MUST refresh
+    // Day 1 (04 Dec — within 3-day window): ipowatch_listed reports updated listingPrice 145.5 -> MUST refresh
     const day1Record: RawIpoRecord = {
       companyName: "Foodlink F&B Holdings",
       boardType: "MAINBOARD",
-      source: "investorgain_catalog",
-      openDate: "26 Nov 2026",
-      closeDate: "28 Nov 2026",
-      allotmentDate: "01 Dec 2026",
+      source: "ipowatch_listed",
       listingDate: "03 Dec 2026",
-      priceLow: 120,
       priceHigh: 128,
-      listingPrice: 145.5,
-      lotSize: 100,
-      issueSizeCr: 500
+      listingPrice: 145.5
     };
 
     const day1Result = mergeIpoCatalogWithStats(

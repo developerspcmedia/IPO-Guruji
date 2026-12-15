@@ -77,13 +77,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import com.example.R
 import com.example.ads.AdBannerSlot
 import com.example.ads.BannerAdPlacement
 import com.example.ads.NativeAdPlacement
 import com.example.ads.NativeAdSlot
 import com.example.data.model.AllotmentWatchEntity
 import com.example.data.model.AllotmentWatchStatus
+import com.example.data.model.IpoDateUtils
 import com.example.data.model.IpoEntity
+import com.example.data.model.IpoStatus
 import com.example.data.model.PrivateUserProfileEntity
 import com.example.ui.components.formatPercentSigned
 import com.example.ui.components.formatRupees
@@ -123,9 +127,36 @@ fun AllotmentAlertsScreen(
     onLockVaultNow: () -> Unit = {},
     onToggleBiometricLock: (Boolean) -> Unit = {},
     onAdImpression: () -> Unit = {},
+    nowMs: Long = System.currentTimeMillis(),
 ) {
     val context = LocalContext.current
     val marketColors = LocalMarketColors.current
+    val iposById = remember(allIpos) { allIpos.associateBy { it.id } }
+
+    fun isWatchAllotmentCheckAvailable(watch: AllotmentWatchEntity): Boolean {
+        val matchedIpo = iposById[watch.ipoId]
+        return IpoDateUtils.isAllotmentCheckAvailable(
+            allotmentDate = watch.allotmentDate.ifBlank { matchedIpo?.allotmentDate.orEmpty() },
+            listingDate = watch.listingDate.ifBlank { matchedIpo?.listingDate.orEmpty() },
+            closeDate = matchedIpo?.closeDate.orEmpty(),
+            status = matchedIpo?.status ?: IpoStatus.UPCOMING,
+            registrarUrl = watch.registrarUrl.ifBlank { matchedIpo?.registrarUrl.orEmpty() },
+            referenceTimeMs = nowMs,
+        )
+    }
+
+    fun watchPreAllotmentDate(watch: AllotmentWatchEntity): String? {
+        val matchedIpo = iposById[watch.ipoId]
+        return IpoDateUtils.preAllotmentDisplayDate(
+            allotmentDate = watch.allotmentDate.ifBlank { matchedIpo?.allotmentDate.orEmpty() },
+            listingDate = watch.listingDate.ifBlank { matchedIpo?.listingDate.orEmpty() },
+            closeDate = matchedIpo?.closeDate.orEmpty(),
+            status = matchedIpo?.status ?: IpoStatus.UPCOMING,
+            referenceTimeMs = nowMs,
+        )
+    }
+
+    val hasAnyCheckableWatch = uiState.allWatches.any { isWatchAllotmentCheckAvailable(it) }
 
     var showProfileDialog by remember { mutableStateOf(false) }
     var editingProfile by remember { mutableStateOf<PrivateUserProfileEntity?>(null) }
@@ -704,7 +735,7 @@ fun AllotmentAlertsScreen(
                         ) {
                             Button(
                                 onClick = onCheckAllNow,
-                                enabled = !uiState.isCheckingAll && uiState.allWatches.isNotEmpty(),
+                                enabled = !uiState.isCheckingAll && hasAnyCheckableWatch,
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("check_all_allotments_btn"),
@@ -805,8 +836,12 @@ fun AllotmentAlertsScreen(
                     }
                 } else {
                     items(items = uiState.filteredWatches, key = { "watch_${it.id}" }) { watch ->
+                        val canCheckWatch = isWatchAllotmentCheckAvailable(watch)
+                        val preAllotmentDate = if (!canCheckWatch) watchPreAllotmentDate(watch) else null
                         AllotmentWatchCard(
                             watch = watch,
+                            canCheckAllotment = canCheckWatch,
+                            preAllotmentDate = preAllotmentDate,
                             isChecking = uiState.checkingWatchId == watch.id,
                             onCheckNow = { onCheckSingleWatch(watch.id) },
                             onCopyPanAndOpenPortal = { copyPanAndOpenRegistrar(watch) },
@@ -959,6 +994,8 @@ private fun SetupStepRow(
 @Composable
 private fun AllotmentWatchCard(
     watch: AllotmentWatchEntity,
+    canCheckAllotment: Boolean,
+    preAllotmentDate: String?,
     isChecking: Boolean,
     onCheckNow: () -> Unit,
     onCopyPanAndOpenPortal: () -> Unit,
@@ -1047,29 +1084,42 @@ private fun AllotmentWatchCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                FilledTonalButton(
-                    onClick = onCheckNow,
-                    enabled = !isChecking,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    modifier = Modifier.testTag("watch_check_btn_${watch.id}"),
-                ) {
-                    if (isChecking) {
-                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                    } else {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
+                if (canCheckAllotment) {
+                    FilledTonalButton(
+                        onClick = onCheckNow,
+                        enabled = !isChecking,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.testTag("watch_check_btn_${watch.id}"),
+                    ) {
+                        if (isChecking) {
+                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Check", style = MaterialTheme.typography.labelSmall)
                     }
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Check", style = MaterialTheme.typography.labelSmall)
-                }
 
-                OutlinedButton(
-                    onClick = onCopyPanAndOpenPortal,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    modifier = Modifier.testTag("watch_portal_btn_${watch.id}"),
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Copy PAN & Portal", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    OutlinedButton(
+                        onClick = onCopyPanAndOpenPortal,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.testTag("watch_portal_btn_${watch.id}"),
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Copy PAN & Portal", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    }
+                } else if (preAllotmentDate != null) {
+                    Text(
+                        text = stringResource(R.string.allotment_status_opens_on, preAllotmentDate),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = marketColors.mutedText,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("watch_allotment_opens_on_${watch.id}"),
+                    )
+                } else {
+                    Spacer(modifier = Modifier.weight(1f))
                 }
 
                 IconButton(

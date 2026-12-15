@@ -2,6 +2,7 @@ package com.example.data.local
 
 import androidx.room.TypeConverter
 import com.example.data.model.AllotmentWatchStatus
+import com.example.data.model.AnchorInvestor
 import com.example.data.model.BoardType
 import com.example.data.model.DaySubscription
 import com.example.data.model.FinancialYearReport
@@ -56,6 +57,13 @@ class IpoTypeConverters {
     @TypeConverter
     fun toLiveApplicationCounts(raw: String): List<LiveApplicationCount> =
         runCatching { json.decodeFromString<List<LiveApplicationCount>>(raw) }.getOrDefault(emptyList())
+
+    @TypeConverter
+    fun fromAnchorInvestors(list: List<AnchorInvestor>): String = json.encodeToString(list)
+
+    @TypeConverter
+    fun toAnchorInvestors(raw: String): List<AnchorInvestor> =
+        runCatching { json.decodeFromString<List<AnchorInvestor>>(raw) }.getOrDefault(emptyList())
 
     @TypeConverter
     fun fromValuation(valuation: ValuationMetrics): String = json.encodeToString(valuation)

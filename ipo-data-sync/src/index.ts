@@ -48,9 +48,11 @@ async function main(): Promise<void> {
         console.log,
         context?.liveNseSymbols ?? [],
         context?.rememberedSmeSeries ?? null,
-        context?.dailySubTargets ?? []
+        context?.dailySubTargets ?? [],
+        context?.existingItems ?? []
       ),
-    fetchOfferDocuments: () => fetchSebiOfferDocuments(httpClient, console.log),
+    fetchOfferDocuments: (listTypes) =>
+      fetchSebiOfferDocuments(httpClient, console.log, listTypes ? { listTypes } : {}),
     enrichProspectusSummaries: (items, log, runNowMs, queuePosition) =>
       enrichBundleWithProspectusSummaries(items, {
         httpClient,
@@ -60,13 +62,6 @@ async function main(): Promise<void> {
       }),
     getGeminiCallsUsed: () => gemini.getCallsUsed()
   });
-
-  console.log(
-    JSON.stringify({
-      event: "sync_complete",
-      ...summary
-    })
-  );
 
   if (summary.allSourcesFailed) {
     // Exit 0 so scheduled GitHub Actions does not spam failure emails on transient upstream outages

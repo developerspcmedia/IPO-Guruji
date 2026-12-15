@@ -391,7 +391,8 @@ describe("Field agreement merge rules", () => {
 
     expect(byId.get("live-energy-mainboard")?.totalSubX).toBe(9.5);
     expect(byId.get("recent-closed-mainboard")?.totalSubX).toBe(18.4);
-    expect(byId.get("old-closed-mainboard")?.totalSubX).toBe(3.1); // untouched
+    expect(byId.get("old-closed-mainboard")?.status).toBe("LISTED");
+    expect(byId.get("old-closed-mainboard")?.totalSubX).toBeUndefined(); // listed lite drops subscription
     expect(byId.get("upcoming-energy-mainboard")?.totalSubX).toBe(0); // untouched
   });
 });
@@ -660,12 +661,12 @@ describe("MAX_IPOS cap & priority ordering", () => {
     ];
 
     // Total eligible = 17 active (4 LIVE + 5 awaiting + 8 upcoming) + 7 recently listed = 24
-    // With two-group caps (MAX_IPOS_ACTIVE=20, MAX_IPOS_LISTED=8), all 17 active AND all 7 listed are kept.
+    // With two-group caps (MAX_IPOS_ACTIVE=20, MAX_IPOS_LISTED=16), all 17 active AND all 7 listed are kept.
     const { ipos, stats } = selectRelevantIpos(items, NOW_MS);
     expect(ipos).toHaveLength(24);
     expect(stats.maxIpos).toBe(20);
     expect(stats.maxIposActive).toBe(20);
-    expect(stats.maxIposListed).toBe(8);
+    expect(stats.maxIposListed).toBe(16);
     expect(stats.beforeCap).toBe(24);
     expect(stats.afterCap).toBe(24);
     expect(stats.activeCount).toBe(17);
@@ -986,14 +987,14 @@ describe("Pipeline: replacement write, selection JSON logging, byte cap, hash sk
       disabledSources: [...DISABLED_SOURCES],
       maxIpos: 20,
       maxIposActive: 20,
-      maxIposListed: 8,
+      maxIposListed: 16,
       beforeCap: 2,
       afterCap: 2,
       activeBeforeCap: 2,
       listedBeforeCap: 0,
       activeCount: 2,
       listedCount: 0,
-      byStatus: { LIVE: 1, PRE_APPLY: 0, UPCOMING: 1, CLOSED: 0 },
+      byStatus: { LIVE: 1, PRE_APPLY: 0, UPCOMING: 1, CLOSED: 0, LISTED: 0 },
       byBoardType: { MAINBOARD: 1, SME: 1 },
       droppedByReason: {
         tooOld: 1,
@@ -1080,16 +1081,16 @@ describe("Pipeline: replacement write, selection JSON logging, byte cap, hash sk
         priceLow: 0,
         priceHigh: 0
       }),
-      // Older listed item (would be dropped by tooOld if full selection ran)
-      makeExistingItem({
+      // Older listed item (already stored in lite shape; would be dropped by tooOld if full selection ran)
+      {
         id: "old-listed-base-mainboard",
         companyName: "Old Listed Base Ltd",
-        normalizedKey: "old listed base",
-        status: "CLOSED",
-        openDate: istDateOffset(-30),
-        closeDate: istDateOffset(-28),
-        listingDate: istDateOffset(-20)
-      }),
+        boardType: "MAINBOARD",
+        status: "LISTED",
+        listingDate: istDateOffset(-20),
+        priceHigh: 110,
+        sources: ["investorgain_catalog"]
+      } as unknown as IpoBundleItem,
       ...Array.from({ length: 8 }, (_, idx) =>
         makeExistingItem({
           id: `carried-${idx}-mainboard`,
@@ -3174,6 +3175,13 @@ describe("Board type trust, real price band, total issue size, and stale-value c
       bNiiSubX: 0.61,
       niiSubX: 0.74,
       retailSubX: 4.09,
+      empSubX: null,
+      empShares: null,
+      empLots: null,
+      empPctOfTotal: null,
+      anchorInvestors: [],
+      anchorCount: 0,
+      anchorTotalCr: 0,
       subUpdatedAtMs: parseOrdinalIstTimestampMs("27th Nov 17:55", NOW_MS),
       subscriptionSource: "investorgain",
       subscriptionScope: "COMBINED_NSE_BSE",

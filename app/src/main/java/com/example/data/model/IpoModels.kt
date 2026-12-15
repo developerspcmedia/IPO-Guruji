@@ -84,6 +84,15 @@ data class ValuationMetrics(
     val marketCapCr: Double,
 )
 
+@Serializable
+data class AnchorInvestor(
+    val name: String,
+    val sharesAllotted: Long? = null,
+    val amountCr: Double? = null,
+    val pctAllocated: Double? = null,
+    val pctOfIssue: Double? = null,
+)
+
 @Entity(tableName = "ipos")
 data class IpoEntity(
     @PrimaryKey val id: String,
@@ -136,6 +145,9 @@ data class IpoEntity(
     val prospectusUrl: String = "",
     val documentsSource: String = "",
     val documentsUpdatedAtMs: Long = 0L,
+    val anchorInvestors: List<AnchorInvestor> = emptyList(),
+    val anchorCount: Int = 0,
+    val anchorTotalCr: Double = 0.0,
 ) {
     val minInvestment: Int
         get() = priceHigh * lotSize

@@ -102,6 +102,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import java.io.File
+import java.util.UUID
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
@@ -112,6 +115,13 @@ class ExampleRobolectricTest {
 
     @get:Rule
     val composeTestRule = createComposeRule()
+
+    private fun isolatedPrefs(context: Context): UserPreferencesRepository {
+        val testStore = PreferenceDataStoreFactory.create(
+            produceFile = { File(context.cacheDir, "robolectric_prefs_${UUID.randomUUID()}.preferences_pb") },
+        )
+        return UserPreferencesRepository(context = context, dataStoreOverride = testStore)
+    }
 
     private fun relativeDate(offsetDays: Int): String {
         val cal = Calendar.getInstance(TimeZone.getTimeZone("Asia/Kolkata"))
@@ -786,7 +796,7 @@ class ExampleRobolectricTest {
         val repo = IpoRepository(
             ipoDao = db.ipoDao(),
         )
-        val prefs = UserPreferencesRepository(context)
+        val prefs = isolatedPrefs(context)
         val viewModel = IpoBoardViewModel(
             ipoRepository = repo,
             preferencesRepository = prefs,
@@ -805,6 +815,7 @@ class ExampleRobolectricTest {
         }
         composeTestRule.waitForIdle()
         composeTestRule.waitUntil(timeoutMillis = 10_000) {
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
             viewModel.uiState.value.filteredIpos.any { it.id == "crystal-crop-protection" } &&
                 !viewModel.uiState.value.isLoading
         }

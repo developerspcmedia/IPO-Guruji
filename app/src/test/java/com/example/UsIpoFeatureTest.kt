@@ -1346,10 +1346,10 @@ class UsIpoFeatureTest {
 
         composeTestRule.onNodeWithTag("admin_profile_banner").assertIsDisplayed()
         composeTestRule.onNodeWithTag("admin_add_ipo_fab").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("admin_ipo_card_${sampleIpo.id}").assertExists()
         composeTestRule.onNodeWithTag("admin_ipo_list").performScrollToNode(
             androidx.compose.ui.test.hasTestTag("admin_ipo_card_${sampleIpo.id}"),
         )
+        composeTestRule.onNodeWithTag("admin_ipo_card_${sampleIpo.id}").assertIsDisplayed()
         composeTestRule.onNodeWithTag("admin_edit_button_${sampleIpo.id}").assertExists()
         composeTestRule.onNodeWithTag("admin_reset_button_${sampleIpo.id}").assertExists()
         composeTestRule.onNodeWithTag("admin_card_sub_live_${sampleIpo.id}").assertExists()
@@ -2525,11 +2525,11 @@ class UsIpoFeatureTest {
             // Seed v7 rows with plaintext PAN, Demat ID, and UPI handle
             db.execSQL(
                 "INSERT INTO `private_user_profiles` VALUES (?, ?, ?, ?, ?, ?, ?)",
-                arrayOf("profile-1", "Self", "ABCDE1234F", "1208160098765432", "investor@okhdfcbank", 1, 1000L),
+                arrayOf<Any>("profile-1", "Self", "ABCDE1234F", "1208160098765432", "investor@okhdfcbank", 1, 1000L),
             )
             db.execSQL(
                 "INSERT INTO `private_user_profiles` VALUES (?, ?, ?, ?, ?, ?, ?)",
-                arrayOf("profile-2", "Spouse", "FGHIJ5678K", "", "", 0, 2000L),
+                arrayOf<Any>("profile-2", "Spouse", "FGHIJ5678K", "", "", 0, 2000L),
             )
 
             com.example.data.local.IpoDatabase.MIGRATION_7_8.migrate(db)

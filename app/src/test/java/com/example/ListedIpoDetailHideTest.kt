@@ -134,7 +134,7 @@ class ListedIpoDetailHideTest {
     }
 
     @Test
-    fun `upcoming IPO still shows Offer Documents card, Check Allotment button, floating action, and full registrar details`() {
+    fun `upcoming IPO shows Offer Documents and registrar details, hides Check Allotment, and shows opens-on notice`() {
         val upcomingIpo = baseIpo().copy(
             status = IpoStatus.UPCOMING,
             openDate = "12 Dec 2026",
@@ -158,15 +158,15 @@ class ListedIpoDetailHideTest {
         }
         composeRule.waitForIdle()
 
-        // Floating Check Allotment action is displayed
-        composeRule.onNodeWithTag("detail_check_allotment_fab").assertIsDisplayed()
+        // Floating Check Allotment action is hidden before allotment date arrives
+        composeRule.onNodeWithTag("detail_check_allotment_fab").assertDoesNotExist()
 
         // Offer Documents card is displayed
         composeRule.onNodeWithTag("detail_lazy_column")
             .performScrollToNode(hasTestTag("offer_documents_card"))
         composeRule.onNodeWithTag("offer_documents_card").assertIsDisplayed()
 
-        // Registrar Contact Details shows full rows and Check Allotment button
+        // Registrar Contact Details shows full rows and neutral pre-allotment notice instead of Check Allotment button
         composeRule.onNodeWithTag("detail_lazy_column")
             .performScrollToNode(hasTestTag("registrar_contact_card"))
         composeRule.onNodeWithTag("registrar_contact_card").assertIsDisplayed()
@@ -174,8 +174,9 @@ class ListedIpoDetailHideTest {
         composeRule.onNodeWithText("KFin Technologies").assertIsDisplayed()
         composeRule.onNodeWithText("Allotment:").assertIsDisplayed()
         composeRule.onNodeWithText("Website:").assertIsDisplayed()
-        composeRule.onNodeWithTag("check_allotment_button")
+        composeRule.onNodeWithTag("check_allotment_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("allotment_opens_on_notice")
             .assertIsDisplayed()
-            .assertTextContains("Check on KFin Technologies")
+            .assertTextContains("Allotment status opens on 16 Dec 2026.")
     }
 }

@@ -1542,29 +1542,37 @@ internal fun KnowBeforeInvestingCard(ipo: IpoEntity) {
     }
 }
 
-internal fun isValidHttpsRegistrarUrl(url: String): Boolean {
-    val trimmed = url.trim()
-    if (trimmed.isBlank()) return false
-    return runCatching {
-        val uri = java.net.URI(trimmed)
-        uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()
-    }.getOrDefault(false)
-}
+internal fun isValidHttpsRegistrarUrl(url: String): Boolean =
+    IpoDateUtils.isValidHttpsRegistrarUrl(url)
 
 @Composable
 internal fun RegistrarContactDetailsCard(
     ipo: IpoEntity,
     onOpenAllotmentPortal: () -> Unit,
+    nowMs: Long = System.currentTimeMillis(),
     isListed: Boolean = IpoDateUtils.isListingDateArrived(
         listingDate = ipo.listingDate,
         closeDate = ipo.closeDate,
         status = ipo.status,
+        referenceTimeMs = nowMs,
     ),
 ) {
     val marketColors = LocalMarketColors.current
     val trimmedRegistrarName = ipo.registrarName.trim()
     val trimmedRegistrarUrl = ipo.registrarUrl.trim()
-    val hasValidHttpsUrl = isValidHttpsRegistrarUrl(trimmedRegistrarUrl)
+    val hasValidHttpsUrl = IpoDateUtils.isValidHttpsRegistrarUrl(trimmedRegistrarUrl)
+    val canCheckAllotment = !isListed && IpoDateUtils.isAllotmentCheckAvailable(
+        ipo = ipo,
+        referenceTimeMs = nowMs,
+    )
+    val preAllotmentDate = if (!isListed && !canCheckAllotment) {
+        IpoDateUtils.preAllotmentDisplayDate(
+            ipo = ipo,
+            referenceTimeMs = nowMs,
+        )
+    } else {
+        null
+    }
 
     DetailSectionCardContainer(
         modifier = Modifier.testTag("registrar_contact_card"),
@@ -1655,7 +1663,7 @@ internal fun RegistrarContactDetailsCard(
                 }
             }
 
-            if (!isListed && hasValidHttpsUrl) {
+            if (canCheckAllotment) {
                 val buttonLabel = if (trimmedRegistrarName.isNotBlank()) {
                     "Check on $trimmedRegistrarName"
                 } else {
@@ -1678,6 +1686,14 @@ internal fun RegistrarContactDetailsCard(
                         modifier = Modifier.size(18.dp),
                     )
                 }
+            } else if (preAllotmentDate != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = stringResource(R.string.allotment_status_opens_on, preAllotmentDate),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = marketColors.mutedText,
+                    modifier = Modifier.testTag("allotment_opens_on_notice"),
+                )
             }
         }
     }

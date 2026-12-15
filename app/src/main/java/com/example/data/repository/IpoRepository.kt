@@ -252,6 +252,9 @@ class IpoRepository(
                     ?: incoming.dailySubscriptions,
                 liveApplicationCounts = saved?.liveApplicationCounts?.takeIf { it.isNotEmpty() }
                     ?: incoming.liveApplicationCounts,
+                anchorInvestors = incoming.anchorInvestors.ifEmpty { saved?.anchorInvestors.orEmpty() },
+                anchorCount = incoming.anchorCount.takeIf { it > 0 } ?: (saved?.anchorCount ?: 0),
+                anchorTotalCr = incoming.anchorTotalCr.takeIf { it > 0.0 } ?: (saved?.anchorTotalCr ?: 0.0),
                 listingPrice = incoming.listingPrice.takeIf { it > 0.0 }
                     ?: saved?.listingPrice ?: 0.0,
                 logoUrl = incoming.logoUrl.ifBlank { savedRealLogo },

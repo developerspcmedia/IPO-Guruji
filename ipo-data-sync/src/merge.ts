@@ -8,6 +8,7 @@ import {
   formatIstTime12h,
   getSubscriptionRefreshPhase,
   isIpoListed,
+  isListed,
   isWithinListingPriceRefreshWindow,
   LISTING_PRICE_REFRESH_DAYS,
   parseFlexibleDateMs,
@@ -41,6 +42,7 @@ import {
   sanitizeAllowedOfferDocumentUrl
 } from "./documentOverrides.js";
 import type {
+  AnchorInvestorEntry,
   BandRestoredNotice,
   BoardType,
   BoardTypeConflict,
@@ -56,6 +58,7 @@ import type {
   ItemSourceCounts,
   KeptStoredValueField,
   KeptStoredValueNotice,
+  ListedLiteIpoItem,
   ListingPriceNameMismatchNotice,
   MergeConflict,
   NseSetRejectedNotice,
@@ -79,7 +82,7 @@ import {
 } from "./validation.js";
 
 export const DEFAULT_MAX_IPOS_ACTIVE = 20;
-export const DEFAULT_MAX_IPOS_LISTED = 8;
+export const DEFAULT_MAX_IPOS_LISTED = 16;
 export const DEFAULT_MAX_IPOS = DEFAULT_MAX_IPOS_ACTIVE;
 export const MAX_UNDATED_PRICE_BAND_IPOS = 3;
 export const UPCOMING_OPEN_WINDOW_DAYS = 30;
@@ -314,6 +317,43 @@ function normalizeDailySubscriptionsList(
     .map(([, entry]) => entry);
 }
 
+export const MAX_ANCHOR_INVESTORS = 60;
+
+function toNullableNonNegativeFiniteNumber(val: unknown): number | null {
+  return typeof val === "number" && Number.isFinite(val) && val >= 0 ? val : null;
+}
+
+export function normalizeAnchorInvestorsList(
+  entries: readonly AnchorInvestorEntry[] | undefined | null
+): AnchorInvestorEntry[] {
+  if (!Array.isArray(entries) || entries.length === 0) return [];
+  const normalized: AnchorInvestorEntry[] = [];
+  for (const raw of entries) {
+    if (!raw || typeof raw !== "object") continue;
+    const name = typeof raw.name === "string" ? raw.name.trim() : "";
+    if (!name) continue;
+    normalized.push({
+      name,
+      sharesAllotted: toNullableNonNegativeFiniteNumber(raw.sharesAllotted),
+      amountCr: toNullableNonNegativeFiniteNumber(raw.amountCr),
+      pctAllocated: toNullableNonNegativeFiniteNumber(raw.pctAllocated),
+      pctOfIssue: toNullableNonNegativeFiniteNumber(raw.pctOfIssue)
+    });
+    if (normalized.length >= MAX_ANCHOR_INVESTORS) break;
+  }
+  return normalized;
+}
+
+export function computeAnchorTotalCr(entries: readonly AnchorInvestorEntry[]): number {
+  let sum = 0;
+  for (const entry of entries) {
+    if (typeof entry.amountCr === "number" && Number.isFinite(entry.amountCr) && entry.amountCr >= 0) {
+      sum += entry.amountCr;
+    }
+  }
+  return round2(sum);
+}
+
 /**
  * Pure hybrid Day-Wise Subscription merger:
  * 1. Preserves all previously recorded Day 1..N entries.
@@ -475,6 +515,132 @@ export function resolveStoredLastRealBand(
   return { lastRealPriceLow: 0, lastRealPriceHigh: 0 };
 }
 
+export const LISTED_LITE_ALLOWED_KEYS = [
+  "id",
+  "companyName",
+  "boardType",
+  "status",
+  "listingDate",
+  "priceHigh",
+  "listingPrice",
+  "sources"
+] as const;
+
+const LISTED_LITE_ALLOWED_KEYS_SET = new Set<string>(LISTED_LITE_ALLOWED_KEYS);
+
+/**
+ * Returns true when an item already has the exact minimal listed lite shape:
+ * status === "LISTED" and zero keys outside LISTED_LITE_ALLOWED_KEYS.
+ */
+export function isListedLiteItemShape(item: IpoBundleItem): boolean {
+  if (item.status !== "LISTED") return false;
+  for (const [key, value] of Object.entries(item as unknown as Record<string, unknown>)) {
+    if (value !== undefined && !LISTED_LITE_ALLOWED_KEYS_SET.has(key)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Returns true when an item is effectively listed (either already marked status === "LISTED"
+ * or its listingDate has arrived in IST without an inconsistent earlier-listing LIVE conflict).
+ */
+export function isItemEffectivelyListed(
+  item: Pick<IpoBundleItem, "status" | "openDate" | "closeDate" | "listingDate">,
+  nowMs: number = Date.now()
+): boolean {
+  return isListed(item, nowMs);
+}
+
+/**
+ * Returns true for subscription-only sources that must be excluded from listed items' sources.
+ */
+export function isSubscriptionOnlySource(sourceName: string): boolean {
+  const base = sanitizeSourceName(sourceName).split(":")[0].trim().toLowerCase();
+  if (!base) return false;
+  return (
+    base === "nse_subscription" ||
+    base === "nse_bid_details" ||
+    base === "investorgain_subscription" ||
+    base === "investorgain_daily" ||
+    base.endsWith("_subscription")
+  );
+}
+
+/**
+ * Converts a listed IPO into the minimal lite record containing ONLY:
+ * id, companyName, boardType, status ("LISTED"), listingDate, priceHigh, listingPrice (when positive), sources.
+ * Drops all priceLow, issueSizeCr, lotSize, dates (open/close/allotment), subscription,
+ * businessOverview, objectsOfIssue, documents, registrar, priceBandIncomplete, and lastReal fields,
+ * and strips subscription-only sources (e.g. nse_subscription, nse_bid_details, investorgain_subscription).
+ */
+export function toListedLiteItem(
+  item: IpoBundleItem,
+  nowMs: number = Date.now()
+): IpoBundleItem {
+  const cleanedName = cleanCompanyName(item.companyName) || item.companyName.trim();
+  const normalizedKey = item.normalizedKey || normalizeCompanyKey(cleanedName);
+  const id = item.id || makeIpoId(normalizedKey, item.boardType);
+
+  let listingDate = typeof item.listingDate === "string" ? item.listingDate.trim() : "";
+  if (!listingDate && item.closeDate) {
+    const closeMs = parseFlexibleDateMs(item.closeDate, nowMs);
+    if (closeMs !== null) {
+      listingDate = formatIstShortDate(addWorkingDaysIst(closeMs, 3));
+    }
+  }
+
+  const priceHigh =
+    typeof item.priceHigh === "number" && Number.isFinite(item.priceHigh) && item.priceHigh > 0
+      ? item.priceHigh
+      : 0;
+  const listingPrice =
+    typeof item.listingPrice === "number" &&
+    Number.isFinite(item.listingPrice) &&
+    item.listingPrice > 0
+      ? item.listingPrice
+      : undefined;
+  const sources = Array.from(
+    new Set(
+      (item.sources ?? [])
+        .map(sanitizeSourceName)
+        .filter((s) => Boolean(s) && !isSubscriptionOnlySource(s))
+    )
+  ).sort();
+
+  const lite: ListedLiteIpoItem = {
+    id,
+    companyName: cleanedName,
+    boardType: item.boardType,
+    status: "LISTED",
+    listingDate,
+    priceHigh,
+    ...(listingPrice !== undefined ? { listingPrice } : {}),
+    sources
+  };
+  return lite as unknown as IpoBundleItem;
+}
+
+/**
+ * Applies the lite record transformation to every listed item in the bundle, leaving
+ * Current / Upcoming / Awaiting-listing items completely untouched.
+ */
+export function applyListedLiteRecords(
+  items: IpoBundleItem[],
+  nowMs: number = Date.now()
+): { items: IpoBundleItem[]; count: number } {
+  let count = 0;
+  const updated = items.map((item) => {
+    if (isItemEffectivelyListed(item, nowMs)) {
+      count += 1;
+      return toListedLiteItem(item, nowMs);
+    }
+    return item;
+  });
+  return { items: updated, count };
+}
+
 /**
  * Normalizes subscription fields on a stored item so unknown/never-fetched values
  * are represented as `null` (not `0`), while real fetched `"0.00"` values stay `0`.
@@ -482,6 +648,9 @@ export function resolveStoredLastRealBand(
  */
 export function normalizeStoredSubscriptionFields(item: IpoBundleItem): IpoBundleItem {
   const stripped = stripLegacyGmpFields(item);
+  if (stripped.status === "LISTED") {
+    return toListedLiteItem(stripped);
+  }
   const { lastRealPriceLow, lastRealPriceHigh } = resolveStoredLastRealBand(stripped);
   const subUpdatedAtMs = toNullableTimestampMs(stripped.subUpdatedAtMs);
   const hasSubSource = Boolean(stripped.subTotalSource || stripped.subscriptionSource);
@@ -529,6 +698,16 @@ export function normalizeStoredSubscriptionFields(item: IpoBundleItem): IpoBundl
 
   const normalizedDailySubs = normalizeDailySubscriptionsList(stripped.dailySubscriptions);
   const subscriptionPagePath = stripped.subscriptionPagePath?.trim() || undefined;
+  const normalizedEmpSubX = toNullableNonNegativeFiniteNumber(stripped.empSubX);
+  const normalizedEmpShares =
+    normalizedEmpSubX !== null ? toNullableNonNegativeFiniteNumber(stripped.empShares) : null;
+  const normalizedEmpLots =
+    normalizedEmpSubX !== null ? toNullableNonNegativeFiniteNumber(stripped.empLots) : null;
+  const normalizedEmpPctOfTotal =
+    normalizedEmpSubX !== null ? toNullableNonNegativeFiniteNumber(stripped.empPctOfTotal) : null;
+  const normalizedAnchors = normalizeAnchorInvestorsList(stripped.anchorInvestors);
+  const normalizedAnchorTotalCr = computeAnchorTotalCr(normalizedAnchors);
+  const normalizedAnchorCount = normalizedAnchors.length;
 
   const hasAnyNonNullMetric = [qib, bNii, sNii, nii, retail, emp, total].some(
     (v) => v !== null
@@ -546,8 +725,15 @@ export function normalizeStoredSubscriptionFields(item: IpoBundleItem): IpoBundl
       niiSubX: null,
       retailSubX: null,
       employeeSubX: null,
+      empSubX: normalizedEmpSubX,
+      empShares: normalizedEmpShares,
+      empLots: normalizedEmpLots,
+      empPctOfTotal: normalizedEmpPctOfTotal,
       totalSubX: null,
       subUpdatedAtMs: null,
+      anchorInvestors: normalizedAnchors,
+      anchorTotalCr: normalizedAnchorTotalCr,
+      anchorCount: normalizedAnchorCount,
       ...(nseSubscription ? { nseSubscription } : {}),
       ...(subscriptionPagePath ? { subscriptionPagePath } : {}),
       ...(normalizedDailySubs.length > 0 ? { dailySubscriptions: normalizedDailySubs } : {})
@@ -580,8 +766,15 @@ export function normalizeStoredSubscriptionFields(item: IpoBundleItem): IpoBundl
     niiSubX: nii,
     retailSubX: retail,
     employeeSubX: emp,
+    empSubX: normalizedEmpSubX,
+    empShares: normalizedEmpShares,
+    empLots: normalizedEmpLots,
+    empPctOfTotal: normalizedEmpPctOfTotal,
     totalSubX: total,
     subUpdatedAtMs,
+    anchorInvestors: normalizedAnchors,
+    anchorTotalCr: normalizedAnchorTotalCr,
+    anchorCount: normalizedAnchorCount,
     ...(cleanSubTotalSource ? { subTotalSource: cleanSubTotalSource } : {}),
     ...(derivedSubSource ? { subscriptionSource: derivedSubSource } : {}),
     ...(normalizedScope ? { subscriptionScope: normalizedScope } : {}),
@@ -628,7 +821,7 @@ export function parseMaxIposActive(
 }
 
 /**
- * Parses MAX_IPOS_LISTED from an env/config value, falling back to DEFAULT_MAX_IPOS_LISTED (8).
+ * Parses MAX_IPOS_LISTED from an env/config value, falling back to DEFAULT_MAX_IPOS_LISTED (16).
  */
 export function parseMaxIposListed(
   raw: string | number | undefined = process.env.MAX_IPOS_LISTED
@@ -1090,8 +1283,15 @@ function createEmptyItem(
     niiSubX: null,
     retailSubX: null,
     employeeSubX: null,
+    empSubX: null,
+    empShares: null,
+    empLots: null,
+    empPctOfTotal: null,
     totalSubX: null,
     subUpdatedAtMs: null,
+    anchorInvestors: [],
+    anchorTotalCr: 0,
+    anchorCount: 0,
     registrarName: "",
     registrarUrl: "",
     sources: [],
@@ -1644,6 +1844,98 @@ export function isClosedSubscriptionFrozen(
   return evaluateSubscriptionFreeze(item, nowMs).canFreeze;
 }
 
+export interface DetailFetchNeeds {
+  isListed: boolean;
+  needDaily: boolean;
+  needEmp: boolean;
+  needAnchor: boolean;
+}
+
+/**
+ * Determines whether an IPO needs to fetch the InvestorGain live subscription detail page
+ * (`/subscription/<slug>/<id>/`) and which sections are still missing:
+ * - Listed items NEVER fetch anything.
+ * - `needAnchor`: true only when `anchorInvestors` is missing or empty (`length === 0`).
+ * - `needEmp`: true only when `empSubX` is null AND the IPO is not closed+frozen.
+ * - `needDaily`: when `allowDailyBackfill` is true, fetches LIVE IPOs and recently-closed
+ *   IPOs (<10d) with fewer daily rows than expected trading days.
+ */
+export function computeDetailFetchNeeds(
+  item: Pick<
+    IpoBundleItem,
+    | "status"
+    | "openDate"
+    | "closeDate"
+    | "listingDate"
+    | "dailySubscriptions"
+    | "subPostCloseEveningRefreshed"
+    | "subNextMorningRefreshed"
+    | "subFrozen"
+    | "subUpdatedAtMs"
+    | "totalSubX"
+    | "qibSubX"
+    | "bNiiSubX"
+    | "sNiiSubX"
+    | "niiSubX"
+    | "retailSubX"
+    | "employeeSubX"
+    | "empSubX"
+    | "anchorInvestors"
+  >,
+  nowMs: number = Date.now(),
+  allowDailyBackfill: boolean = true
+): DetailFetchNeeds {
+  if (isItemEffectivelyListed(item, nowMs)) {
+    return { isListed: true, needDaily: false, needEmp: false, needAnchor: false };
+  }
+
+  const status = computeIpoStatus(item, nowMs, item.status);
+  let needDaily = false;
+  if (allowDailyBackfill) {
+    if (status === "LIVE") {
+      needDaily = true;
+    } else if (status === "CLOSED") {
+      const closeMs = parseFlexibleDateMs(item.closeDate, nowMs);
+      const todayIst = startOfIstDayMs(nowMs);
+      if (closeMs !== null && todayIst - closeMs <= 10 * DAY_MS) {
+        const openMs = parseFlexibleDateMs(item.openDate, nowMs);
+        const expectedDays =
+          openMs !== null && closeMs >= openMs
+            ? Math.min(5, countTradingDaysInclusiveIst(openMs, closeMs))
+            : 3;
+        needDaily = (item.dailySubscriptions?.length ?? 0) < expectedDays;
+      }
+    }
+  }
+
+  const storedHeadline = {
+    totalSubX: toNullableFiniteNumber(item.totalSubX),
+    qibSubX: toNullableFiniteNumber(item.qibSubX),
+    bNiiSubX: toNullableFiniteNumber(item.bNiiSubX),
+    sNiiSubX: toNullableFiniteNumber(item.sNiiSubX),
+    niiSubX: toNullableFiniteNumber(item.niiSubX),
+    retailSubX: toNullableFiniteNumber(item.retailSubX),
+    employeeSubX: toNullableFiniteNumber(item.employeeSubX)
+  };
+  const refreshPhase = getSubscriptionRefreshPhase(item, nowMs);
+  const hasRealStored =
+    hasAnySubscriptionMetric(storedHeadline) &&
+    !(
+      refreshPhase === "post_close_next_morning" &&
+      (item.totalSubX === null || item.totalSubX === 0)
+    );
+  const frozenClosed = evaluateSubscriptionFreeze(item, nowMs).canFreeze && hasRealStored;
+  const needEmp = (item.empSubX === undefined || item.empSubX === null) && !frozenClosed;
+  const needAnchor = !Array.isArray(item.anchorInvestors) || item.anchorInvestors.length === 0;
+
+  return {
+    isListed: false,
+    needDaily,
+    needEmp,
+    needAnchor
+  };
+}
+
 /**
  * Matches a listingPrice candidate record to a target IPO strictly by canonical
  * company name and listing date (when both dates are available).
@@ -1824,8 +2116,14 @@ function mergeSubscriptionsIntoItem(
   nseSetsRejected?: NseSetRejectedNotice[],
   keptStored?: SubscriptionKeptStoredNotice[],
   nseIgnored?: SubscriptionNseIgnoredNotice[],
-  freezeDeferred?: SubscriptionFreezeDeferredNotice[]
+  freezeDeferred?: SubscriptionFreezeDeferredNotice[],
+  empFetchedIds?: Set<string>,
+  anchorFetchedIds?: Set<string>,
+  empNotFoundIds?: Set<string>
 ): IpoBundleItem {
+  if (isItemEffectivelyListed(rawItem, nowMs)) {
+    return rawItem;
+  }
   const item = normalizeStoredSubscriptionFields(rawItem);
   const refreshPhase = getSubscriptionRefreshPhase(item, nowMs);
   const storedHeadline = toStoredHeadlineValues(item);
@@ -1861,6 +2159,80 @@ function mergeSubscriptionsIntoItem(
   const incomingSubPath = subRecords.find(
     (r) => r.subscriptionPagePath && r.subscriptionPagePath.trim().length > 0
   )?.subscriptionPagePath?.trim();
+
+  const applyEmpAndAnchorsToItem = (
+    base: IpoBundleItem,
+    options?: { allowEmpUpdate?: boolean; includeDailySource?: boolean }
+  ): IpoBundleItem => {
+    const allowEmp = options?.allowEmpUpdate ?? !isClosedFrozen;
+    let nextEmpSubX = toNullableNonNegativeFiniteNumber(base.empSubX);
+    let nextEmpShares =
+      nextEmpSubX !== null ? toNullableNonNegativeFiniteNumber(base.empShares) : null;
+    let nextEmpLots =
+      nextEmpSubX !== null ? toNullableNonNegativeFiniteNumber(base.empLots) : null;
+    let nextEmpPctOfTotal =
+      nextEmpSubX !== null ? toNullableNonNegativeFiniteNumber(base.empPctOfTotal) : null;
+    let empNewlyFetched = false;
+
+    if (allowEmp && nextEmpSubX === null) {
+      const empRec = subRecords.find(
+        (r) => typeof r.empSubX === "number" && Number.isFinite(r.empSubX) && r.empSubX >= 0
+      );
+      if (empRec) {
+        nextEmpSubX = empRec.empSubX!;
+        nextEmpShares = toNullableNonNegativeFiniteNumber(empRec.empShares);
+        nextEmpLots = toNullableNonNegativeFiniteNumber(empRec.empLots);
+        nextEmpPctOfTotal = toNullableNonNegativeFiniteNumber(empRec.empPctOfTotal);
+        empNewlyFetched = true;
+      } else if (subRecords.some((r) => r.empNotFound === true)) {
+        empNotFoundIds?.add(base.id);
+      }
+    }
+
+    const storedAnchors = normalizeAnchorInvestorsList(base.anchorInvestors);
+    let nextAnchors = storedAnchors;
+    let anchorNewlyFetched = false;
+    if (storedAnchors.length === 0) {
+      let bestIncomingAnchors: AnchorInvestorEntry[] = [];
+      for (const rec of subRecords) {
+        if (!Array.isArray(rec.anchorInvestors)) continue;
+        const normalized = normalizeAnchorInvestorsList(rec.anchorInvestors);
+        if (normalized.length > bestIncomingAnchors.length) {
+          bestIncomingAnchors = normalized;
+        }
+      }
+      if (bestIncomingAnchors.length > 0) {
+        nextAnchors = bestIncomingAnchors;
+        anchorNewlyFetched = true;
+      }
+    }
+
+    const nextAnchorTotalCr = computeAnchorTotalCr(nextAnchors);
+    const nextAnchorCount = nextAnchors.length;
+    if (empNewlyFetched) empFetchedIds?.add(base.id);
+    if (anchorNewlyFetched) anchorFetchedIds?.add(base.id);
+
+    const nextSubPath = base.subscriptionPagePath || incomingSubPath;
+    const mergedSources =
+      (empNewlyFetched || anchorNewlyFetched) && options?.includeDailySource !== false
+        ? Array.from(
+            new Set([...(base.sources ?? []).map(sanitizeSourceName), "investorgain_daily"])
+          ).sort()
+        : base.sources;
+
+    return {
+      ...base,
+      ...(nextSubPath ? { subscriptionPagePath: nextSubPath } : {}),
+      empSubX: nextEmpSubX,
+      empShares: nextEmpShares,
+      empLots: nextEmpLots,
+      empPctOfTotal: nextEmpPctOfTotal,
+      anchorInvestors: nextAnchors,
+      anchorTotalCr: nextAnchorTotalCr,
+      anchorCount: nextAnchorCount,
+      sources: mergedSources
+    };
+  };
 
   const keptStoredDedup = new Set<string>();
   const recordKeptStored = (
@@ -1920,10 +2292,10 @@ function mergeSubscriptionsIntoItem(
   };
 
   if (refreshPhase === "ineligible") {
-    return item;
+    return applyEmpAndAnchorsToItem(item, { allowEmpUpdate: !isClosedFrozen });
   }
 
-  // Non-closed (or closed without any stored value yet) frozen phase: allow daily backfill only
+  // Non-closed (or closed without any stored value yet) frozen phase: allow daily backfill, EMP, and missing anchors
   if (!isClosedFrozen && refreshPhase === "frozen") {
     if (incomingDetailDays.length > 0 || (incomingSubPath && !item.subscriptionPagePath)) {
       const backfilledDaily = mergeDailySubscriptions(
@@ -1946,13 +2318,16 @@ function mergeSubscriptionsIntoItem(
         nowMs
       );
       const nextSubPath = item.subscriptionPagePath || incomingSubPath;
-      return {
-        ...item,
-        ...(nextSubPath ? { subscriptionPagePath: nextSubPath } : {}),
-        ...(backfilledDaily.length > 0 ? { dailySubscriptions: backfilledDaily } : {})
-      };
+      return applyEmpAndAnchorsToItem(
+        {
+          ...item,
+          ...(nextSubPath ? { subscriptionPagePath: nextSubPath } : {}),
+          ...(backfilledDaily.length > 0 ? { dailySubscriptions: backfilledDaily } : {})
+        },
+        { allowEmpUpdate: true }
+      );
     }
-    return item;
+    return applyEmpAndAnchorsToItem(item, { allowEmpUpdate: true });
   }
 
   // Closed IPO (closeDate < today IST) with stored non-null subscription values:
@@ -1960,8 +2335,12 @@ function mergeSubscriptionsIntoItem(
   // and ONLY with non-null values (never downgrading or nulling out stored values).
   if (isClosedFrozen) {
     // When already frozen and no incoming subscription records arrived, return completely untouched
+    // (while keeping normalized anchor/EMP defaults)
     if (subRecords.length === 0 && refreshPhase === "frozen") {
-      return item;
+      return applyEmpAndAnchorsToItem(item, {
+        allowEmpUpdate: false,
+        includeDailySource: false
+      });
     }
 
     const postCloseFlags: Partial<IpoBundleItem> = { subFrozen: true };
@@ -2115,24 +2494,27 @@ function mergeSubscriptionsIntoItem(
         ? Array.from(new Set([...item.sources.map(sanitizeSourceName), ...usedSources])).sort()
         : item.sources;
 
-    return {
-      ...item,
-      ...(nextSubPath ? { subscriptionPagePath: nextSubPath } : {}),
-      qibSubX: finalQib,
-      bNiiSubX: finalBNii,
-      sNiiSubX: finalSNii,
-      niiSubX: finalNii,
-      retailSubX: finalRetail,
-      employeeSubX: finalEmployee,
-      totalSubX: finalTotal,
-      subUpdatedAtMs: finalSubUpdatedAtMs,
-      ...(finalSubTotalSource ? { subTotalSource: finalSubTotalSource } : {}),
-      ...(finalSubSource ? { subscriptionSource: finalSubSource } : {}),
-      ...(finalSubScope ? { subscriptionScope: finalSubScope } : {}),
-      ...(dailyBackfill.length > 0 ? { dailySubscriptions: dailyBackfill } : {}),
-      ...postCloseFlags,
-      sources: mergedSources
-    };
+    return applyEmpAndAnchorsToItem(
+      {
+        ...item,
+        ...(nextSubPath ? { subscriptionPagePath: nextSubPath } : {}),
+        qibSubX: finalQib,
+        bNiiSubX: finalBNii,
+        sNiiSubX: finalSNii,
+        niiSubX: finalNii,
+        retailSubX: finalRetail,
+        employeeSubX: finalEmployee,
+        totalSubX: finalTotal,
+        subUpdatedAtMs: finalSubUpdatedAtMs,
+        ...(finalSubTotalSource ? { subTotalSource: finalSubTotalSource } : {}),
+        ...(finalSubSource ? { subscriptionSource: finalSubSource } : {}),
+        ...(finalSubScope ? { subscriptionScope: finalSubScope } : {}),
+        ...(dailyBackfill.length > 0 ? { dailySubscriptions: dailyBackfill } : {}),
+        ...postCloseFlags,
+        sources: mergedSources
+      },
+      { allowEmpUpdate: false }
+    );
   }
 
   if (subRecords.length === 0) {
@@ -2143,9 +2525,15 @@ function mergeSubscriptionsIntoItem(
       if (item.subFrozen && !storedFreezeDecision.canFreeze) {
         const unfrozen = { ...item };
         delete unfrozen.subFrozen;
-        return unfrozen;
+        return applyEmpAndAnchorsToItem(unfrozen, {
+          allowEmpUpdate: false,
+          includeDailySource: false
+        });
       }
-      return item;
+      return applyEmpAndAnchorsToItem(item, {
+        allowEmpUpdate: false,
+        includeDailySource: false
+      });
     }
     const dailyFromExisting = mergeDailySubscriptions(
       item.dailySubscriptions,
@@ -2174,11 +2562,14 @@ function mergeSubscriptionsIntoItem(
       }
       const next: IpoBundleItem = { ...item, ...dailyPatch, subPostCloseEveningRefreshed: true };
       delete next.subFrozen;
-      return next;
+      return applyEmpAndAnchorsToItem(next, { allowEmpUpdate: false, includeDailySource: false });
     }
     if (refreshPhase === "post_close_next_morning") {
       if (storedFreezeDecision.canFreeze) {
-        return { ...item, ...dailyPatch, subNextMorningRefreshed: true, subFrozen: true };
+        return applyEmpAndAnchorsToItem(
+          { ...item, ...dailyPatch, subNextMorningRefreshed: true, subFrozen: true },
+          { allowEmpUpdate: false, includeDailySource: false }
+        );
       }
       if (storedHasHeadline) {
         recordFreezeDeferred(storedFreezeDecision.reason, item.subUpdatedAtMs);
@@ -2186,14 +2577,17 @@ function mergeSubscriptionsIntoItem(
       const next: IpoBundleItem = { ...item, ...dailyPatch };
       delete next.subFrozen;
       delete next.subNextMorningRefreshed;
-      return next;
+      return applyEmpAndAnchorsToItem(next, { allowEmpUpdate: false, includeDailySource: false });
     }
     if (item.subFrozen && !storedFreezeDecision.canFreeze) {
       const next: IpoBundleItem = { ...item, ...dailyPatch };
       delete next.subFrozen;
-      return next;
+      return applyEmpAndAnchorsToItem(next, { allowEmpUpdate: false, includeDailySource: false });
     }
-    return dailyFromExisting.length > 0 ? { ...item, ...dailyPatch } : item;
+    return applyEmpAndAnchorsToItem(
+      dailyFromExisting.length > 0 ? { ...item, ...dailyPatch } : item,
+      { allowEmpUpdate: false, includeDailySource: false }
+    );
   }
 
   // Resolve effective SME exchange (never let NSE overwrite an explicit BSE_SME tag)
@@ -2650,7 +3044,7 @@ function mergeSubscriptionsIntoItem(
     delete result.subscriptionSource;
     delete result.subscriptionScope;
   }
-  return result;
+  return applyEmpAndAnchorsToItem(result, { allowEmpUpdate: !isClosedFrozen });
 }
 
 /**
@@ -2761,8 +3155,8 @@ function getRecencyMs(item: IpoBundleItem, nowMs: number): number {
 
 function computeRichnessScore(item: IpoBundleItem): number {
   let score = 0;
-  if (item.openDate.trim()) score += 2;
-  if (item.closeDate.trim()) score += 2;
+  if ((item.openDate ?? "").trim()) score += 2;
+  if ((item.closeDate ?? "").trim()) score += 2;
   if (item.priceLow > 0 && item.priceHigh > item.priceLow) {
     score += 4;
   } else if (item.priceHigh > 0) {
@@ -2771,16 +3165,16 @@ function computeRichnessScore(item: IpoBundleItem): number {
   if (item.lotSize > 0) score += 2;
   if (item.issueSizeCr > 0) score += 2;
   if (item.listingPrice !== undefined && item.listingPrice > 0) score += 1;
-  if (item.allotmentDate.trim()) score += 1;
-  if (item.listingDate.trim()) score += 1;
-  if (item.registrarName.trim()) score += 1;
-  if (item.totalSubX !== null && item.totalSubX > 0) score += 2;
-  if (item.qibSubX !== null && item.qibSubX > 0) score += 1;
-  if (item.niiSubX !== null && item.niiSubX > 0) score += 1;
-  if (item.retailSubX !== null && item.retailSubX > 0) score += 1;
+  if ((item.allotmentDate ?? "").trim()) score += 1;
+  if ((item.listingDate ?? "").trim()) score += 1;
+  if ((item.registrarName ?? "").trim()) score += 1;
+  if (item.totalSubX != null && item.totalSubX > 0) score += 2;
+  if (item.qibSubX != null && item.qibSubX > 0) score += 1;
+  if (item.niiSubX != null && item.niiSubX > 0) score += 1;
+  if (item.retailSubX != null && item.retailSubX > 0) score += 1;
   if (item.nseSymbol) score += 1;
   if (item.investorgainId) score += 1;
-  score += Math.min(item.sources.length, 4);
+  score += Math.min((item.sources ?? []).length, 4);
   return score;
 }
 
@@ -2812,6 +3206,33 @@ export function mergeDuplicateBundleItems(rawA: IpoBundleItem, rawB: IpoBundleIt
   const secondary = primary === a ? b : a;
 
   const companyName = chooseLongerOfficialCompanyName(primary.companyName, secondary.companyName);
+
+  if (primary.status === "LISTED" || secondary.status === "LISTED") {
+    const resolvedListingPrice =
+      primary.listingPrice !== undefined && primary.listingPrice > 0
+        ? primary.listingPrice
+        : secondary.listingPrice !== undefined && secondary.listingPrice > 0
+          ? secondary.listingPrice
+          : undefined;
+    const mergedLiteSources = Array.from(
+      new Set([
+        ...(primary.sources ?? []).map(sanitizeSourceName),
+        ...(secondary.sources ?? []).map(sanitizeSourceName)
+      ])
+    ).sort();
+    return toListedLiteItem({
+      ...primary,
+      id: primary.id || secondary.id,
+      companyName,
+      boardType: primary.boardType,
+      status: "LISTED",
+      listingDate: (primary.listingDate ?? "").trim() || (secondary.listingDate ?? "").trim(),
+      priceHigh: primary.priceHigh > 0 ? primary.priceHigh : secondary.priceHigh,
+      ...(resolvedListingPrice !== undefined ? { listingPrice: resolvedListingPrice } : {}),
+      sources: mergedLiteSources
+    });
+  }
+
   const primaryHasRealBand = isRealPriceBand(primary.priceLow, primary.priceHigh);
   const secondaryHasRealBand = isRealPriceBand(secondary.priceLow, secondary.priceHigh);
   const primaryHistory = resolveStoredLastRealBand(primary);
@@ -2857,14 +3278,18 @@ export function mergeDuplicateBundleItems(rawA: IpoBundleItem, rawB: IpoBundleIt
         ? secondary.listingPrice
         : undefined;
 
-  const pickKnownSub = (p: number | null, s: number | null): number | null => {
-    if (p !== null && s !== null) return Math.max(p, s);
-    return p !== null ? p : s;
+  const pickKnownSub = (p: number | null | undefined, s: number | null | undefined): number | null => {
+    const pv = p ?? null;
+    const sv = s ?? null;
+    if (pv !== null && sv !== null) return Math.max(pv, sv);
+    return pv !== null ? pv : sv;
   };
 
-  const pickKnownTs = (p: number | null, s: number | null): number | null => {
-    if (p !== null && s !== null) return Math.max(p, s);
-    return p !== null ? p : s;
+  const pickKnownTs = (p: number | null | undefined, s: number | null | undefined): number | null => {
+    const pv = p ?? null;
+    const sv = s ?? null;
+    if (pv !== null && sv !== null) return Math.max(pv, sv);
+    return pv !== null ? pv : sv;
   };
 
   const qibSubX = pickKnownSub(primary.qibSubX, secondary.qibSubX);
@@ -2874,6 +3299,29 @@ export function mergeDuplicateBundleItems(rawA: IpoBundleItem, rawB: IpoBundleIt
   const retailSubX = pickKnownSub(primary.retailSubX, secondary.retailSubX);
   const employeeSubX = pickKnownSub(primary.employeeSubX, secondary.employeeSubX);
   const totalSubX = pickKnownSub(primary.totalSubX, secondary.totalSubX);
+  const primaryEmpSubX = toNullableNonNegativeFiniteNumber(primary.empSubX);
+  const secondaryEmpSubX = toNullableNonNegativeFiniteNumber(secondary.empSubX);
+  const empOwner =
+    primaryEmpSubX !== null
+      ? primary
+      : secondaryEmpSubX !== null
+        ? secondary
+        : primary;
+  const mergedEmpSubX = toNullableNonNegativeFiniteNumber(empOwner.empSubX);
+  const mergedEmpShares =
+    mergedEmpSubX !== null ? toNullableNonNegativeFiniteNumber(empOwner.empShares) : null;
+  const mergedEmpLots =
+    mergedEmpSubX !== null ? toNullableNonNegativeFiniteNumber(empOwner.empLots) : null;
+  const mergedEmpPctOfTotal =
+    mergedEmpSubX !== null ? toNullableNonNegativeFiniteNumber(empOwner.empPctOfTotal) : null;
+
+  const primaryAnchors = normalizeAnchorInvestorsList(primary.anchorInvestors);
+  const secondaryAnchors = normalizeAnchorInvestorsList(secondary.anchorInvestors);
+  const mergedAnchorInvestors =
+    primaryAnchors.length >= secondaryAnchors.length ? primaryAnchors : secondaryAnchors;
+  const mergedAnchorTotalCr = computeAnchorTotalCr(mergedAnchorInvestors);
+  const mergedAnchorCount = mergedAnchorInvestors.length;
+
   const mergedHasAnySubMetric =
     totalSubX !== null ||
     qibSubX !== null ||
@@ -2953,8 +3401,15 @@ export function mergeDuplicateBundleItems(rawA: IpoBundleItem, rawB: IpoBundleIt
     niiSubX,
     retailSubX,
     employeeSubX,
+    empSubX: mergedEmpSubX,
+    empShares: mergedEmpShares,
+    empLots: mergedEmpLots,
+    empPctOfTotal: mergedEmpPctOfTotal,
     totalSubX,
     subUpdatedAtMs: mergedSubUpdatedAtMs,
+    anchorInvestors: mergedAnchorInvestors,
+    anchorTotalCr: mergedAnchorTotalCr,
+    anchorCount: mergedAnchorCount,
     ...(subTotalSource ? { subTotalSource } : {}),
     ...(mergedSubscriptionSource ? { subscriptionSource: mergedSubscriptionSource } : {}),
     ...(mergedSubscriptionScope ? { subscriptionScope: mergedSubscriptionScope } : {}),
@@ -3229,12 +3684,17 @@ export interface ApplyRegistrarOverridesResult {
 export function applyRegistrarOverridesWithStats(
   items: IpoBundleItem[],
   overrides: readonly IpoOverrideRecord[] = [],
-  fileOverrides?: LoadedRegistrarOverrides
+  fileOverrides?: LoadedRegistrarOverrides,
+  nowMs?: number
 ): ApplyRegistrarOverridesResult {
   const lookup = buildOverrideLookup(overrides);
   let overridesApplied = 0;
 
   const updated = items.map((item) => {
+    if (nowMs !== undefined ? isItemEffectivelyListed(item, nowMs) : item.status === "LISTED") {
+      return item;
+    }
+
     // 1. Repo-level registrars/overrides.json (canonicalized on load) always wins over text detection
     if (fileOverrides && fileOverrides.byCanonicalName.size > 0) {
       const itemCanonical = canonicalComparisonName(item.companyName || item.normalizedKey);
@@ -3299,9 +3759,10 @@ export function applyRegistrarOverridesWithStats(
 export function applyRegistrarOverrides(
   items: IpoBundleItem[],
   overrides: readonly IpoOverrideRecord[] = [],
-  fileOverrides?: LoadedRegistrarOverrides
+  fileOverrides?: LoadedRegistrarOverrides,
+  nowMs?: number
 ): IpoBundleItem[] {
-  return applyRegistrarOverridesWithStats(items, overrides, fileOverrides).items;
+  return applyRegistrarOverridesWithStats(items, overrides, fileOverrides, nowMs).items;
 }
 
 function parsePositiveOverridePrice(raw: unknown): number | undefined {
@@ -3332,7 +3793,8 @@ export interface ApplyPriceOverridesResult {
  */
 export function applyPriceOverridesWithStats(
   items: IpoBundleItem[],
-  overrides: readonly IpoOverrideRecord[] = []
+  overrides: readonly IpoOverrideRecord[] = [],
+  nowMs?: number
 ): ApplyPriceOverridesResult {
   const pricingOverrides = overrides.filter((ov) => {
     if (ov.published !== true) return false;
@@ -3349,6 +3811,9 @@ export function applyPriceOverridesWithStats(
   const applied: OverridePriceAppliedNotice[] = [];
 
   const updated = items.map((item) => {
+    if (nowMs !== undefined ? isItemEffectivelyListed(item, nowMs) : item.status === "LISTED") {
+      return item;
+    }
     const matched = findMatchingOverride(item, lookup);
     if (!matched) return item;
 
@@ -3406,9 +3871,10 @@ export function applyPriceOverridesWithStats(
 
 export function applyPriceOverrides(
   items: IpoBundleItem[],
-  overrides: readonly IpoOverrideRecord[] = []
+  overrides: readonly IpoOverrideRecord[] = [],
+  nowMs?: number
 ): IpoBundleItem[] {
-  return applyPriceOverridesWithStats(items, overrides).items;
+  return applyPriceOverridesWithStats(items, overrides, nowMs).items;
 }
 
 function deduplicateBundleItems(
@@ -3514,47 +3980,68 @@ export function assertNoDuplicatesBeforeWrite(items: IpoBundleItem[]): void {
 }
 
 function canonicalItemPayload(item: IpoBundleItem): string {
+  if (isListedLiteItemShape(item)) {
+    return JSON.stringify({
+      isLite: true,
+      id: item.id,
+      companyName: item.companyName,
+      boardType: item.boardType,
+      status: item.status,
+      listingDate: item.listingDate ?? "",
+      priceHigh: item.priceHigh ?? 0,
+      listingPrice: item.listingPrice ?? 0,
+      sources: [...(item.sources ?? [])].map(sanitizeSourceName).sort()
+    });
+  }
   const { lastRealPriceLow, lastRealPriceHigh } = resolveStoredLastRealBand(item);
   return JSON.stringify({
+    isLite: false,
     id: item.id,
     companyName: item.companyName,
-    normalizedKey: item.normalizedKey,
+    normalizedKey: item.normalizedKey ?? "",
     boardType: item.boardType,
     smeExchange: item.smeExchange ?? "",
     status: item.status,
-    openDate: item.openDate,
-    closeDate: item.closeDate,
-    allotmentDate: item.allotmentDate,
-    listingDate: item.listingDate,
-    priceLow: item.priceLow,
-    priceHigh: item.priceHigh,
+    openDate: item.openDate ?? "",
+    closeDate: item.closeDate ?? "",
+    allotmentDate: item.allotmentDate ?? "",
+    listingDate: item.listingDate ?? "",
+    priceLow: item.priceLow ?? 0,
+    priceHigh: item.priceHigh ?? 0,
     lastRealPriceLow,
     lastRealPriceHigh,
     listingPrice: item.listingPrice ?? 0,
     priceBandIncomplete: Boolean(item.priceBandIncomplete),
-    lotSize: item.lotSize,
-    issueSizeCr: item.issueSizeCr,
-    qibSubX: item.qibSubX,
-    bNiiSubX: item.bNiiSubX,
-    sNiiSubX: item.sNiiSubX,
-    niiSubX: item.niiSubX,
-    retailSubX: item.retailSubX,
-    employeeSubX: item.employeeSubX,
-    totalSubX: item.totalSubX,
-    subUpdatedAtMs: item.subUpdatedAtMs,
+    lotSize: item.lotSize ?? 0,
+    issueSizeCr: item.issueSizeCr ?? 0,
+    qibSubX: item.qibSubX ?? null,
+    bNiiSubX: item.bNiiSubX ?? null,
+    sNiiSubX: item.sNiiSubX ?? null,
+    niiSubX: item.niiSubX ?? null,
+    retailSubX: item.retailSubX ?? null,
+    employeeSubX: item.employeeSubX ?? null,
+    empSubX: item.empSubX ?? null,
+    empShares: item.empShares ?? null,
+    empLots: item.empLots ?? null,
+    empPctOfTotal: item.empPctOfTotal ?? null,
+    totalSubX: item.totalSubX ?? null,
+    subUpdatedAtMs: item.subUpdatedAtMs ?? null,
     subscriptionSource: item.subscriptionSource ?? null,
     subscriptionScope: normalizeSubscriptionScope(item.subscriptionScope) ?? "",
     nseSubscription: item.nseSubscription ?? null,
     dailySubscriptions: item.dailySubscriptions ?? [],
+    anchorInvestors: normalizeAnchorInvestorsList(item.anchorInvestors),
+    anchorTotalCr: computeAnchorTotalCr(normalizeAnchorInvestorsList(item.anchorInvestors)),
+    anchorCount: normalizeAnchorInvestorsList(item.anchorInvestors).length,
     subPostCloseEveningRefreshed: Boolean(item.subPostCloseEveningRefreshed),
     subNextMorningRefreshed: Boolean(item.subNextMorningRefreshed),
     subFrozen: Boolean(item.subFrozen),
-    registrarName: item.registrarName,
-    registrarUrl: item.registrarUrl,
+    registrarName: item.registrarName ?? "",
+    registrarUrl: item.registrarUrl ?? "",
     nseSymbol: item.nseSymbol ?? "",
     investorgainId: item.investorgainId ?? "",
     subscriptionPagePath: item.subscriptionPagePath ?? "",
-    sources: [...item.sources].map(sanitizeSourceName).sort()
+    sources: [...(item.sources ?? [])].map(sanitizeSourceName).sort()
   });
 }
 
@@ -3589,7 +4076,8 @@ export function computeSelectionStats(
     LIVE: 0,
     PRE_APPLY: 0,
     UPCOMING: 0,
-    CLOSED: 0
+    CLOSED: 0,
+    LISTED: 0
   };
   const byBoardType: Record<BoardType, number> = {
     MAINBOARD: 0,
@@ -3609,18 +4097,18 @@ export function computeSelectionStats(
   };
 
   for (const item of selected) {
-    byStatus[item.status] += 1;
+    byStatus[item.status] = (byStatus[item.status] ?? 0) + 1;
     byBoardType[item.boardType] += 1;
-    if (item.openDate.trim().length > 0) fieldCoverage.openDate += 1;
-    if (item.closeDate.trim().length > 0) fieldCoverage.closeDate += 1;
-    if (item.allotmentDate.trim().length > 0) fieldCoverage.allotmentDate += 1;
-    if (item.listingDate.trim().length > 0) fieldCoverage.listingDate += 1;
-    if (item.totalSubX !== null) fieldCoverage.totalSubX += 1;
-    if (item.qibSubX !== null) fieldCoverage.qibSubX += 1;
-    if (item.bNiiSubX !== null) fieldCoverage.bNiiSubX += 1;
-    if (item.sNiiSubX !== null) fieldCoverage.sNiiSubX += 1;
-    if (item.niiSubX !== null) fieldCoverage.niiSubX += 1;
-    if (item.retailSubX !== null) fieldCoverage.retailSubX += 1;
+    if ((item.openDate ?? "").trim().length > 0) fieldCoverage.openDate += 1;
+    if ((item.closeDate ?? "").trim().length > 0) fieldCoverage.closeDate += 1;
+    if ((item.allotmentDate ?? "").trim().length > 0) fieldCoverage.allotmentDate += 1;
+    if ((item.listingDate ?? "").trim().length > 0) fieldCoverage.listingDate += 1;
+    if (item.totalSubX != null) fieldCoverage.totalSubX += 1;
+    if (item.qibSubX != null) fieldCoverage.qibSubX += 1;
+    if (item.bNiiSubX != null) fieldCoverage.bNiiSubX += 1;
+    if (item.sNiiSubX != null) fieldCoverage.sNiiSubX += 1;
+    if (item.niiSubX != null) fieldCoverage.niiSubX += 1;
+    if (item.retailSubX != null) fieldCoverage.retailSubX += 1;
   }
 
   const droppedTotal = totalDroppedCount(droppedByReason);
@@ -3667,7 +4155,7 @@ export function computeSelectionStats(
  *      - openDate within the next 30 days (nearest openDate first), OR
  *      - no confirmed openDate ONLY if price band is announced (capped at max 3).
  *
- * 2. Listed group (capped at MAX_IPOS_LISTED, default 8):
+ * 2. Listed group (capped at MAX_IPOS_LISTED, default 16):
  *    - Recently listed: listingDate within the last 14 days (most recent listingDate first).
  *    - Listings older than 14 days are dropped under `droppedByReason.tooOld`.
  */
@@ -3677,7 +4165,12 @@ export function selectRelevantIpos(
   maxIposActive: number = parseMaxIposActive(),
   preDropped?: Partial<DroppedByReason>,
   maxIposListed: number = parseMaxIposListed()
-): { ipos: IpoBundleItem[]; stats: SelectionStats; droppedNonIpo: DroppedNonIpoNotice[] } {
+): {
+  ipos: IpoBundleItem[];
+  stats: SelectionStats;
+  droppedNonIpo: DroppedNonIpoNotice[];
+  listedCapDroppedIds: string[];
+} {
   const effectiveActiveCap = parseMaxIposActive(maxIposActive);
   const effectiveListedCap = parseMaxIposListed(maxIposListed);
   const droppedByReason: DroppedByReason = {
@@ -3749,7 +4242,7 @@ export function selectRelevantIpos(
 
     // 1. Recently listed by listingDate (IST), not by status string:
     //    listingDate before today, or today at/after 10:00 IST (or T+3 fallback if listingDate missing).
-    //    Within last 14 days -> Listed group (capped at MAX_IPOS_LISTED=8), never counts toward active cap.
+    //    Within last 14 days -> Listed group (capped at MAX_IPOS_LISTED=16), never counts toward active cap.
     if (listed && !hasInconsistentEarlierListingOnLive) {
       const effectiveListingMs =
         listingMs ?? (closeMs !== null ? addWorkingDaysIst(closeMs, 3) : null);
@@ -3757,7 +4250,12 @@ export function selectRelevantIpos(
         const daysSinceListing = Math.round((today - effectiveListingMs) / DAY_MS);
         if (daysSinceListing >= 0 && daysSinceListing <= RECENTLY_LISTED_WINDOW_DAYS) {
           recentlyListedBucket.push({
-            item: { ...item, status: "CLOSED" },
+            item: {
+              ...item,
+              status: "LISTED",
+              listingDate:
+                (item.listingDate ?? "").trim() || formatIstShortDate(effectiveListingMs)
+            },
             sortPrimary: effectiveListingMs,
             sortSecondary: closeMs ?? effectiveListingMs
           });
@@ -3885,10 +4383,14 @@ export function selectRelevantIpos(
   const selectedActive = prioritizedActive.slice(0, effectiveActiveCap);
   const droppedActiveOverCap = Math.max(0, prioritizedActive.length - selectedActive.length);
 
-  // Group 2: Recently listed IPOs (within last 14 days, most recent listingDate first)
+  // Group 2: Recently listed IPOs (within last 14 days, most recent listingDate first, lite form)
   const prioritizedListed: IpoBundleItem[] = recentlyListedBucket.map((e) => e.item);
-  const selectedListed = prioritizedListed.slice(0, effectiveListedCap);
-  const droppedListedOverCap = Math.max(0, prioritizedListed.length - selectedListed.length);
+  const selectedListed = prioritizedListed
+    .slice(0, effectiveListedCap)
+    .map((item) => toListedLiteItem(item, nowMs));
+  const droppedListedItems = prioritizedListed.slice(effectiveListedCap);
+  const droppedListedOverCap = droppedListedItems.length;
+  const listedCapDroppedIds = droppedListedItems.map((item) => item.id);
 
   const selected: IpoBundleItem[] = [...selectedActive, ...selectedListed];
   droppedByReason.overUndatedCap += droppedUndated;
@@ -3910,7 +4412,7 @@ export function selectRelevantIpos(
       listedCount: selectedListed.length
     }
   );
-  return { ipos: selected, stats, droppedNonIpo };
+  return { ipos: selected, stats, droppedNonIpo, listedCapDroppedIds };
 }
 
 /**
@@ -3946,9 +4448,14 @@ export function patchCatalogWithIncrementalUpdates(
   subscriptionNseIgnored: SubscriptionNseIgnoredNotice[];
   subscriptionFreezeDeferred: SubscriptionFreezeDeferredNotice[];
   listingPriceNameMismatch: ListingPriceNameMismatchNotice[];
+  listingPriceSuspectIds: string[];
+  listedCapDroppedIds: string[];
   carriedByListingWindow: string[];
   listedFromIpowatch: string[];
   droppedNonIpo: DroppedNonIpoNotice[];
+  empFetchedIds: string[];
+  anchorFetchedIds: string[];
+  empNotFoundIds: string[];
   subscriptionRowsMatched: number;
   duplicatesMerged: number;
 } {
@@ -3972,6 +4479,7 @@ export function patchCatalogWithIncrementalUpdates(
   const subscriptionKeptStored: SubscriptionKeptStoredNotice[] = [];
   const subscriptionNseIgnored: SubscriptionNseIgnoredNotice[] = [];
   const subscriptionFreezeDeferred: SubscriptionFreezeDeferredNotice[] = [];
+  const bandRestoredFromHistory: BandRestoredNotice[] = [];
   let subscriptionRowsMatched = 0;
 
   const { items: workingList, duplicatesMerged } = deduplicateBundleItemsWithStats(
@@ -4002,6 +4510,9 @@ export function patchCatalogWithIncrementalUpdates(
       droppedByReason.noCatalogMatch += 1;
       continue;
     }
+    if (isItemEffectivelyListed(workingList[idx], nowMs)) {
+      continue;
+    }
 
     subscriptionRowsMatched += 1;
     const bucket = matchedSubByIndex.get(idx);
@@ -4014,8 +4525,21 @@ export function patchCatalogWithIncrementalUpdates(
 
   let updatedCount = 0;
   let carriedOverUnchangedCount = 0;
+  const empFetchedIdsSet = new Set<string>();
+  const anchorFetchedIdsSet = new Set<string>();
+  const empNotFoundIdsSet = new Set<string>();
 
   const resultItems: IpoBundleItem[] = workingList.map((original, idx) => {
+    if (isItemEffectivelyListed(original, nowMs)) {
+      const lite = toListedLiteItem(original, nowMs);
+      if (canonicalItemPayload(lite) !== canonicalItemPayload(original)) {
+        updatedCount += 1;
+      } else {
+        carriedOverUnchangedCount += 1;
+      }
+      return lite;
+    }
+
     let candidate: IpoBundleItem = {
       ...original,
       sources: [...original.sources]
@@ -4033,8 +4557,32 @@ export function patchCatalogWithIncrementalUpdates(
         nseSetsRejected,
         subscriptionKeptStored,
         subscriptionNseIgnored,
-        subscriptionFreezeDeferred
+        subscriptionFreezeDeferred,
+        empFetchedIdsSet,
+        anchorFetchedIdsSet,
+        empNotFoundIdsSet
       );
+    }
+
+    const storedHistory = resolveStoredLastRealBand(candidate);
+    if (
+      !isRealPriceBand(candidate.priceLow, candidate.priceHigh) &&
+      storedHistory.lastRealPriceLow > 0 &&
+      storedHistory.lastRealPriceHigh > storedHistory.lastRealPriceLow
+    ) {
+      const wrongBand = formatBandForLog(candidate.priceLow, candidate.priceHigh);
+      const restoredBand = `${storedHistory.lastRealPriceLow}-${storedHistory.lastRealPriceHigh}`;
+      candidate.priceLow = storedHistory.lastRealPriceLow;
+      candidate.priceHigh = storedHistory.lastRealPriceHigh;
+      candidate.lastRealPriceLow = storedHistory.lastRealPriceLow;
+      candidate.lastRealPriceHigh = storedHistory.lastRealPriceHigh;
+      delete candidate.priceBandIncomplete;
+      bandRestoredFromHistory.push({
+        id: candidate.id,
+        companyName: candidate.companyName,
+        wrongBand,
+        restoredBand
+      });
     }
 
     const changed = canonicalItemPayload(candidate) !== canonicalItemPayload(original);
@@ -4077,7 +4625,7 @@ export function patchCatalogWithIncrementalUpdates(
     conflicts,
     boardTypeConflicts: [],
     priceBandIncomplete: [],
-    bandRestoredFromHistory: [],
+    bandRestoredFromHistory,
     overridePriceApplied: [],
     keptStoredValue: [],
     issueSizeChanged: [],
@@ -4087,9 +4635,14 @@ export function patchCatalogWithIncrementalUpdates(
     subscriptionNseIgnored,
     subscriptionFreezeDeferred,
     listingPriceNameMismatch: [],
+    listingPriceSuspectIds: [],
+    listedCapDroppedIds: [],
     carriedByListingWindow: [],
     listedFromIpowatch: [],
     droppedNonIpo: [],
+    empFetchedIds: Array.from(empFetchedIdsSet),
+    anchorFetchedIds: Array.from(anchorFetchedIdsSet),
+    empNotFoundIds: Array.from(empNotFoundIdsSet),
     subscriptionRowsMatched,
     duplicatesMerged
   };
@@ -4152,6 +4705,9 @@ export function finalizePriceBandItemForWrite(
   item: IpoBundleItem,
   onBandRestored?: (notice: BandRestoredNotice) => void
 ): IpoBundleItem {
+  if (item.status === "LISTED") {
+    return toListedLiteItem(item);
+  }
   const clean = normalizeStoredSubscriptionFields(item);
   const { lastRealPriceLow, lastRealPriceHigh } = resolveStoredLastRealBand(clean);
   const hasCurrentRealBand = isRealPriceBand(clean.priceLow, clean.priceHigh);
@@ -4218,43 +4774,64 @@ export function computeIposHash(ipos: IpoBundleItem[]): string {
   const canonical = [...ipos]
     .sort((a, b) => a.id.localeCompare(b.id))
     .map((item) => {
+      if (isListedLiteItemShape(item)) {
+        return {
+          isLite: true,
+          id: item.id,
+          companyName: item.companyName,
+          boardType: item.boardType,
+          status: item.status,
+          listingDate: item.listingDate ?? "",
+          priceHigh: item.priceHigh ?? 0,
+          listingPrice: item.listingPrice ?? 0,
+          sources: [...(item.sources ?? [])].map(sanitizeSourceName).sort()
+        };
+      }
       const { lastRealPriceLow, lastRealPriceHigh } = resolveStoredLastRealBand(item);
       return {
+        isLite: false,
         id: item.id,
         companyName: item.companyName,
-        normalizedKey: item.normalizedKey,
+        normalizedKey: item.normalizedKey ?? "",
         boardType: item.boardType,
         smeExchange: item.smeExchange ?? "",
         status: item.status,
-        openDate: item.openDate,
-        closeDate: item.closeDate,
-        allotmentDate: item.allotmentDate,
-        listingDate: item.listingDate,
-        priceLow: item.priceLow,
-        priceHigh: item.priceHigh,
+        openDate: item.openDate ?? "",
+        closeDate: item.closeDate ?? "",
+        allotmentDate: item.allotmentDate ?? "",
+        listingDate: item.listingDate ?? "",
+        priceLow: item.priceLow ?? 0,
+        priceHigh: item.priceHigh ?? 0,
         lastRealPriceLow,
         lastRealPriceHigh,
         listingPrice: item.listingPrice ?? 0,
         priceBandIncomplete: Boolean(item.priceBandIncomplete),
-        lotSize: item.lotSize,
-        issueSizeCr: item.issueSizeCr,
-        qibSubX: item.qibSubX,
-        bNiiSubX: item.bNiiSubX,
-        sNiiSubX: item.sNiiSubX,
-        niiSubX: item.niiSubX,
-        retailSubX: item.retailSubX,
-        employeeSubX: item.employeeSubX,
-        totalSubX: item.totalSubX,
-        subUpdatedAtMs: item.subUpdatedAtMs,
+        lotSize: item.lotSize ?? 0,
+        issueSizeCr: item.issueSizeCr ?? 0,
+        qibSubX: item.qibSubX ?? null,
+        bNiiSubX: item.bNiiSubX ?? null,
+        sNiiSubX: item.sNiiSubX ?? null,
+        niiSubX: item.niiSubX ?? null,
+        retailSubX: item.retailSubX ?? null,
+        employeeSubX: item.employeeSubX ?? null,
+        empSubX: item.empSubX ?? null,
+        empShares: item.empShares ?? null,
+        empLots: item.empLots ?? null,
+        empPctOfTotal: item.empPctOfTotal ?? null,
+        totalSubX: item.totalSubX ?? null,
+        subUpdatedAtMs: item.subUpdatedAtMs ?? null,
         subscriptionSource: item.subscriptionSource ?? null,
         subscriptionScope: normalizeSubscriptionScope(item.subscriptionScope) ?? "",
         nseSubscription: item.nseSubscription ?? null,
         dailySubscriptions: item.dailySubscriptions ?? [],
+        anchorInvestors: normalizeAnchorInvestorsList(item.anchorInvestors),
+        anchorTotalCr: computeAnchorTotalCr(normalizeAnchorInvestorsList(item.anchorInvestors)),
+        anchorCount: normalizeAnchorInvestorsList(item.anchorInvestors).length,
         subPostCloseEveningRefreshed: Boolean(item.subPostCloseEveningRefreshed),
         subNextMorningRefreshed: Boolean(item.subNextMorningRefreshed),
         subFrozen: Boolean(item.subFrozen),
-        registrarName: item.registrarName,
-        registrarUrl: item.registrarUrl,
+        registrarName: item.registrarName ?? "",
+        registrarUrl: item.registrarUrl ?? "",
         nseSymbol: item.nseSymbol ?? "",
         investorgainId: item.investorgainId ?? "",
         subscriptionPagePath: item.subscriptionPagePath ?? "",
@@ -4264,7 +4841,7 @@ export function computeIposHash(ipos: IpoBundleItem[]): string {
         documentsSource: item.documentsSource ?? "",
         businessOverview: item.businessOverview ?? null,
         objectsOfIssue: item.objectsOfIssue ?? [],
-        sources: [...item.sources].map(sanitizeSourceName).sort()
+        sources: [...(item.sources ?? [])].map(sanitizeSourceName).sort()
       };
     });
 
@@ -4308,9 +4885,14 @@ export function mergeIpoCatalogWithStats(
   subscriptionNseIgnored: SubscriptionNseIgnoredNotice[];
   subscriptionFreezeDeferred: SubscriptionFreezeDeferredNotice[];
   listingPriceNameMismatch: ListingPriceNameMismatchNotice[];
+  listingPriceSuspectIds: string[];
+  listedCapDroppedIds: string[];
   carriedByListingWindow: string[];
   listedFromIpowatch: string[];
   droppedNonIpo: DroppedNonIpoNotice[];
+  empFetchedIds: string[];
+  anchorFetchedIds: string[];
+  empNotFoundIds: string[];
   subscriptionRowsMatched: number;
   duplicatesMerged: number;
 } {
@@ -4427,6 +5009,13 @@ export function mergeIpoCatalogWithStats(
   const subscriptionNseIgnored: SubscriptionNseIgnoredNotice[] = [];
   const subscriptionFreezeDeferred: SubscriptionFreezeDeferredNotice[] = [];
   const listingPriceNameMismatch: ListingPriceNameMismatchNotice[] = [];
+  interface IpowatchEqualHighEntry {
+    candidateIndex: number;
+    priorListingPrice: number | undefined;
+    nonSuspectCandidates: SourcedValue<number>[];
+    withinRefreshWindow: boolean;
+  }
+  const ipowatchEqualHighEntries: IpowatchEqualHighEntry[] = [];
 
   for (const group of groups) {
     if (group.hasWithdrawn) {
@@ -4672,7 +5261,7 @@ export function mergeIpoCatalogWithStats(
       );
     const targetNormalizedKey =
       freshExisting && !existingNameMatchesGroup
-        ? freshExisting.normalizedKey
+        ? freshExisting.normalizedKey || normalizeCompanyKey(freshExisting.companyName)
         : group.normalizedKey;
     const targetId =
       freshExisting && !existingNameMatchesGroup && freshExisting.id
@@ -4701,6 +5290,20 @@ export function mergeIpoCatalogWithStats(
           target.priceHigh = matchedExisting.priceHigh;
         }
         const normalizedExisting = normalizeStoredSubscriptionFields(matchedExisting);
+        if (normalizedExisting.subscriptionPagePath) {
+          target.subscriptionPagePath = normalizedExisting.subscriptionPagePath;
+        }
+        if (normalizedExisting.empSubX !== undefined && normalizedExisting.empSubX !== null) {
+          target.empSubX = normalizedExisting.empSubX;
+          target.empShares = normalizedExisting.empShares ?? null;
+          target.empLots = normalizedExisting.empLots ?? null;
+          target.empPctOfTotal = normalizedExisting.empPctOfTotal ?? null;
+        }
+        if (normalizedExisting.anchorInvestors && normalizedExisting.anchorInvestors.length > 0) {
+          target.anchorInvestors = normalizedExisting.anchorInvestors;
+          target.anchorTotalCr = normalizedExisting.anchorTotalCr ?? computeAnchorTotalCr(normalizedExisting.anchorInvestors);
+          target.anchorCount = normalizedExisting.anchorInvestors.length;
+        }
         if (hasAnySubscriptionMetric(normalizedExisting)) {
           target.qibSubX = normalizedExisting.qibSubX;
           target.bNiiSubX = normalizedExisting.bNiiSubX;
@@ -4901,6 +5504,101 @@ export function mergeIpoCatalogWithStats(
       );
     }
 
+    const storedPriceLow = matchedExisting?.priceLow ?? 0;
+    const storedPriceHigh = matchedExisting?.priceHigh ?? 0;
+    const statusHint = group.records.find((r) => r.statusHint)?.statusHint;
+    const isTargetListed = isItemEffectivelyListed(
+      {
+        status: target.status,
+        openDate: target.openDate,
+        closeDate: target.closeDate,
+        listingDate: target.listingDate
+      },
+      nowMs
+    );
+
+    if (isTargetListed) {
+      // Listed IPOs keep a minimal lite record: only companyName, boardType, status ("LISTED"),
+      // listingDate, priceHigh (issue price for premium/discount), listingPrice (from ipowatch_listed), and sources.
+      // Do NOT run band restore, issue size, lot size, registrar, or non-listed-source listingPrice updates.
+      if (resolvedPrice && resolvedPrice.high > 0) {
+        target.priceHigh = resolvedPrice.high;
+      } else if (storedPriceHigh > 0 && target.priceHigh <= 0) {
+        target.priceHigh = storedPriceHigh;
+      }
+
+      const matchedListingPriceCandidates: SourcedValue<number>[] = [];
+      for (const r of group.records) {
+        if (!isListedOnlySource(r.source)) {
+          continue;
+        }
+        if (r.listingPrice === undefined || !Number.isFinite(r.listingPrice) || r.listingPrice <= 0) {
+          continue;
+        }
+        const { nameMatches, dateMatches } = doesListingPriceRecordMatchCompany(target, r, nowMs);
+        if (!nameMatches) {
+          listingPriceNameMismatch.push({
+            id: target.id,
+            companyName: target.companyName,
+            candidateCompanyName: r.companyName,
+            candidateListingPrice: r.listingPrice,
+            source: sanitizeSourceName(r.source)
+          });
+          continue;
+        }
+        if (!dateMatches) {
+          continue;
+        }
+        matchedListingPriceCandidates.push({
+          value: r.listingPrice,
+          source: r.source,
+          family: getSourceFamily(r.source),
+          priority: getSourcePriority(r.source, r.isAuthoritative),
+          authoritative: isAuthoritativeSource(r.source, r.isAuthoritative)
+        });
+      }
+      const resolvedListingPrice = resolvePrioritizedValue(
+        matchedListingPriceCandidates,
+        (v) => String(v)
+      );
+      const priorListingPrice = target.listingPrice;
+      const storedListingPrice = matchedExisting?.listingPrice ?? 0;
+      const withinRefreshWindow = isWithinListingPriceRefreshWindow(target, nowMs);
+      const hasIpowatchEqualToHigh =
+        target.priceHigh > 0 &&
+        matchedListingPriceCandidates.some(
+          (c) => isListedOnlySource(c.source) && c.value === target.priceHigh
+        );
+
+      if (resolvedListingPrice !== undefined && resolvedListingPrice > 0) {
+        if (withinRefreshWindow || !target.listingPrice || target.listingPrice <= 0) {
+          target.listingPrice = resolvedListingPrice;
+        }
+      } else if (storedListingPrice > 0 && (!target.listingPrice || target.listingPrice <= 0)) {
+        target.listingPrice = storedListingPrice;
+      }
+
+      target.status = "LISTED";
+      target.sources = Array.from(
+        new Set([
+          ...(target.sources ?? []).map(sanitizeSourceName),
+          ...group.records.map((r) => sanitizeSourceName(r.source))
+        ])
+      ).sort();
+
+      if (hasIpowatchEqualToHigh) {
+        ipowatchEqualHighEntries.push({
+          candidateIndex: candidateItems.length,
+          priorListingPrice,
+          nonSuspectCandidates: [],
+          withinRefreshWindow
+        });
+      }
+
+      candidateItems.push(toListedLiteItem(target, nowMs));
+      continue;
+    }
+
     // Apply resolved price band with lastRealPriceLow/lastRealPriceHigh history protection:
     // - Real band (priceLow < priceHigh) from any source ALWAYS updates priceLow, priceHigh,
     //   lastRealPriceLow, and lastRealPriceHigh.
@@ -4909,8 +5607,6 @@ export function mergeIpoCatalogWithStats(
     //   clear priceBandIncomplete, and log bandRestoredFromHistory.
     // - Only when no real band history exists: keep priceLow = 0 during merge and mark
     //   priceBandIncomplete = true (final write sets priceLow = priceHigh).
-    const storedPriceLow = matchedExisting?.priceLow ?? 0;
-    const storedPriceHigh = matchedExisting?.priceHigh ?? 0;
     if (!resolvedPrice && storedPriceHigh > 0 && zeroOrBlankIncoming.priceHigh && target.priceHigh <= 0) {
       target.priceHigh = storedPriceHigh;
       if (target.priceLow <= 0 && storedPriceLow > 0) {
@@ -5143,9 +5839,17 @@ export function mergeIpoCatalogWithStats(
       (v) => String(v)
     );
 
+    const priorListingPrice = target.listingPrice;
     const storedListingPrice = matchedExisting?.listingPrice ?? 0;
+    const withinRefreshWindow = isWithinListingPriceRefreshWindow(target, nowMs);
+    const hasIpowatchEqualToHigh =
+      isIpoListed(target, nowMs) &&
+      target.priceHigh > 0 &&
+      matchedListingPriceCandidates.some(
+        (c) => isListedOnlySource(c.source) && c.value === target.priceHigh
+      );
+
     if (resolvedListingPrice !== undefined && resolvedListingPrice > 0) {
-      const withinRefreshWindow = isWithinListingPriceRefreshWindow(target, nowMs);
       if (withinRefreshWindow || !target.listingPrice || target.listingPrice <= 0) {
         target.listingPrice = resolvedListingPrice;
       }
@@ -5160,7 +5864,6 @@ export function mergeIpoCatalogWithStats(
     }
 
     // Compute canonical status & merge source attribution
-    const statusHint = group.records.find((r) => r.statusHint)?.statusHint;
     target.status = computeIpoStatus(target, nowMs, statusHint ?? target.status);
     target.sources = Array.from(
       new Set([
@@ -5170,7 +5873,52 @@ export function mergeIpoCatalogWithStats(
     ).sort();
     target.lastSeenAtMs = nowMs;
 
+    if (hasIpowatchEqualToHigh) {
+      ipowatchEqualHighEntries.push({
+        candidateIndex: candidateItems.length,
+        priorListingPrice,
+        nonSuspectCandidates: matchedListingPriceCandidates.filter(
+          (c) => !(isListedOnlySource(c.source) && c.value === target.priceHigh)
+        ),
+        withinRefreshWindow
+      });
+    }
+
     candidateItems.push(stripLegacyGmpFields(target));
+  }
+
+  // Listing price sanity: if ipowatch_listed reports listingPrice === priceHigh for 3+ listed IPOs
+  // in the same run, treat those values as suspect (do not write them and record their ids).
+  const listingPriceSuspectIds: string[] = [];
+  if (ipowatchEqualHighEntries.length >= 3) {
+    const seenSuspectIds = new Set<string>();
+    for (const entry of ipowatchEqualHighEntries) {
+      const item = candidateItems[entry.candidateIndex];
+      if (!item) continue;
+      if (!seenSuspectIds.has(item.id)) {
+        seenSuspectIds.add(item.id);
+        listingPriceSuspectIds.push(item.id);
+      }
+      const fallbackResolved = resolvePrioritizedValue(
+        entry.nonSuspectCandidates,
+        (v) => String(v)
+      );
+      if (fallbackResolved !== undefined && fallbackResolved > 0) {
+        if (
+          entry.withinRefreshWindow ||
+          !entry.priorListingPrice ||
+          entry.priorListingPrice <= 0
+        ) {
+          item.listingPrice = fallbackResolved;
+        } else {
+          item.listingPrice = entry.priorListingPrice;
+        }
+      } else if (entry.priorListingPrice !== undefined && entry.priorListingPrice > 0) {
+        item.listingPrice = entry.priorListingPrice;
+      } else {
+        delete item.listingPrice;
+      }
+    }
   }
 
   // Carry over stored listed IPOs whose listingDate is within the last 14 days (IST)
@@ -5211,19 +5959,17 @@ export function mergeIpoCatalogWithStats(
     });
     if (alreadyPresent) continue;
 
-    const carried = stripLegacyGmpFields(
-      normalizeStoredSubscriptionFields({
+    const carried = toListedLiteItem(
+      {
         ...existing,
         companyName: cleanedName,
         normalizedKey,
         id: existing.id || makeIpoId(normalizedKey, existing.boardType),
-        status: "CLOSED",
-        sources: [...existing.sources].map(sanitizeSourceName).sort()
-      })
+        status: "LISTED",
+        sources: [...(existing.sources ?? [])].map(sanitizeSourceName).sort()
+      },
+      nowMs
     );
-    if (isRealPriceBand(carried.priceLow, carried.priceHigh)) {
-      delete carried.priceBandIncomplete;
-    }
     candidateItems.push(carried);
     rawCarriedByListingWindowIds.add(carried.id);
   }
@@ -5235,7 +5981,7 @@ export function mergeIpoCatalogWithStats(
   );
 
   // Match subscription records to catalog items by investorgainId first, then canonical name + boardType.
-  // Unmatched rows go to droppedByReason.noCatalogMatch.
+  // Unmatched rows go to droppedByReason.noCatalogMatch. Listed items are skipped entirely.
   const matchedSubByCandidate = new Map<number, RawSubscriptionRecord[]>();
   let subscriptionRowsMatched = 0;
 
@@ -5260,6 +6006,9 @@ export function mergeIpoCatalogWithStats(
       preDropped.noCatalogMatch = (preDropped.noCatalogMatch ?? 0) + 1;
       continue;
     }
+    if (isItemEffectivelyListed(dedupedCandidates[idx], nowMs)) {
+      continue;
+    }
 
     subscriptionRowsMatched += 1;
     const bucket = matchedSubByCandidate.get(idx);
@@ -5271,7 +6020,13 @@ export function mergeIpoCatalogWithStats(
   }
 
   // Apply subscription records with InvestorGain-only headlines, NSE informational snapshot & post-close freezing
+  const empFetchedIdsSet = new Set<string>();
+  const anchorFetchedIdsSet = new Set<string>();
+  const empNotFoundIdsSet = new Set<string>();
   const withSubscriptions = dedupedCandidates.map((item, idx) => {
+    if (isItemEffectivelyListed(item, nowMs)) {
+      return item;
+    }
     const matchingSubs = matchedSubByCandidate.get(idx) ?? [];
     return mergeSubscriptionsIntoItem(
       item,
@@ -5283,7 +6038,10 @@ export function mergeIpoCatalogWithStats(
       nseSetsRejected,
       subscriptionKeptStored,
       subscriptionNseIgnored,
-      subscriptionFreezeDeferred
+      subscriptionFreezeDeferred,
+      empFetchedIdsSet,
+      anchorFetchedIdsSet,
+      empNotFoundIdsSet
     );
   });
 
@@ -5295,8 +6053,13 @@ export function mergeIpoCatalogWithStats(
     maxIposListed
   );
 
-  const priceOverrideResult = applyPriceOverridesWithStats(selection.ipos, overrides);
-  const registrarAppliedIpos = applyRegistrarOverrides(priceOverrideResult.items, overrides);
+  const priceOverrideResult = applyPriceOverridesWithStats(selection.ipos, overrides, nowMs);
+  const registrarAppliedIpos = applyRegistrarOverrides(
+    priceOverrideResult.items,
+    overrides,
+    undefined,
+    nowMs
+  );
   const issueSizeReconciled = reconcileIssueSizeChanges({
     previousItems: existingItems,
     nextItems: registrarAppliedIpos,
@@ -5305,7 +6068,7 @@ export function mergeIpoCatalogWithStats(
     subRecords: newSubRecords,
     nowMs
   });
-  const selectedIpos = issueSizeReconciled.items;
+  const selectedIpos = applyListedLiteRecords(issueSizeReconciled.items, nowMs).items;
   const finalIssueSizeChanged = issueSizeReconciled.issueSizeChanged;
   const finalKeptStoredValue = [...keptStoredValue, ...issueSizeReconciled.keptStoredValue];
   const selectedIncompleteIds = new Set(
@@ -5372,9 +6135,14 @@ export function mergeIpoCatalogWithStats(
     subscriptionNseIgnored,
     subscriptionFreezeDeferred,
     listingPriceNameMismatch,
+    listingPriceSuspectIds,
+    listedCapDroppedIds: selection.listedCapDroppedIds,
     carriedByListingWindow,
     listedFromIpowatch,
     droppedNonIpo: selection.droppedNonIpo,
+    empFetchedIds: Array.from(empFetchedIdsSet),
+    anchorFetchedIds: Array.from(anchorFetchedIdsSet),
+    empNotFoundIds: Array.from(empNotFoundIdsSet),
     subscriptionRowsMatched,
     duplicatesMerged
   };
@@ -5481,6 +6249,9 @@ export function reconcileIssueSizeChanges(params: {
   const seenChangedIds = new Set<string>();
 
   const items = params.nextItems.map((item) => {
+    if (isItemEffectivelyListed(item, nowMs)) {
+      return item;
+    }
     const prev =
       params.previousItems.find((e) => e.id && item.id && e.id === item.id) ??
       (item.investorgainId

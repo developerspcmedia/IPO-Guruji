@@ -30,6 +30,14 @@
     <string name="listed_board_mainboard">MAINBOARD</string>
     <string name="listed_board_sme">SME</string>
     <string name="business_overview_unavailable">Business details are not available yet. Check the RHP for details.</string>
+    <string name="financial_details_unavailable">Financial details are available after the RHP is parsed. Check the RHP for details.</string>
+    <string name="allotment_status_opens_on">Allotment status opens on %1$s.</string>
+    <string name="anchor_investors_title">Anchor Investors</string>
+    <string name="anchor_investors_header">%1$d investors · %2$s total</string>
+    <string name="anchor_investors_show_all">Show all %1$d</string>
+    <string name="anchor_investors_show_less">Show less</string>
+    <string name="anchor_investors_empty">Anchor details will appear on bidding day.</string>
+    <string name="anchor_investors_footer">Source: InvestorGain. Anchor allocation is shown as reported by the source.</string>
     <string name="in_app_update_available_title">Update Available</string>
     <string name="in_app_update_available_subtitle">A newer version of IPO Guruji is ready on Play Store.</string>
     <string name="in_app_update_download_cta">Download</string>

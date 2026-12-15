@@ -146,14 +146,16 @@ fun IpoDetailScreen(
         measuredFabDp + 16.dp + 16.dp
     }
 
-    val hasHttpsRegistrarUrl = ipo != null && isValidHttpsRegistrarUrl(ipo.registrarUrl)
     val isListingDateArrived = ipo != null && IpoDateUtils.isListingDateArrived(
         listingDate = ipo.listingDate,
         closeDate = ipo.closeDate,
         status = ipo.status,
         referenceTimeMs = nowMs,
     )
-    val showCheckAllotmentAction = ipo != null && hasHttpsRegistrarUrl && !isListingDateArrived
+    val showCheckAllotmentAction = ipo != null && IpoDateUtils.isAllotmentCheckAvailable(
+        ipo = ipo,
+        referenceTimeMs = nowMs,
+    )
 
     val openAllotmentPortal: () -> Unit = {
         ipo?.let { target ->
@@ -258,7 +260,7 @@ fun IpoDetailScreen(
             )
         },
         floatingActionButton = {
-            if (ipo != null && hasHttpsRegistrarUrl && !isListingDateArrived) {
+            if (ipo != null && showCheckAllotmentAction) {
                 val isAllotmentPhase = IpoDateUtils.isInAllotmentPhase(
                     closeDate = ipo.closeDate,
                     listingDate = ipo.listingDate,
@@ -468,6 +470,9 @@ fun IpoDetailScreen(
                             }
                         }
                         if (!isListingDateArrived) {
+                            item(key = "anchor_investors") {
+                                AnchorInvestorsCard(ipo = ipo)
+                            }
                             item(key = "offer_documents") {
                                 OfferDocumentsCard(
                                     ipo = ipo,
@@ -529,6 +534,7 @@ fun IpoDetailScreen(
                                 ipo = ipo,
                                 onOpenAllotmentPortal = openAllotmentPortal,
                                 isListed = isListingDateArrived,
+                                nowMs = nowMs,
                             )
                         }
                         item(key = "disclaimer") {
@@ -596,6 +602,7 @@ fun IpoDetailScreen(
                                 ipo = ipo,
                                 onOpenAllotmentPortal = openAllotmentPortal,
                                 isListed = isListingDateArrived,
+                                nowMs = nowMs,
                             )
                         }
                         item(key = "disclaimer") {
@@ -674,7 +681,7 @@ fun IpoDetailScreen(
         )
     }
 
-    if (showCheckAllotmentSheet && ipo != null && hasHttpsRegistrarUrl && !isListingDateArrived) {
+    if (showCheckAllotmentSheet && ipo != null && showCheckAllotmentAction) {
         val isAllotmentPhase = IpoDateUtils.isInAllotmentPhase(
             closeDate = ipo.closeDate,
             listingDate = ipo.listingDate,
@@ -1825,15 +1832,39 @@ private fun OfferDocumentsCard(
     }
 }
 
+internal fun hasAvailableFinancialYears(years: List<com.example.data.model.FinancialYearReport>): Boolean =
+    years.any { y ->
+        y.assetsCr != 0.0 ||
+            y.revenueCr != 0.0 ||
+            y.ebitdaCr != 0.0 ||
+            y.patCr != 0.0 ||
+            y.netWorthCr != 0.0 ||
+            y.totalDebtCr != 0.0
+    }
+
+internal fun hasAvailableValuationMetrics(v: com.example.data.model.ValuationMetrics): Boolean =
+    v.eps != 0.0 ||
+        v.peRatio > 0.0 ||
+        v.ronwPercent != 0.0 ||
+        v.roePercent != 0.0 ||
+        v.debtToEquity != 0.0 ||
+        v.navPerShare > 0.0 ||
+        v.priceToBook > 0.0 ||
+        v.marketCapCr > 0.0
+
 @Composable
-private fun FinancialChartCard(ipo: IpoEntity) {
+internal fun FinancialChartCard(ipo: IpoEntity) {
     val marketColors = LocalMarketColors.current
-    SectionCard(title = "3-Year Financial Performance (₹ Cr)") {
-        if (ipo.financialYears.isEmpty()) {
+    SectionCard(
+        title = "3-Year Financial Performance (₹ Cr)",
+        modifier = Modifier.testTag("financial_chart_card"),
+    ) {
+        if (!hasAvailableFinancialYears(ipo.financialYears)) {
             Text(
-                text = "Restated RHP 3-year financial performance is awaiting DRHP breakdown for this live IPO.",
+                text = stringResource(R.string.financial_details_unavailable),
                 style = MaterialTheme.typography.bodyMedium,
                 color = marketColors.mutedText,
+                modifier = Modifier.testTag("financial_chart_empty_text"),
             )
         } else {
             FinancialBarChart(years = ipo.financialYears)
@@ -1845,12 +1876,16 @@ private fun FinancialChartCard(ipo: IpoEntity) {
 internal fun FinancialStatementTableCard(ipo: IpoEntity) {
     val marketColors = LocalMarketColors.current
     val years = ipo.financialYears
-    SectionCard(title = "Restated Financial Report (₹ in Crores)") {
-        if (years.isEmpty()) {
+    SectionCard(
+        title = "Restated Financial Report (₹ in Crores)",
+        modifier = Modifier.testTag("financial_statement_card"),
+    ) {
+        if (!hasAvailableFinancialYears(years)) {
             Text(
-                text = "Financial statement line items will populate once the Red Herring Prospectus (RHP) is published on SEBI / exchanges.",
+                text = stringResource(R.string.financial_details_unavailable),
                 style = MaterialTheme.typography.bodyMedium,
                 color = marketColors.mutedText,
+                modifier = Modifier.testTag("financial_statement_empty_text"),
             )
             return@SectionCard
         }
@@ -1920,12 +1955,16 @@ internal fun FinancialStatementTableCard(ipo: IpoEntity) {
 internal fun ValuationRatiosCard(ipo: IpoEntity) {
     val marketColors = LocalMarketColors.current
     val v = ipo.valuation
-    if (v.marketCapCr <= 0.0 && v.peRatio <= 0.0 && v.eps == 0.0) {
-        SectionCard(title = "Key Valuation Ratios") {
+    if (!hasAvailableValuationMetrics(v)) {
+        SectionCard(
+            title = "Key Valuation Ratios",
+            modifier = Modifier.testTag("valuation_ratios_card"),
+        ) {
             Text(
-                text = "Post-issue EPS, P/E, and RoNW multiples will update after price-band & RHP ratio verification.",
+                text = stringResource(R.string.financial_details_unavailable),
                 style = MaterialTheme.typography.bodyMedium,
                 color = marketColors.mutedText,
+                modifier = Modifier.testTag("valuation_ratios_empty_text"),
             )
         }
         return
@@ -1941,7 +1980,10 @@ internal fun ValuationRatiosCard(ipo: IpoEntity) {
         "Implied M-Cap" to formatCrores(v.marketCapCr),
     )
 
-    SectionCard(title = "Key Valuation Ratios") {
+    SectionCard(
+        title = "Key Valuation Ratios",
+        modifier = Modifier.testTag("valuation_ratios_card"),
+    ) {
         items.chunked(2).forEachIndexed { rowIdx, pair ->
             Row(
                 modifier = Modifier

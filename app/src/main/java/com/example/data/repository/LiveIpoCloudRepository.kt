@@ -6,6 +6,7 @@ import com.example.R
 import com.example.data.firebase.OperationType
 import com.example.data.firebase.handleFirestoreError
 import com.example.data.local.IpoSeedData
+import com.example.data.model.AnchorInvestor
 import com.example.data.model.BoardType
 import com.example.data.model.DaySubscription
 import com.example.data.model.IpoEntity
@@ -201,7 +202,7 @@ class LiveIpoCloudRepository(
 
             rawIpos.forEachIndexed { index, rawItem ->
                 val map = rawItem as? Map<*, *> ?: return@forEachIndexed
-                val entity = mapSingleIpoItem(
+                val entity = parseBundleItem(
                     item = map,
                     index = index,
                     updatedAgoLabel = updatedAgoLabel,
@@ -222,11 +223,11 @@ class LiveIpoCloudRepository(
             )
         }
 
-        private fun mapSingleIpoItem(
+        fun parseBundleItem(
             item: Map<*, *>,
-            index: Int,
-            updatedAgoLabel: String,
-            fallbackSources: List<String>,
+            index: Int = 0,
+            updatedAgoLabel: String = "Last updated recently",
+            fallbackSources: List<String> = emptyList(),
         ): IpoEntity? {
             val id = asCleanString(item["id"])
             val companyName = asCleanString(item["companyName"])
@@ -292,6 +293,18 @@ class LiveIpoCloudRepository(
 
             val overview = parseBusinessOverview(item["businessOverview"])
             val objectsOfIssue = parseObjectsOfIssue(item["objectsOfIssue"])
+            val anchorInvestors = parseAnchorInvestors(item["anchorInvestors"])
+            val anchorCount = if (anchorInvestors.isEmpty()) {
+                0
+            } else {
+                asSafeInt(item["anchorCount"]).takeIf { it > 0 } ?: anchorInvestors.size
+            }
+            val anchorTotalCr = if (anchorInvestors.isEmpty()) {
+                0.0
+            } else {
+                asSafeDouble(item["anchorTotalCr"]).takeIf { it > 0.0 }
+                    ?: anchorInvestors.sumOf { (it.amountCr ?: 0.0).coerceAtLeast(0.0) }
+            }
 
             return IpoEntity(
                 id = id,
@@ -352,6 +365,9 @@ class LiveIpoCloudRepository(
                 prospectusUrl = asCleanString(item["prospectusUrl"]),
                 documentsSource = asCleanString(item["documentsSource"]),
                 documentsUpdatedAtMs = asSafeLong(item["documentsUpdatedAtMs"]),
+                anchorInvestors = anchorInvestors,
+                anchorCount = anchorCount,
+                anchorTotalCr = anchorTotalCr,
             )
         }
 
@@ -575,6 +591,47 @@ class LiveIpoCloudRepository(
                 is String -> value.trim().toLongOrNull() ?: 0L
                 else -> 0L
             }
+        }
+
+        fun parseAnchorInvestors(raw: Any?): List<AnchorInvestor> {
+            val list = raw as? List<*> ?: return emptyList()
+            return list.mapNotNull { entry ->
+                val map = entry as? Map<*, *> ?: return@mapNotNull null
+                val name = asCleanString(map["name"])
+                if (name.isBlank()) return@mapNotNull null
+                AnchorInvestor(
+                    name = name,
+                    sharesAllotted = asNullableLong(map["sharesAllotted"]),
+                    amountCr = asNullableDouble(map["amountCr"]),
+                    pctAllocated = asNullableDouble(map["pctAllocated"]),
+                    pctOfIssue = asNullableDouble(map["pctOfIssue"]),
+                )
+            }
+        }
+
+        private fun asNullableLong(value: Any?): Long? {
+            val parsed = when (value) {
+                is Long -> value
+                is Int -> value.toLong()
+                is Double -> if (value.isFinite()) value.toLong() else null
+                is Float -> if (value.isFinite()) value.toLong() else null
+                is Number -> value.toLong()
+                is String -> value.trim().replace(",", "").toDoubleOrNull()
+                    ?.takeIf { it.isFinite() }?.toLong()
+                else -> null
+            }
+            return parsed?.takeIf { it >= 0L }
+        }
+
+        private fun asNullableDouble(value: Any?): Double? {
+            val parsed = when (value) {
+                is Double -> value
+                is Float -> value.toDouble()
+                is Number -> value.toDouble()
+                is String -> value.trim().replace(",", "").toDoubleOrNull()
+                else -> null
+            }
+            return parsed?.takeIf { it.isFinite() && it >= 0.0 }
         }
 
         private fun asSafeDouble(value: Any?): Double {

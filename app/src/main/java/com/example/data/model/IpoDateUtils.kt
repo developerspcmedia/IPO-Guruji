@@ -432,6 +432,124 @@ object IpoDateUtils {
         return status == IpoStatus.CLOSED
     }
 
+    private const val ALLOTMENT_CUTOFF_HOUR_IST: Int = 10
+
+    private fun isAtOrAfterAllotmentCutoffIst(referenceTimeMs: Long): Boolean {
+        val todayStartMs = startOfDayMs(referenceTimeMs)
+        return referenceTimeMs >= todayStartMs + (ALLOTMENT_CUTOFF_HOUR_IST * ONE_HOUR_MS)
+    }
+
+    /**
+     * Validates that a registrar URL is a non-blank `https://` URL with a valid host.
+     */
+    fun isValidHttpsRegistrarUrl(url: String): Boolean {
+        val trimmed = url.trim()
+        if (trimmed.isBlank()) return false
+        return runCatching {
+            val uri = java.net.URI(trimmed)
+            uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Returns true when the IPO's allotment date has arrived in IST:
+     * - `allotmentDate` is strictly before today (IST), OR
+     * - `allotmentDate` is today (IST) and the current time is 10:00 IST or later.
+     * Returns false when `allotmentDate` is blank, TBA, or unparseable.
+     */
+    fun isAllotmentDateArrived(
+        allotmentDate: String,
+        referenceTimeMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        val allotMs = parseFlexibleDateMs(allotmentDate, referenceTimeMs) ?: return false
+        val today = startOfDayMs(referenceTimeMs)
+        return allotMs < today || (allotMs == today && isAtOrAfterAllotmentCutoffIst(referenceTimeMs))
+    }
+
+    /**
+     * Single rule controlling Check Allotment visibility across the app (inline registrar button,
+     * floating action button, and Allotment Alerts tab).
+     *
+     * Returns true ONLY when ALL are true:
+     * - `allotmentDate` has arrived in IST (today > allotmentDate, or today == allotmentDate at >= 10:00 IST)
+     * - the IPO is NOT LISTED
+     * - `registrarUrl` is a valid `https://` URL
+     */
+    fun isAllotmentCheckAvailable(
+        allotmentDate: String,
+        listingDate: String,
+        closeDate: String,
+        status: IpoStatus,
+        registrarUrl: String,
+        referenceTimeMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        if (!isValidHttpsRegistrarUrl(registrarUrl)) return false
+        if (isListingDateArrived(
+                listingDate = listingDate,
+                closeDate = closeDate,
+                status = status,
+                referenceTimeMs = referenceTimeMs,
+            )
+        ) {
+            return false
+        }
+        return isAllotmentDateArrived(
+            allotmentDate = allotmentDate,
+            referenceTimeMs = referenceTimeMs,
+        )
+    }
+
+    fun isAllotmentCheckAvailable(
+        ipo: IpoEntity,
+        referenceTimeMs: Long = System.currentTimeMillis(),
+    ): Boolean = isAllotmentCheckAvailable(
+        allotmentDate = ipo.allotmentDate,
+        listingDate = ipo.listingDate,
+        closeDate = ipo.closeDate,
+        status = ipo.status,
+        registrarUrl = ipo.registrarUrl,
+        referenceTimeMs = referenceTimeMs,
+    )
+
+    /**
+     * Returns the display `allotmentDate` when the IPO is NOT listed and BEFORE allotment opens
+     * (so UI can show "Allotment status opens on {allotmentDate}."), or `null` when already listed,
+     * allotment has already arrived, or `allotmentDate` is missing/unparseable.
+     */
+    fun preAllotmentDisplayDate(
+        allotmentDate: String,
+        listingDate: String,
+        closeDate: String,
+        status: IpoStatus,
+        referenceTimeMs: Long = System.currentTimeMillis(),
+    ): String? {
+        if (isListingDateArrived(
+                listingDate = listingDate,
+                closeDate = closeDate,
+                status = status,
+                referenceTimeMs = referenceTimeMs,
+            )
+        ) {
+            return null
+        }
+        val trimmed = allotmentDate.trim()
+        if (trimmed.isBlank()) return null
+        if (parseFlexibleDateMs(trimmed, referenceTimeMs) == null) return null
+        if (isAllotmentDateArrived(trimmed, referenceTimeMs)) return null
+        return trimmed
+    }
+
+    fun preAllotmentDisplayDate(
+        ipo: IpoEntity,
+        referenceTimeMs: Long = System.currentTimeMillis(),
+    ): String? = preAllotmentDisplayDate(
+        allotmentDate = ipo.allotmentDate,
+        listingDate = ipo.listingDate,
+        closeDate = ipo.closeDate,
+        status = ipo.status,
+        referenceTimeMs = referenceTimeMs,
+    )
+
     /**
      * Group rank for Current IPO ordering:
      * - 0 ([CURRENT_RANK_ALLOTMENT]): Allotment phase (closed, awaiting listing before 10:00 AM IST on listing day)

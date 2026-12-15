@@ -32,7 +32,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Locale
 import java.util.TimeZone
 
 @RunWith(RobolectricTestRunner::class)
@@ -261,9 +263,15 @@ class ReleaseFixesVerificationTest {
             v9Db.close()
         }
 
-        // 2. Open with Room at latest version (11) using MIGRATION_9_10 -> MIGRATION_10_11
+        // 2. Open with Room at latest version (14) using MIGRATION_9_10 -> MIGRATION_13_14
         val migratedDb = Room.databaseBuilder(context, IpoDatabase::class.java, dbName)
-            .addMigrations(IpoDatabase.MIGRATION_9_10, IpoDatabase.MIGRATION_10_11)
+            .addMigrations(
+                IpoDatabase.MIGRATION_9_10,
+                IpoDatabase.MIGRATION_10_11,
+                IpoDatabase.MIGRATION_11_12,
+                IpoDatabase.MIGRATION_12_13,
+                IpoDatabase.MIGRATION_13_14,
+            )
             .allowMainThreadQueries()
             .build()
         try {
@@ -337,13 +345,19 @@ class ReleaseFixesVerificationTest {
 
     @Test
     fun ipoCard_showsAwaitingDataWhenSubscriptionUnknown_andMultipleWhenKnown() {
+        val ist = TimeZone.getTimeZone("Asia/Kolkata")
+        val formatter = SimpleDateFormat("dd MMM yyyy", Locale.US).apply { timeZone = ist }
+        fun relativeIstDate(offsetDays: Int): String = Calendar.getInstance(ist).apply {
+            add(Calendar.DAY_OF_MONTH, offsetDays)
+        }.let { formatter.format(it.time) }
+
         val unknownSubLiveIpo = IpoSeedData.createInitialCatalog().first().copy(
             id = "sub-unknown",
             status = IpoStatus.LIVE,
-            openDate = "28 Nov 2026",
-            closeDate = "05 Dec 2026",
-            allotmentDate = "08 Dec 2026",
-            listingDate = "10 Dec 2026",
+            openDate = relativeIstDate(-1),
+            closeDate = relativeIstDate(2),
+            allotmentDate = relativeIstDate(4),
+            listingDate = relativeIstDate(6),
             totalSubX = 0.0,
         )
 

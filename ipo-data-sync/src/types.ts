@@ -36,11 +36,30 @@ export interface DailySubscriptionEntry {
   totalX: number;
 }
 
+export interface AnchorInvestorEntry {
+  name: string;
+  sharesAllotted: number | null;
+  amountCr: number | null;
+  pctAllocated: number | null;
+  pctOfIssue: number | null;
+}
+
 export type BoardTypeConfidence = "explicit" | "badge" | "min_app" | "weak_hint";
 
-export type IpoStatus = "LIVE" | "PRE_APPLY" | "UPCOMING" | "CLOSED";
+export type IpoStatus = "LIVE" | "PRE_APPLY" | "UPCOMING" | "CLOSED" | "LISTED";
 
 export type RunMode = "all" | "catalog" | "subscription";
+
+export interface ListedLiteIpoItem {
+  id: string;
+  companyName: string;
+  boardType: BoardType;
+  status: "LISTED";
+  listingDate: string;
+  priceHigh: number;
+  listingPrice?: number;
+  sources: string[];
+}
 
 export interface IpoBundleItem {
   id: string;
@@ -66,6 +85,10 @@ export interface IpoBundleItem {
   niiSubX: number | null;
   retailSubX: number | null;
   employeeSubX: number | null;
+  empSubX?: number | null;
+  empShares?: number | null;
+  empLots?: number | null;
+  empPctOfTotal?: number | null;
   totalSubX: number | null;
   subUpdatedAtMs: number | null;
   subTotalSource?: string;
@@ -82,6 +105,9 @@ export interface IpoBundleItem {
   investorgainId?: string;
   subscriptionPagePath?: string;
   dailySubscriptions?: DailySubscriptionEntry[];
+  anchorInvestors?: AnchorInvestorEntry[];
+  anchorTotalCr?: number;
+  anchorCount?: number;
   lastSeenAtMs?: number;
   priceBandIncomplete?: boolean;
   drhpUrl?: string;
@@ -299,6 +325,12 @@ export interface RawSubscriptionRecord {
   niiSubX?: number;
   retailSubX?: number;
   employeeSubX?: number;
+  empSubX?: number | null;
+  empShares?: number | null;
+  empLots?: number | null;
+  empPctOfTotal?: number | null;
+  /** True when InvestorGain detail page was fetched for EMP and no EMP row/card was found. */
+  empNotFound?: boolean;
   totalSubX?: number;
   qibBid?: number;
   niiBid?: number;
@@ -311,6 +343,7 @@ export interface RawSubscriptionRecord {
   subUpdatedAtMs: number;
   /** True when subUpdatedAtMs was parsed from the source itself (not defaulted to run time). */
   hasExplicitTimestamp?: boolean;
+  anchorInvestors?: AnchorInvestorEntry[];
 }
 
 export interface LiveNseSymbolTarget {
@@ -326,6 +359,9 @@ export interface InvestorGainDailyTarget {
   companyName: string;
   boardType: BoardType;
   smeExchange?: SmeExchange;
+  needDaily?: boolean;
+  needEmp?: boolean;
+  needAnchor?: boolean;
 }
 
 export interface SubscriptionInconsistencyNotice {
@@ -482,6 +518,7 @@ export interface SubscriptionDebugRow {
   normalizedKey: string;
   boardType: BoardType;
   investorgainId?: string;
+  subscriptionPagePath?: string;
   rawCells: string[];
   parsed: {
     totalSubX?: number;
