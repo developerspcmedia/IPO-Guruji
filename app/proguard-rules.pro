@@ -28,14 +28,6 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 
--keep,includedescriptorclasses class com.example.data.preferences.GmpWatchRule$$serializer { *; }
--keepclassmembers class com.example.data.preferences.GmpWatchRule {
-    *** Companion;
-}
--keepclasseswithmembers class com.example.data.preferences.GmpWatchRule {
-    kotlinx.serialization.KSerializer serializer(...);
-}
-
 # Navigation Compose type-safe @Serializable routes require their route class & serializer kept
 -keep,includedescriptorclasses @kotlinx.serialization.Serializable class com.example.ui.navigation.** { *; }
 -keep,includedescriptorclasses class com.example.ui.navigation.**$$serializer { *; }

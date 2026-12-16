@@ -925,11 +925,66 @@ class ExampleRobolectricTest {
         assertEquals(15_000L, AdMobManager.computeBannerRetryDelayMs(3))
         assertEquals(30_000L, AdMobManager.computeBannerRetryDelayMs(4))
 
-        assertFalse(AdMobManager.shouldShowInterstitialForOpen(detailOpenCount = 1, lastShownOpenCount = 0, lastShownTimeMs = 0L, nowMs = 100_000L))
-        assertTrue(AdMobManager.shouldShowInterstitialForOpen(detailOpenCount = 2, lastShownOpenCount = 0, lastShownTimeMs = 0L, nowMs = 100_000L))
-        assertFalse(AdMobManager.shouldShowInterstitialForOpen(detailOpenCount = 3, lastShownOpenCount = 2, lastShownTimeMs = 100_000L, nowMs = 120_000L))
-        assertFalse(AdMobManager.shouldShowInterstitialForOpen(detailOpenCount = 4, lastShownOpenCount = 2, lastShownTimeMs = 100_000L, nowMs = 120_000L))
-        assertTrue(AdMobManager.shouldShowInterstitialForOpen(detailOpenCount = 4, lastShownOpenCount = 2, lastShownTimeMs = 100_000L, nowMs = 150_000L))
+        assertFalse(
+            AdMobManager.shouldShowInterstitialForOpen(
+                detailOpenCount = 1,
+                lastShownOpenCount = 0,
+                lastShownTimeMs = 0L,
+                nowMs = 200_000L,
+                lastFullScreenShownMs = 0L,
+                sessionInterstitialCount = 0,
+                splashCompletedMs = 10_000L,
+                firstBoardShown = true,
+            ),
+        )
+        assertTrue(
+            AdMobManager.shouldShowInterstitialForOpen(
+                detailOpenCount = 2,
+                lastShownOpenCount = 0,
+                lastShownTimeMs = 0L,
+                nowMs = 200_000L,
+                lastFullScreenShownMs = 0L,
+                sessionInterstitialCount = 0,
+                splashCompletedMs = 10_000L,
+                firstBoardShown = true,
+            ),
+        )
+        assertFalse(
+            AdMobManager.shouldShowInterstitialForOpen(
+                detailOpenCount = 3,
+                lastShownOpenCount = 2,
+                lastShownTimeMs = 200_000L,
+                nowMs = 400_000L,
+                lastFullScreenShownMs = 200_000L,
+                sessionInterstitialCount = 1,
+                splashCompletedMs = 10_000L,
+                firstBoardShown = true,
+            ),
+        )
+        assertFalse(
+            AdMobManager.shouldShowInterstitialForOpen(
+                detailOpenCount = 4,
+                lastShownOpenCount = 2,
+                lastShownTimeMs = 200_000L,
+                nowMs = 260_000L,
+                lastFullScreenShownMs = 200_000L,
+                sessionInterstitialCount = 1,
+                splashCompletedMs = 10_000L,
+                firstBoardShown = true,
+            ),
+        )
+        assertTrue(
+            AdMobManager.shouldShowInterstitialForOpen(
+                detailOpenCount = 4,
+                lastShownOpenCount = 2,
+                lastShownTimeMs = 200_000L,
+                nowMs = 380_000L,
+                lastFullScreenShownMs = 200_000L,
+                sessionInterstitialCount = 1,
+                splashCompletedMs = 10_000L,
+                firstBoardShown = true,
+            ),
+        )
     }
 
     @Test

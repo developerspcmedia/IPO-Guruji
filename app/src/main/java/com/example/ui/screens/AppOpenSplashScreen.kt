@@ -79,6 +79,7 @@ fun AppOpenSplashScreen(
     fun completeOnce() {
         if (!hasCompleted) {
             hasCompleted = true
+            AdMobManager.markSplashCompleted()
             onFinished()
         }
     }

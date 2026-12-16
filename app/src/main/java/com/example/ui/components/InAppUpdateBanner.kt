@@ -86,7 +86,7 @@ fun InAppUpdateBanner(
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 6.dp)
                 .testTag("in_app_update_banner"),
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(14.dp),
             color = glass.cardFill,
             border = BorderStroke(1.dp, accentColor.copy(alpha = 0.40f)),
             shadowElevation = if (glass.isDark || glass.isGlass) 0.dp else 2.dp,
@@ -94,17 +94,17 @@ fun InAppUpdateBanner(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(32.dp)
                             .clip(CircleShape)
                             .background(accentContainer),
                         contentAlignment = Alignment.Center,
@@ -117,13 +117,13 @@ fun InAppUpdateBanner(
                             },
                             contentDescription = null,
                             tint = accentColor,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                     }
 
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalArrangement = Arrangement.spacedBy(1.dp),
                     ) {
                         val titleText = when (state.phase) {
                             InAppUpdatePhase.AVAILABLE -> stringResource(R.string.in_app_update_available_title)
@@ -165,7 +165,7 @@ fun InAppUpdateBanner(
                                 fontFamily = InterSans,
                             ),
                             color = marketColors.mutedText,
-                            maxLines = 2,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }

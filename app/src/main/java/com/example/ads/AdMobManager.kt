@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.os.Build
+import android.util.Log
 import android.view.ViewGroup
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -77,12 +78,16 @@ enum class NativeAdPlacement {
 }
 
 object AdMobManager {
-    private const val MIN_INTERSTITIAL_INTERVAL_MS = 45_000L
+    private const val TAG = "AdMobManager"
+    internal const val MIN_FULL_SCREEN_AD_GAP_MS = 180_000L // 3 minutes common gap across App Open & Interstitial
+    internal const val MIN_INTERSTITIAL_INTERVAL_MS = 45_000L
     private const val MAX_INTERSTITIAL_AUTO_RETRIES = 5
     private const val MAX_APP_OPEN_AUTO_RETRIES = 4
     internal const val MAX_BANNER_AUTO_RETRIES = 4
     private const val APP_OPEN_EXPIRY_MS = 4L * 60L * 60L * 1000L // 4 hours per AdMob guidance
-    private const val MIN_APP_OPEN_RESUME_INTERVAL_MS = 90_000L
+    internal const val MIN_APP_OPEN_RESUME_INTERVAL_MS = 90_000L
+    internal const val MIN_INTERSTITIAL_POST_SPLASH_DELAY_MS = 120_000L // 2 minutes after App Open splash
+    internal const val MAX_INTERSTITIALS_PER_SESSION = 2
 
     // Official Google AdMob Android demo/test unit IDs (used strictly in Debug builds to enable
     // safe verification on physical devices without risking invalid-traffic penalties).
@@ -100,6 +105,7 @@ object AdMobManager {
     private var interstitialRetryJob: Job? = null
     private var lastInterstitialShownOpenCount = 0
     private var lastInterstitialShownTimeMs = 0L
+    private var interstitialShownCountInSession = 0
 
     private var appOpenAd: AppOpenAd? = null
     private var appOpenLoadedAtMs: Long = 0L
@@ -107,6 +113,10 @@ object AdMobManager {
     private var appOpenFailureCount = 0
     private var appOpenRetryJob: Job? = null
     private var lastAppOpenShownTimeMs: Long = 0L
+    private var lastFullScreenAdShownMs: Long = 0L
+    private var splashCompletedAtMs: Long = 0L
+    private var hasFirstBoardShown: Boolean = false
+    private var sessionDetailOpenCount: Int = 0
     private var isShowingFullScreenAd = false
 
     private val _sdkInitialized = MutableStateFlow(false)
@@ -260,17 +270,111 @@ object AdMobManager {
         return (nowMs - loadedAtMs) in 0L until APP_OPEN_EXPIRY_MS
     }
 
-    internal fun shouldShowInterstitialForOpen(
+    fun markSplashCompleted(nowMs: Long = System.currentTimeMillis()) {
+        if (splashCompletedAtMs == 0L) {
+            splashCompletedAtMs = nowMs
+        }
+    }
+
+    fun markFirstBoardShown() {
+        hasFirstBoardShown = true
+    }
+
+    fun recordSessionDetailOpen(): Int {
+        sessionDetailOpenCount += 1
+        return sessionDetailOpenCount
+    }
+
+    internal fun recordAppOpenShown(nowMs: Long = System.currentTimeMillis()) {
+        lastAppOpenShownTimeMs = nowMs
+        lastFullScreenAdShownMs = nowMs
+    }
+
+    internal fun recordInterstitialShown(
         detailOpenCount: Int,
-        lastShownOpenCount: Int,
-        lastShownTimeMs: Long,
+        nowMs: Long = System.currentTimeMillis(),
+    ) {
+        lastInterstitialShownOpenCount = detailOpenCount
+        lastInterstitialShownTimeMs = nowMs
+        lastFullScreenAdShownMs = nowMs
+        interstitialShownCountInSession += 1
+    }
+
+    internal fun resetFullScreenAdStateForTest() {
+        lastInterstitialShownOpenCount = 0
+        lastInterstitialShownTimeMs = 0L
+        interstitialShownCountInSession = 0
+        lastAppOpenShownTimeMs = 0L
+        lastFullScreenAdShownMs = 0L
+        splashCompletedAtMs = 0L
+        hasFirstBoardShown = false
+        sessionDetailOpenCount = 0
+        isShowingFullScreenAd = false
+    }
+
+    /**
+     * Single shared full-screen ad gap check used by both App Open and Interstitial ads.
+     * Enforces the 180-second common cooldown since any full-screen ad as well as the
+     * ad-type-specific minimum interval (90s for App Open resume, 45s for Interstitial).
+     */
+    internal fun isFullScreenAdGapSatisfied(
+        lastFullScreenAdShownMs: Long,
+        lastSpecificAdShownMs: Long,
+        minSpecificIntervalMs: Long,
         nowMs: Long = System.currentTimeMillis(),
     ): Boolean {
+        if (lastFullScreenAdShownMs > 0L && (nowMs - lastFullScreenAdShownMs) < MIN_FULL_SCREEN_AD_GAP_MS) {
+            return false
+        }
+        if (lastSpecificAdShownMs > 0L && (nowMs - lastSpecificAdShownMs) < minSpecificIntervalMs) {
+            return false
+        }
+        return true
+    }
+
+    internal fun canShowAppOpenAd(
+        lastFullScreenShownMs: Long = lastFullScreenAdShownMs,
+        lastAppOpenShownMs: Long = lastAppOpenShownTimeMs,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        return isFullScreenAdGapSatisfied(
+            lastFullScreenAdShownMs = lastFullScreenShownMs,
+            lastSpecificAdShownMs = lastAppOpenShownMs,
+            minSpecificIntervalMs = MIN_APP_OPEN_RESUME_INTERVAL_MS,
+            nowMs = nowMs,
+        )
+    }
+
+    internal fun shouldShowInterstitialForOpen(
+        detailOpenCount: Int,
+        lastShownOpenCount: Int = lastInterstitialShownOpenCount,
+        lastShownTimeMs: Long = lastInterstitialShownTimeMs,
+        nowMs: Long = System.currentTimeMillis(),
+        lastFullScreenShownMs: Long = maxOf(lastFullScreenAdShownMs, lastShownTimeMs),
+        sessionInterstitialCount: Int = interstitialShownCountInSession,
+        splashCompletedMs: Long = splashCompletedAtMs,
+        firstBoardShown: Boolean = hasFirstBoardShown,
+    ): Boolean {
         if (detailOpenCount < 2) return false
+        if (!firstBoardShown) return false
+        if (splashCompletedMs > 0L && (nowMs - splashCompletedMs) < MIN_INTERSTITIAL_POST_SPLASH_DELAY_MS) {
+            return false
+        }
+        if (sessionInterstitialCount >= MAX_INTERSTITIALS_PER_SESSION) {
+            Log.i(TAG, "interstitialSessionCapReached count=$sessionInterstitialCount max=$MAX_INTERSTITIALS_PER_SESSION")
+            return false
+        }
+        if (!isFullScreenAdGapSatisfied(
+                lastFullScreenAdShownMs = lastFullScreenShownMs,
+                lastSpecificAdShownMs = lastShownTimeMs,
+                minSpecificIntervalMs = MIN_INTERSTITIAL_INTERVAL_MS,
+                nowMs = nowMs,
+            )
+        ) {
+            return false
+        }
         if (lastShownOpenCount == 0) return true
-        val enoughOpens = (detailOpenCount - lastShownOpenCount) >= 2
-        val enoughTime = (nowMs - lastShownTimeMs) >= MIN_INTERSTITIAL_INTERVAL_MS
-        return enoughOpens && enoughTime
+        return (detailOpenCount - lastShownOpenCount) >= 2
     }
 
     internal fun reportBannerLoaded() {
@@ -365,14 +469,16 @@ object AdMobManager {
             onFinished()
             return false
         }
-        if (isShowingFullScreenAd) {
+        val nowMs = System.currentTimeMillis()
+        if (isShowingFullScreenAd || !canShowAppOpenAd(nowMs = nowMs)) {
+            if (appOpenAd == null) preloadAppOpenAd(context)
             onFinished()
             return false
         }
         val activity = context.findActivity()
         val ad = appOpenAd
-        if (activity == null || ad == null || !isAppOpenAdFresh(appOpenLoadedAtMs)) {
-            if (ad != null && !isAppOpenAdFresh(appOpenLoadedAtMs)) {
+        if (activity == null || ad == null || !isAppOpenAdFresh(appOpenLoadedAtMs, nowMs)) {
+            if (ad != null && !isAppOpenAdFresh(appOpenLoadedAtMs, nowMs)) {
                 appOpenAd = null
                 _appOpenReady.value = false
             }
@@ -381,8 +487,10 @@ object AdMobManager {
             return false
         }
 
+        val previousAppOpenShownMs = lastAppOpenShownTimeMs
+        val previousFullScreenShownMs = lastFullScreenAdShownMs
         isShowingFullScreenAd = true
-        lastAppOpenShownTimeMs = System.currentTimeMillis()
+        recordAppOpenShown(nowMs)
         var impressionRecorded = false
         fun recordImpressionOnce() {
             if (!impressionRecorded) {
@@ -422,6 +530,8 @@ object AdMobManager {
         runCatching {
             ad.show(activity)
         }.onFailure {
+            lastAppOpenShownTimeMs = previousAppOpenShownMs
+            lastFullScreenAdShownMs = previousFullScreenShownMs
             finishOnce()
             return false
         }
@@ -435,7 +545,7 @@ object AdMobManager {
         if (!ConsentManager.canRequestAds.value) return
         val nowMs = System.currentTimeMillis()
         if (isShowingFullScreenAd) return
-        if (lastAppOpenShownTimeMs > 0L && (nowMs - lastAppOpenShownTimeMs) < MIN_APP_OPEN_RESUME_INTERVAL_MS) {
+        if (!canShowAppOpenAd(nowMs = nowMs)) {
             if (appOpenAd == null) preloadAppOpenAd(context)
             return
         }
@@ -512,9 +622,13 @@ object AdMobManager {
                 lastShownOpenCount = lastInterstitialShownOpenCount,
                 lastShownTimeMs = lastInterstitialShownTimeMs,
                 nowMs = nowMs,
+                lastFullScreenShownMs = lastFullScreenAdShownMs,
+                sessionInterstitialCount = interstitialShownCountInSession,
+                splashCompletedMs = splashCompletedAtMs,
+                firstBoardShown = hasFirstBoardShown,
             )
         ) {
-            if (interstitialAd == null) {
+            if (interstitialAd == null && interstitialShownCountInSession < MAX_INTERSTITIALS_PER_SESSION) {
                 preloadInterstitial(context)
             }
             return
@@ -527,6 +641,10 @@ object AdMobManager {
             return
         }
 
+        val previousOpenCount = lastInterstitialShownOpenCount
+        val previousInterstitialTimeMs = lastInterstitialShownTimeMs
+        val previousFullScreenTimeMs = lastFullScreenAdShownMs
+        val previousSessionCount = interstitialShownCountInSession
         isShowingFullScreenAd = true
         var impressionRecorded = false
         fun recordImpressionOnce() {
@@ -536,8 +654,7 @@ object AdMobManager {
             }
         }
 
-        lastInterstitialShownOpenCount = detailOpenCount
-        lastInterstitialShownTimeMs = nowMs
+        recordInterstitialShown(detailOpenCount = detailOpenCount, nowMs = nowMs)
         ad.fullScreenContentCallback = object : FullScreenContentCallback() {
             override fun onAdShowedFullScreenContent() {
                 recordImpressionOnce()
@@ -551,19 +668,27 @@ object AdMobManager {
                 isShowingFullScreenAd = false
                 interstitialAd = null
                 _interstitialReady.value = false
-                preloadInterstitial(context)
+                if (interstitialShownCountInSession < MAX_INTERSTITIALS_PER_SESSION) {
+                    preloadInterstitial(context)
+                }
             }
 
             override fun onAdFailedToShowFullScreenContent(error: AdError) {
                 isShowingFullScreenAd = false
                 interstitialAd = null
                 _interstitialReady.value = false
-                preloadInterstitial(context)
+                if (interstitialShownCountInSession < MAX_INTERSTITIALS_PER_SESSION) {
+                    preloadInterstitial(context)
+                }
             }
         }
         runCatching {
             ad.show(activity)
         }.onFailure {
+            lastInterstitialShownOpenCount = previousOpenCount
+            lastInterstitialShownTimeMs = previousInterstitialTimeMs
+            lastFullScreenAdShownMs = previousFullScreenTimeMs
+            interstitialShownCountInSession = previousSessionCount
             isShowingFullScreenAd = false
             interstitialAd = null
             _interstitialReady.value = false

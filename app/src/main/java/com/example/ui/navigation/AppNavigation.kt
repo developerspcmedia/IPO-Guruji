@@ -680,10 +680,11 @@ fun AppNavigation(
     fun openIpoDetail(ipoId: String) {
         navController.navigate(IpoDetailRoute(ipoId))
         scope.launch {
-            val openCount = boardViewModel.recordDetailOpenAndGetCount()
+            boardViewModel.recordDetailOpenAndGetCount()
+            val sessionOpenCount = AdMobManager.recordSessionDetailOpen()
             AdMobManager.maybeShowInterstitial(
                 context = context,
-                detailOpenCount = openCount,
+                detailOpenCount = sessionOpenCount,
                 onImpression = { boardViewModel.recordAdImpression() },
             )
         }
@@ -873,8 +874,18 @@ fun AppNavigation(
                     bottomBar = {
                         if (!useNavigationRail && !hideChromeBars) {
                         Column(
-                            modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .windowInsetsPadding(WindowInsets.navigationBars)
+                                .testTag("bottom_chrome_stack"),
                         ) {
+                            InAppUpdateBanner(
+                                state = inAppUpdateState,
+                                onDownloadClick = onStartAppUpdate,
+                                onInstallClick = onCompleteAppUpdate,
+                                onOpenPlayStoreClick = onOpenPlayStoreUpdate,
+                                onDismissClick = onDismissAppUpdate,
+                            )
                             AdBannerSlot(
                                 onAdImpression = { boardViewModel.recordAdImpression() },
                             )
@@ -882,7 +893,9 @@ fun AppNavigation(
                                 color = glass.dockFill,
                                 contentColor = MaterialTheme.colorScheme.onSurface,
                                 tonalElevation = 0.dp,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("bottom_navigation_bar"),
                             ) {
                                 Column(modifier = Modifier.fillMaxWidth()) {
                                     HorizontalDivider(
@@ -1049,15 +1062,6 @@ fun AppNavigation(
                             },
                         ),
                 ) {
-                    if (!isDetailScreen && !isUsDetailScreen) {
-                        InAppUpdateBanner(
-                            state = inAppUpdateState,
-                            onDownloadClick = onStartAppUpdate,
-                            onInstallClick = onCompleteAppUpdate,
-                            onOpenPlayStoreClick = onOpenPlayStoreUpdate,
-                            onDismissClick = onDismissAppUpdate,
-                        )
-                    }
                     Box(modifier = Modifier.weight(1f)) {
                         NavHost(
                             navController = navController,
@@ -1075,6 +1079,11 @@ fun AppNavigation(
                                 }
                                 LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
                                     boardViewModel.onBoardHidden()
+                                }
+                                LaunchedEffect(uiState.isLoading) {
+                                    if (!uiState.isLoading) {
+                                        AdMobManager.markFirstBoardShown()
+                                    }
                                 }
 
                                 IpoBoardScreen(
@@ -1583,11 +1592,25 @@ fun AppNavigation(
                         }
                     }
 
-                    if (useNavigationRail && !hideChromeBars && canRequestAds) {
-                        Box(modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)) {
-                            AdBannerSlot(
-                                onAdImpression = { boardViewModel.recordAdImpression() },
+                    if (useNavigationRail && !hideChromeBars) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .windowInsetsPadding(WindowInsets.navigationBars)
+                                .testTag("bottom_chrome_stack"),
+                        ) {
+                            InAppUpdateBanner(
+                                state = inAppUpdateState,
+                                onDownloadClick = onStartAppUpdate,
+                                onInstallClick = onCompleteAppUpdate,
+                                onOpenPlayStoreClick = onOpenPlayStoreUpdate,
+                                onDismissClick = onDismissAppUpdate,
                             )
+                            if (canRequestAds) {
+                                AdBannerSlot(
+                                    onAdImpression = { boardViewModel.recordAdImpression() },
+                                )
+                            }
                         }
                     } else if (useNavigationRail && showSecondaryPageBanner && canRequestAds) {
                         Box(modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)) {
