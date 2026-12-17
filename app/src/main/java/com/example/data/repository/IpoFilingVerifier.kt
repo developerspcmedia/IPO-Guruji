@@ -227,6 +227,8 @@ object IpoFilingVerifier {
         entity: IpoEntity,
         referenceTimeMs: Long = System.currentTimeMillis(),
     ): Boolean {
+        if (isAllotmentPhaseEligible(entity, referenceTimeMs)) return true
+
         val cleanName = entity.companyName.trim()
         if (cleanName.length < 3 || containsUnfiledOrRumoredMarkers(cleanName)) return false
         if (entity.lotSize <= 0) return false
@@ -310,12 +312,43 @@ object IpoFilingVerifier {
     }
 
     /**
+     * Eligibility rule for Current-tab Allotment Phase IPOs:
+     * - Status is [IpoStatus.CLOSED]
+     * - Listing date has not yet arrived ([IpoDateUtils.isListingDateArrived] == false)
+     * - Valid company name (3+ characters, valid non-placeholder, not rumored/unfiled/withdrawn/cancelled)
+     * - Valid confirmed `closeDate`
+     * Does NOT require lot size, issue size, or price band to be greater than 0.
+     */
+    fun isAllotmentPhaseEligible(
+        entity: IpoEntity,
+        referenceTimeMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        if (entity.status != IpoStatus.CLOSED) return false
+        val cleanName = entity.companyName.trim()
+        if (!isValidCompanyName(cleanName) ||
+            containsUnfiledOrRumoredMarkers(cleanName) ||
+            isHardRejectedStatus(cleanName)
+        ) {
+            return false
+        }
+        if (!isConfirmedDate(entity.closeDate, referenceTimeMs)) return false
+        return IpoDateUtils.isInAllotmentPhase(
+            closeDate = entity.closeDate,
+            listingDate = entity.listingDate,
+            status = entity.status,
+            referenceTimeMs = referenceTimeMs,
+        )
+    }
+
+    /**
      * Final display gate for persisted [IpoEntity] records:
      * - Upcoming tab IPOs: display ALL fetched/discovered upcoming IPOs with a valid company name
      *   (even when price band, lot size, issue size, or exact dates are TBA).
      * - Listed tab IPOs: require only a valid company name (3+ chars) and a parsable arrived listingDate
      *   via [isListedTabEligible].
-     * - Current tab IPOs: enforce strict confirmed filing details via [isVerifiedFiledEntity].
+     * - Current tab Allotment Phase IPOs ([IpoStatus.CLOSED] with listing date not arrived):
+     *   require only a valid company name and confirmed closeDate via [isAllotmentPhaseEligible].
+     * - Other Current tab IPOs (e.g. LIVE bidding): enforce strict confirmed filing details via [isVerifiedFiledEntity].
      */
     fun isDisplayableEntity(
         entity: IpoEntity,
@@ -337,7 +370,8 @@ object IpoFilingVerifier {
         if (bucket == IpoTimelineBucket.UPCOMING) {
             return isValidCompanyName(entity.companyName) && !isHardRejectedStatus(entity.companyName)
         }
-        return isVerifiedFiledEntity(entity, referenceTimeMs)
+        return isAllotmentPhaseEligible(entity, referenceTimeMs) ||
+            isVerifiedFiledEntity(entity, referenceTimeMs)
     }
 
     fun formatVerifiedSourcesLabel(providers: Set<String>): String {

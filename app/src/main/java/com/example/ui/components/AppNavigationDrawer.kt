@@ -1,8 +1,12 @@
 package com.example.ui.components
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,7 +52,6 @@ import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AdminPanelSettings
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Lock
@@ -68,13 +71,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -85,6 +99,7 @@ import com.example.BuildConfig
 import com.example.R
 import com.example.data.firebase.AdminAuthSession
 import com.example.data.model.InvestorCategory
+import com.example.ui.screens.openExternalUrl
 import com.example.ui.theme.LocalGlassStyle
 import com.example.ui.theme.LocalMarketColors
 
@@ -134,6 +149,7 @@ fun AppNavigationDrawerSheet(
     appVersionName: String = BuildConfig.VERSION_NAME,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val marketColors = LocalMarketColors.current
     val glass = LocalGlassStyle.current
     val badgeOrange = Color(0xFFFF5A26)
@@ -152,16 +168,17 @@ fun AppNavigationDrawerSheet(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.statusBars)
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = 20.dp),
+                .windowInsetsPadding(WindowInsets.navigationBars),
         ) {
-            // Top Profile / Brand Header mirroring reference drawer layout
-            DrawerBrandHeader(
-                liveIpoCount = liveIpoCount,
-                lastSyncedLabel = lastSyncedLabel,
-                onQuickSyncCatalog = onQuickSyncCatalog,
-            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 12.dp)
+                    .testTag("drawer_scrollable_menu_list"),
+            ) {
+            Spacer(modifier = Modifier.height(10.dp))
 
             // Unified Investor Profile Card (Admin Dashboard button is strictly invisible to guests & normal users)
             DrawerUserProfileCard(
@@ -338,17 +355,288 @@ fun AppNavigationDrawerSheet(
             )
             Spacer(modifier = Modifier.height(6.dp))
 
-            DrawerMenuRow(
-                icon = Icons.AutoMirrored.Outlined.ExitToApp,
-                label = "Exit App",
-                selected = false,
-                testTag = "drawer_item_exit_app",
-                onClick = { onSelectItem(DrawerMenuItemId.EXIT_APP) },
-            )
+                DrawerMenuRow(
+                    icon = Icons.AutoMirrored.Outlined.ExitToApp,
+                    label = "Exit App",
+                    selected = false,
+                    testTag = "drawer_item_exit_app",
+                    onClick = { onSelectItem(DrawerMenuItemId.EXIT_APP) },
+                )
+            }
 
-            DrawerVersionFooter(versionName = appVersionName)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, bottom = 10.dp)
+                    .testTag("drawer_fixed_footer"),
+            ) {
+                DrawerSocialRow(
+                    onSocialClick = { socialLink ->
+                        openDrawerSocialLink(context = context, link = socialLink)
+                    },
+                )
+                DrawerVersionFooter(versionName = appVersionName)
+            }
         }
     }
+}
+
+internal enum class DrawerSocialLink(
+    val contentDescription: String,
+    val url: String,
+    val testTag: String,
+    val preferPlayStoreApp: Boolean = false,
+) {
+    FACEBOOK(
+        contentDescription = "Facebook",
+        url = "https://www.facebook.com/developers.pcmedia",
+        testTag = "drawer_social_facebook",
+    ),
+    INSTAGRAM(
+        contentDescription = "Instagram",
+        url = "https://www.instagram.com/developers.pcmedia",
+        testTag = "drawer_social_instagram",
+    ),
+    PLAY_STORE(
+        contentDescription = "Play Store",
+        url = "https://play.google.com/store/apps/dev?id=8510856189020345692",
+        testTag = "drawer_social_play_store",
+        preferPlayStoreApp = true,
+    ),
+    WHATSAPP(
+        contentDescription = "WhatsApp channel",
+        url = "https://whatsapp.com/channel/0029Vb9ydpK59PwQMSexbb0g",
+        testTag = "drawer_social_whatsapp",
+    ),
+}
+
+private const val PLAY_STORE_PACKAGE_NAME = "com.android.vending"
+
+internal fun openDrawerSocialLink(
+    context: Context,
+    link: DrawerSocialLink,
+) {
+    if (link.preferPlayStoreApp) {
+        val playAppIntent = Intent(Intent.ACTION_VIEW, Uri.parse(link.url)).apply {
+            setPackage(PLAY_STORE_PACKAGE_NAME)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val openedPlayApp = runCatching {
+            context.startActivity(playAppIntent)
+            true
+        }.getOrDefault(false)
+        if (openedPlayApp) return
+    }
+    openExternalUrl(context, link.url)
+}
+
+@Composable
+private fun DrawerSocialRow(
+    onSocialClick: (DrawerSocialLink) -> Unit,
+) {
+    val marketColors = LocalMarketColors.current
+    val glass = LocalGlassStyle.current
+    val ringColor = if (glass.isDark) Color(0xFF0B0E16) else Color(0xFF1A202E)
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(0.8.dp, marketColors.border.copy(alpha = 0.85f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp)
+            .testTag("drawer_social_row"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DrawerSocialLink.entries.forEach { link ->
+                DrawerSocialIconButton(
+                    link = link,
+                    ringColor = ringColor,
+                    onClick = { onSocialClick(link) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DrawerSocialIconButton(
+    link: DrawerSocialLink,
+    ringColor: Color,
+    onClick: () -> Unit,
+) {
+    val badgeBrush = when (link) {
+        DrawerSocialLink.FACEBOOK -> Brush.linearGradient(
+            colors = listOf(Color(0xFF1877F2), Color(0xFF0E5FD8)),
+        )
+        DrawerSocialLink.INSTAGRAM -> Brush.linearGradient(
+            colors = listOf(Color(0xFFF58529), Color(0xFFE1306C), Color(0xFF833AB4)),
+        )
+        DrawerSocialLink.PLAY_STORE -> Brush.linearGradient(
+            colors = listOf(Color(0xFF00C853), Color(0xFF00B0FF)),
+        )
+        DrawerSocialLink.WHATSAPP -> Brush.linearGradient(
+            colors = listOf(Color(0xFF25D366), Color(0xFF128C7E)),
+        )
+    }
+
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .minimumInteractiveComponentSize()
+            .clip(CircleShape)
+            .semantics(mergeDescendants = true) {
+                contentDescription = link.contentDescription
+                role = Role.Button
+            }
+            .clickable(onClick = onClick)
+            .testTag(link.testTag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .border(width = 2.dp, color = ringColor, shape = CircleShape)
+                .padding(3.dp)
+                .clip(CircleShape)
+                .background(badgeBrush),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(modifier = Modifier.size(22.dp)) {
+                when (link) {
+                    DrawerSocialLink.FACEBOOK -> drawFacebookGlyph()
+                    DrawerSocialLink.INSTAGRAM -> drawInstagramGlyph()
+                    DrawerSocialLink.PLAY_STORE -> drawPlayStoreGlyph()
+                    DrawerSocialLink.WHATSAPP -> drawWhatsAppGlyph()
+                }
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawFacebookGlyph() {
+    val w = size.width
+    val h = size.height
+    val path = Path().apply {
+        moveTo(w * 0.58f, h * 0.94f)
+        lineTo(w * 0.58f, h * 0.55f)
+        lineTo(w * 0.72f, h * 0.55f)
+        lineTo(w * 0.75f, h * 0.39f)
+        lineTo(w * 0.58f, h * 0.39f)
+        lineTo(w * 0.58f, h * 0.30f)
+        cubicTo(w * 0.58f, h * 0.24f, w * 0.61f, h * 0.21f, w * 0.68f, h * 0.21f)
+        lineTo(w * 0.76f, h * 0.21f)
+        lineTo(w * 0.76f, h * 0.07f)
+        cubicTo(w * 0.73f, h * 0.06f, w * 0.67f, h * 0.05f, w * 0.61f, h * 0.05f)
+        cubicTo(w * 0.46f, h * 0.05f, w * 0.38f, h * 0.14f, w * 0.38f, h * 0.28f)
+        lineTo(w * 0.38f, h * 0.39f)
+        lineTo(w * 0.24f, h * 0.39f)
+        lineTo(w * 0.24f, h * 0.55f)
+        lineTo(w * 0.38f, h * 0.55f)
+        lineTo(w * 0.38f, h * 0.94f)
+        close()
+    }
+    drawPath(path = path, color = Color.White)
+}
+
+private fun DrawScope.drawInstagramGlyph() {
+    val w = size.width
+    val h = size.height
+    val strokeWidth = w * 0.095f
+    val inset = w * 0.12f
+    drawRoundRect(
+        color = Color.White,
+        topLeft = Offset(inset, inset),
+        size = Size(w - inset * 2f, h - inset * 2f),
+        cornerRadius = CornerRadius(w * 0.24f, h * 0.24f),
+        style = Stroke(width = strokeWidth),
+    )
+    drawCircle(
+        color = Color.White,
+        radius = w * 0.19f,
+        center = Offset(w * 0.5f, h * 0.5f),
+        style = Stroke(width = strokeWidth),
+    )
+    drawCircle(
+        color = Color.White,
+        radius = w * 0.055f,
+        center = Offset(w * 0.71f, h * 0.29f),
+    )
+}
+
+private fun DrawScope.drawPlayStoreGlyph() {
+    val w = size.width
+    val h = size.height
+    val triangle = Path().apply {
+        moveTo(w * 0.22f, h * 0.14f)
+        lineTo(w * 0.84f, h * 0.50f)
+        lineTo(w * 0.22f, h * 0.86f)
+        close()
+    }
+    drawPath(
+        path = triangle,
+        color = Color.White,
+    )
+    // Subtle Play prism diagonal facet lines
+    val facetStroke = w * 0.045f
+    drawLine(
+        color = Color(0xFF009688).copy(alpha = 0.45f),
+        start = Offset(w * 0.23f, h * 0.16f),
+        end = Offset(w * 0.63f, h * 0.62f),
+        strokeWidth = facetStroke,
+        cap = StrokeCap.Round,
+    )
+    drawLine(
+        color = Color(0xFF0288D1).copy(alpha = 0.45f),
+        start = Offset(w * 0.23f, h * 0.84f),
+        end = Offset(w * 0.63f, h * 0.38f),
+        strokeWidth = facetStroke,
+        cap = StrokeCap.Round,
+    )
+}
+
+private fun DrawScope.drawWhatsAppGlyph() {
+    val w = size.width
+    val h = size.height
+    val stroke = w * 0.09f
+    // Outer speech bubble circle with bottom-left notch
+    drawArc(
+        color = Color.White,
+        startAngle = 145f,
+        sweepAngle = 315f,
+        useCenter = false,
+        topLeft = Offset(w * 0.12f, h * 0.10f),
+        size = Size(w * 0.78f, h * 0.78f),
+        style = Stroke(width = stroke, cap = StrokeCap.Round),
+    )
+    // Bottom-left speech tail
+    val tail = Path().apply {
+        moveTo(w * 0.21f, h * 0.73f)
+        lineTo(w * 0.13f, h * 0.90f)
+        lineTo(w * 0.31f, h * 0.83f)
+    }
+    drawPath(
+        path = tail,
+        color = Color.White,
+        style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+    )
+    // Inner phone receiver curve
+    val handset = Path().apply {
+        moveTo(w * 0.39f, h * 0.35f)
+        cubicTo(w * 0.36f, h * 0.46f, w * 0.50f, h * 0.62f, w * 0.64f, h * 0.61f)
+    }
+    drawPath(
+        path = handset,
+        color = Color.White,
+        style = Stroke(width = w * 0.11f, cap = StrokeCap.Round),
+    )
 }
 
 @Composable
@@ -374,116 +662,6 @@ private fun DrawerVersionFooter(versionName: String) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.testTag("drawer_app_version_footer"),
         )
-    }
-}
-
-@Composable
-private fun DrawerBrandHeader(
-    liveIpoCount: Int,
-    lastSyncedLabel: String,
-    onQuickSyncCatalog: () -> Unit,
-) {
-    val marketColors = LocalMarketColors.current
-    val avatarRingBrush = Brush.linearGradient(
-        colors = listOf(
-            marketColors.ctaGold,
-            MaterialTheme.colorScheme.primary,
-        ),
-    )
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 18.dp, end = 16.dp, top = 16.dp, bottom = 14.dp),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        // Circular Brand Avatar Ring
-        Box(
-            modifier = Modifier
-                .size(56.dp)
-                .clip(CircleShape)
-                .background(avatarRingBrush)
-                .padding(2.5.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Surface(
-                modifier = Modifier.fillMaxSize(),
-                shape = CircleShape,
-                color = Color(0xFF080B12),
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_ipo_guruji_logo),
-                    contentDescription = "IPO Guruji Brand Emblem",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-        }
-
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            Text(
-                text = "IPO Guruji",
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontSize = 19.sp,
-                    fontWeight = FontWeight.Bold,
-                ),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = if (liveIpoCount > 0) {
-                    "$liveIpoCount Live IPOs • $lastSyncedLabel"
-                } else {
-                    "Indian IPO Schedule & Filings"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = marketColors.mutedText,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            val ctaBg = MaterialTheme.colorScheme.onSurface
-            val ctaFg = if (LocalGlassStyle.current.isDark) MaterialTheme.colorScheme.background else Color.White
-
-            // High-Contrast Pill Action mirroring reference header CTA pill
-            Surface(
-                onClick = onQuickSyncCatalog,
-                shape = RoundedCornerShape(99.dp),
-                color = ctaBg,
-                contentColor = ctaFg,
-                border = BorderStroke(0.6.dp, marketColors.border.copy(alpha = 0.4f)),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("drawer_sync_catalog_pill"),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = "Sync IPO Data",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = ctaFg,
-                        maxLines = 1,
-                    )
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = null,
-                        tint = marketColors.ctaGold,
-                        modifier = Modifier.size(15.dp),
-                    )
-                }
-            }
-        }
     }
 }
 

@@ -4,10 +4,12 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.example.BuildConfig
+import com.google.android.gms.tasks.Task
 import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.AppCheckProviderFactory
+import com.google.firebase.appcheck.AppCheckToken
 import com.google.firebase.appcheck.FirebaseAppCheck
-import com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory
+import com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory
 
 private const val TAG = "AppCheckInit"
 
@@ -17,16 +19,32 @@ private const val DEBUG_STORE_PREFIX = "com.google.firebase.appcheck.debug.store
 private const val DEBUG_SECRET_KEY = "com.google.firebase.appcheck.debug.DEBUG_SECRET"
 private const val DEBUG_PROVIDER_FACTORY_CLASS =
     "com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory"
-private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 
 fun configureAppCheck(context: Context, intent: Intent?) {
+    configureAppCheck(
+        context = context,
+        intent = intent,
+        isDebug = BuildConfig.DEBUG,
+    )
+}
+
+internal fun configureAppCheck(
+    context: Context,
+    intent: Intent?,
+    isDebug: Boolean = BuildConfig.DEBUG,
+    installFactory: (AppCheckProviderFactory) -> Task<AppCheckToken>? = { factory ->
+        val appCheck = FirebaseAppCheck.getInstance()
+        appCheck.installAppCheckProviderFactory(factory)
+        appCheck.getAppCheckToken(false)
+    },
+) {
     try {
         // 1. Ensure FirebaseApp is initialized
         if (FirebaseApp.getApps(context).isEmpty()) {
             FirebaseApp.initializeApp(context)
         }
 
-        if (BuildConfig.DEBUG) {
+        val factory = if (isDebug) {
             // 2. Debug: Read debug token from launch Intent extra
             val debugToken = intent?.getStringExtra(DEBUG_TOKEN_EXTRA)
 
@@ -49,30 +67,33 @@ fun configureAppCheck(context: Context, intent: Intent?) {
             val debugFactory = Class.forName(DEBUG_PROVIDER_FACTORY_CLASS)
                 .getMethod("getInstance")
                 .invoke(null) as AppCheckProviderFactory
-            FirebaseAppCheck.getInstance().installAppCheckProviderFactory(debugFactory)
-            Log.d(TAG, "DebugAppCheckProviderFactory installed.")
+            Log.i(TAG, "AppCheck provider: Debug")
+            debugFactory
         } else {
-            // 3. Release: Look up recaptcha_site_key safely without throwing Resources.NotFoundException
-            val resId = context.resources.getIdentifier(
-                RECAPTCHA_SITE_KEY_RES,
-                "string",
-                context.packageName,
-            )
-            if (resId != 0) {
-                val siteKey = context.getString(resId)
-                if (siteKey.isNotBlank()) {
-                    FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
-                        RecaptchaAppCheckProviderFactory.getInstance(siteKey),
-                    )
-                    Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
-                } else {
-                    Log.e(TAG, "recaptcha_site_key resource string is blank.")
-                }
-            } else {
-                Log.e(TAG, "recaptcha_site_key string resource not found in package.")
-            }
+            // 3. Release: Install Play Integrity provider factory
+            Log.i(TAG, "AppCheck provider: PlayIntegrity")
+            PlayIntegrityAppCheckProviderFactory.getInstance()
+        }
+
+        val tokenTask = installFactory(factory)
+        if (tokenTask != null) {
+            observeAppCheckTokenFailure(tokenTask)
         }
     } catch (e: Exception) {
-        Log.e(TAG, "Failed to initialize Firebase App Check", e)
+        Log.e(
+            TAG,
+            "Failed to initialize Firebase App Check [${e.javaClass.name}]: ${e.message}",
+            e,
+        )
+    }
+}
+
+internal fun observeAppCheckTokenFailure(tokenTask: Task<AppCheckToken>) {
+    tokenTask.addOnFailureListener { e ->
+        Log.e(
+            TAG,
+            "AppCheck token fetch failed [${e.javaClass.name}]: ${e.message}",
+            e,
+        )
     }
 }

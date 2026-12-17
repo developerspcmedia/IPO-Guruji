@@ -173,7 +173,7 @@ class ListedIpoDetailHideTest {
         composeRule.onNodeWithText("Name:").assertIsDisplayed()
         composeRule.onNodeWithText("KFin Technologies").assertIsDisplayed()
         composeRule.onNodeWithText("Allotment:").assertIsDisplayed()
-        composeRule.onNodeWithText("Website:").assertIsDisplayed()
+        composeRule.onNodeWithText("Website:").assertDoesNotExist()
         composeRule.onNodeWithTag("check_allotment_button").assertDoesNotExist()
         composeRule.onNodeWithTag("allotment_opens_on_notice")
             .assertIsDisplayed()

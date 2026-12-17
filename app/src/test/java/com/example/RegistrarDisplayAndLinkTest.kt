@@ -157,8 +157,8 @@ class RegistrarDisplayAndLinkTest {
         composeTestRule.onNodeWithText("Name:").assertIsDisplayed()
         composeTestRule.onNodeWithText("KFin Technologies").assertIsDisplayed()
         composeTestRule.onNodeWithText("Allotment:").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Website:").assertIsDisplayed()
-        composeTestRule.onNodeWithText(portalUrl).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Website:").assertDoesNotExist()
+        composeTestRule.onNodeWithText(portalUrl).assertDoesNotExist()
 
         composeTestRule.onNodeWithTag("check_allotment_button")
             .assertIsDisplayed()

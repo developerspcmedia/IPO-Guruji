@@ -70,7 +70,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1559,8 +1558,6 @@ internal fun RegistrarContactDetailsCard(
 ) {
     val marketColors = LocalMarketColors.current
     val trimmedRegistrarName = ipo.registrarName.trim()
-    val trimmedRegistrarUrl = ipo.registrarUrl.trim()
-    val hasValidHttpsUrl = IpoDateUtils.isValidHttpsRegistrarUrl(trimmedRegistrarUrl)
     val canCheckAllotment = !isListed && IpoDateUtils.isAllotmentCheckAvailable(
         ipo = ipo,
         referenceTimeMs = nowMs,
@@ -1634,31 +1631,6 @@ internal fun RegistrarContactDetailsCard(
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(0.70f),
                         )
-                    }
-
-                    if (hasValidHttpsUrl) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.Top,
-                        ) {
-                            Text(
-                                text = "Website:",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = marketColors.mutedText,
-                                modifier = Modifier.weight(0.30f),
-                            )
-                            Text(
-                                text = trimmedRegistrarUrl,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    textDecoration = TextDecoration.Underline,
-                                ),
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .weight(0.70f)
-                                    .clickable(onClick = onOpenAllotmentPortal),
-                            )
-                        }
                     }
                 }
             }

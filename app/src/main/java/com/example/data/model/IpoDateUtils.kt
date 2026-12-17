@@ -18,7 +18,6 @@ object IpoDateUtils {
     private val IST_TIME_ZONE: TimeZone = TimeZone.getTimeZone("Asia/Kolkata")
     private const val ONE_DAY_MS: Long = 86_400_000L
     private const val MAX_VALID_BIDDING_SPAN_DAYS: Long = 45L
-    private const val FALLBACK_LISTING_WORKING_DAYS: Int = 3
     private const val PARSE_CACHE_MAX_SIZE: Int = 256
 
     private val PAREN_REGEX = Regex("\\([^)]*\\)")
@@ -376,25 +375,6 @@ object IpoDateUtils {
         return status == IpoStatus.CLOSED
     }
 
-    private fun addWorkingDaysIst(startMs: Long, workingDays: Int): Long {
-        val cal = Calendar.getInstance(IST_TIME_ZONE).apply {
-            timeInMillis = startMs
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-        var remaining = workingDays
-        while (remaining > 0) {
-            cal.add(Calendar.DAY_OF_MONTH, 1)
-            val dayOfWeek = cal.get(Calendar.DAY_OF_WEEK)
-            if (dayOfWeek != Calendar.SATURDAY && dayOfWeek != Calendar.SUNDAY) {
-                remaining--
-            }
-        }
-        return cal.timeInMillis
-    }
-
     const val CURRENT_RANK_ALLOTMENT: Int = 0
     const val CURRENT_RANK_BIDDING_OPEN: Int = 1
     const val CURRENT_RANK_OTHER: Int = 2
@@ -407,11 +387,11 @@ object IpoDateUtils {
     }
 
     /**
-     * Returns true ONLY when the IPO's listing date has arrived:
+     * Returns true ONLY when the IPO's listing date is confirmed and has arrived:
      * - listingDate is before today (IST), OR
-     * - listingDate is today and the current IST time is 10:00 AM or later, OR
-     * - listingDate is missing and today is AFTER the expected T+3 working-day listing date
-     *   (skipping Saturday and Sunday in IST).
+     * - listingDate is today and the current IST time is 10:00 AM or later.
+     *
+     * When listingDate is missing or "TBA", returns false (never falls back to closing date + 3 working days).
      */
     fun isListingDateArrived(
         listingDate: String,
@@ -424,12 +404,7 @@ object IpoDateUtils {
         if (listMs != null) {
             return listMs < today || (listMs == today && isAtOrAfterListingCutoffIst(referenceTimeMs))
         }
-        val closeMs = parseFlexibleDateMs(closeDate, referenceTimeMs)
-        if (closeMs != null) {
-            val expectedListingMs = addWorkingDaysIst(closeMs, FALLBACK_LISTING_WORKING_DAYS)
-            return today > expectedListingMs
-        }
-        return status == IpoStatus.CLOSED
+        return false
     }
 
     private const val ALLOTMENT_CUTOFF_HOUR_IST: Int = 10
@@ -679,11 +654,11 @@ object IpoDateUtils {
 
     /**
      * Classifies every IPO into one of the three home tabs using strict date-first truth (IST):
-     * 1. [IpoTimelineBucket.LISTED]: Listing date has arrived (`listingDate <= today`), or when
-     *    listingDate is missing, today is after the expected T+3 working-day listing date.
+     * 1. [IpoTimelineBucket.LISTED]: Confirmed listing date has arrived (`listingDate < today`, or
+     *    today at >= 10:00 AM IST). Missing/"TBA" listing dates are never classified as LISTED.
      * 2. [IpoTimelineBucket.CURRENT]: ONLY IPOs with confirmed valid dates that are either:
      *    - Currently open for bidding today (`openDate <= today <= closeDate`), OR
-     *    - Recently closed awaiting listing (`closeDate < today < listingDate` or through the T+3 working-day fallback).
+     *    - Recently closed awaiting listing (`closeDate < today` while listing date has not arrived).
      * 3. [IpoTimelineBucket.UPCOMING]: Future IPOs (`openDate > today`) AND any IPO with missing,
      *    TBA, malformed, or unverified Open/Close dates (NEVER allowed into Current).
      */

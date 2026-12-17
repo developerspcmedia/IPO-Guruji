@@ -1500,7 +1500,6 @@ class UsIpoFeatureTest {
 
         composeTestRule.onNodeWithTag("drawer_item_exit_app").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("drawer_app_version_footer")
-            .performScrollTo()
             .assertIsDisplayed()
             .assert(androidx.compose.ui.test.hasText("Version ${BuildConfig.VERSION_NAME}"))
             .assert(androidx.compose.ui.test.hasNoClickAction())
@@ -2596,11 +2595,9 @@ class UsIpoFeatureTest {
     }
 
     @Test
-    fun `missing listing date uses T+3 working days in IST so Thursday close is not listed on Monday but is on Wednesday`() {
-        // 19 Nov 2026 is a Thursday:
-        // +1 working day = Fri 20 Nov, skip Sat 21 & Sun 22,
-        // +2 working days = Mon 23 Nov, +3 working days = Tue 24 Nov (expected listing date).
-        // Treated as listed only when today is AFTER Tue 24 Nov -> Wed 25 Nov.
+    fun `missing or TBA listing date does not mark closed IPO as listed after T+3 working days`() {
+        // 19 Nov 2026 is a Thursday; +3 working days is Tue 24 Nov, and Wed 25 Nov is after +3 working days.
+        // Without a confirmed listingDate, the IPO stays CLOSED in CURRENT allotment phase.
         val closeDate = "19 Nov 2026"
         val mondayMs = IpoDateUtils.parseFlexibleDateMs("23 Nov 2026")!!
         val tuesdayMs = IpoDateUtils.parseFlexibleDateMs("24 Nov 2026")!!
@@ -2625,7 +2622,6 @@ class UsIpoFeatureTest {
             ),
         )
 
-        // Expected listing day itself (Tue) is not yet AFTER expected date
         assertFalse(
             IpoDateUtils.isListingDateArrived(
                 listingDate = "TBA",
@@ -2635,8 +2631,8 @@ class UsIpoFeatureTest {
             ),
         )
 
-        // Following Wednesday (after Tue expected listing) is treated as listed
-        assertTrue(
+        // Following Wednesday (after 3 working days) STILL stays in CURRENT allotment phase until listingDate is confirmed
+        assertFalse(
             IpoDateUtils.isListingDateArrived(
                 listingDate = "",
                 closeDate = closeDate,
@@ -2645,7 +2641,7 @@ class UsIpoFeatureTest {
             ),
         )
         assertEquals(
-            IpoTimelineBucket.LISTED,
+            IpoTimelineBucket.CURRENT,
             IpoDateUtils.classifyTimelineTab(
                 openDate = "17 Nov 2026",
                 closeDate = closeDate,

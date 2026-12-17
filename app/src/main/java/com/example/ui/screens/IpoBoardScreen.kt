@@ -155,7 +155,8 @@ fun IpoBoardScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 4.dp, end = 4.dp, top = 10.dp, bottom = 6.dp),
+                    .padding(start = 4.dp, end = 4.dp, top = 10.dp, bottom = 6.dp)
+                    .testTag("board_top_header"),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -189,24 +190,21 @@ fun IpoBoardScreen(
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
-                    Spacer(modifier = Modifier.width(7.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "IPO Guruji",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = boardSubtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = marketColors.mutedText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "IPO Guruji",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.3).sp,
+                        ),
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("board_header_title"),
+                    )
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -304,15 +302,37 @@ fun IpoBoardScreen(
                     .padding(top = 2.dp, bottom = 8.dp),
             )
 
-            // Unified Board Filter Row: All | Mainboard | SME
+            // Unified Board Filter Row: Mainboard | SME
             BoardSegmentFilterRow(
                 selectedFilter = uiState.boardFilter,
                 onSelectFilter = onSelectBoardFilter,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
-                    .padding(bottom = 8.dp),
+                    .padding(bottom = 4.dp),
             )
+
+            // Sticky Board Segment & Count Label Row directly above the list cards
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
+                    .padding(bottom = 6.dp)
+                    .testTag("board_count_label_row"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = boardSubtitle,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFeatureSettings = "tnum",
+                    ),
+                    fontWeight = FontWeight.SemiBold,
+                    color = marketColors.mutedText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("board_count_label_text"),
+                )
+            }
 
             PullToRefreshBox(
                 isRefreshing = uiState.isRefreshing,
@@ -391,7 +411,6 @@ fun IpoBoardScreen(
                             MarketPulseBanner(
                                 lastSyncedLabel = uiState.lastSyncedLabel,
                                 isDataDelayed = uiState.isDataDelayed,
-                                subscriptionSourcesStatusLine = uiState.subscriptionSourcesStatusLine,
                                 isRefreshingCatalog = uiState.isRefreshingCatalog || uiState.isRefreshing,
                                 onRefreshCatalog = onRefreshCatalog,
                                 onOpenRadar = onOpenRadar,
@@ -655,7 +674,6 @@ private fun TimelineSegmentedToggle(
 private fun MarketPulseBanner(
     lastSyncedLabel: String,
     isDataDelayed: Boolean = false,
-    subscriptionSourcesStatusLine: String? = null,
     isRefreshingCatalog: Boolean,
     onRefreshCatalog: () -> Unit,
     onOpenRadar: () -> Unit,
@@ -750,17 +768,6 @@ private fun MarketPulseBanner(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.testTag("delayed_data_notice"),
-                        )
-                    }
-                    if (!subscriptionSourcesStatusLine.isNullOrBlank()) {
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = subscriptionSourcesStatusLine,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                            color = if (glass.isDark) marketColors.mutedText else Color(0xFFA1A1AA),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("board_subscription_sources_status"),
                         )
                     }
                 }
