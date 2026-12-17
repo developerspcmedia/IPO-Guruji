@@ -9,9 +9,9 @@ Every `"registrar"` value **must** exactly match one of the keys in `REGISTRAR_M
 - `Link Intime (MUFG)`
 - `KFin Technologies`
 - `Bigshare Services`
-- `Skyline Financial`
+- `Skyline Financial Services Private Limited`
 - `Maashitla Securities`
-- `Cameo Corporate`
+- `Cameo Corporate Services Limited`
 - `Purva Sharegistry`
 
 ## How to Add an Entry (3 Steps)
