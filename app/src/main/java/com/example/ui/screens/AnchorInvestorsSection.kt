@@ -29,15 +29,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.model.AnchorInvestor
 import com.example.data.model.IpoEntity
 import com.example.ui.components.formatCrores
 import com.example.ui.components.glassBorderStroke
+import com.example.ui.theme.InterSans
 import com.example.ui.theme.LocalGlassStyle
-import com.example.ui.theme.LocalMarketColors
-import com.example.ui.theme.MonoNumericStyle
 import java.util.Locale
 
 private const val ANCHOR_INITIAL_VISIBLE_COUNT = 10
@@ -63,7 +61,6 @@ internal fun AnchorInvestorsCard(
     ipo: IpoEntity,
     modifier: Modifier = Modifier,
 ) {
-    val marketColors = LocalMarketColors.current
     val glass = LocalGlassStyle.current
     val anchors = ipo.anchorInvestors
     val effectiveCount = if (ipo.anchorCount > 0) ipo.anchorCount else anchors.size
@@ -83,44 +80,46 @@ internal fun AnchorInvestorsCard(
             containerColor = glass.cardFill,
             contentColor = MaterialTheme.colorScheme.onSurface,
         ),
-        border = glassBorderStroke(glass = glass, width = 1.dp),
+        border = glassBorderStroke(glass = glass, width = 1.dp, accentTint = null),
         elevation = CardDefaults.cardElevation(
-            defaultElevation = if (glass.isDark || glass.isGlass) 0.dp else 1.5.dp,
+            defaultElevation = if (glass.isDark || glass.isGlass) 0.dp else 1.dp,
         ),
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp)) {
             Text(
                 text = stringResource(R.string.anchor_investors_title),
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.testTag("anchor_investors_title"),
             )
 
             if (anchors.isEmpty()) {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = stringResource(R.string.anchor_investors_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = marketColors.mutedText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("anchor_investors_empty_text"),
                 )
             } else {
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = stringResource(
                         R.string.anchor_investors_header,
                         effectiveCount,
                         formatCrores(effectiveTotalCr),
                     ),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = InterSans,
+                        fontFeatureSettings = "tnum",
+                    ),
                     fontWeight = FontWeight.Medium,
-                    color = marketColors.mutedText,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("anchor_investors_header"),
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
-                HorizontalDivider(color = marketColors.border.copy(alpha = 0.7f))
 
                 val visibleRows = if (expanded) {
                     anchors
@@ -133,7 +132,7 @@ internal fun AnchorInvestorsCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("anchor_investor_row_$idx")
-                            .padding(vertical = 8.dp),
+                            .padding(vertical = 7.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -149,18 +148,19 @@ internal fun AnchorInvestorsCard(
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
                             text = formatAnchorAllocationSummary(entry),
-                            style = MonoNumericStyle.copy(
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = InterSans,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum",
                             ),
-                            color = marketColors.mutedText,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             softWrap = false,
                         )
                     }
                     if (idx < visibleRows.lastIndex) {
                         HorizontalDivider(
-                            color = marketColors.border.copy(alpha = 0.45f),
+                            color = glass.hairline,
                             thickness = 0.6.dp,
                         )
                     }
@@ -190,14 +190,11 @@ internal fun AnchorInvestorsCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = stringResource(R.string.anchor_investors_footer),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.sp,
-                    lineHeight = 14.sp,
-                ),
-                color = marketColors.mutedText,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("anchor_investors_footer"),
             )
         }

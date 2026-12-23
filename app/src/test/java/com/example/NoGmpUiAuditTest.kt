@@ -270,9 +270,9 @@ class NoGmpUiAuditTest {
             }
         }
 
-        // Scroll to public data disclaimer note and confirm exact wording
+        // Scroll to bottom disclaimer card and confirm exact wording
         composeRule.onNodeWithTag("detail_lazy_column")
-            .performScrollToNode(hasTestTag("ipo_detail_public_data_note"))
+            .performScrollToNode(hasTestTag("ipo_disclaimer_card"))
         composeRule.onNodeWithText("Data from public sources. Not investment advice.").assertIsDisplayed()
 
         // Verify ZERO GMP terms anywhere in the detail screen tree

@@ -71,7 +71,7 @@ class AllotmentCheckVisibilityTest {
     }
 
     @Test
-    fun `UPCOMING IPO hides Check Allotment button and FAB and shows opens-on notice`() {
+    fun `UPCOMING IPO hides Check Allotment button and shows opens-on notice in Schedule card`() {
         val ipo = baseIpo().copy(status = IpoStatus.UPCOMING)
         val nowMs = istTimeMs("10 Dec 2026", hour = 12)
 
@@ -82,8 +82,8 @@ class AllotmentCheckVisibilityTest {
 
         composeRule.onNodeWithTag("detail_check_allotment_fab").assertDoesNotExist()
         composeRule.onNodeWithTag("detail_lazy_column")
-            .performScrollToNode(hasTestTag("registrar_contact_card"))
-        composeRule.onNodeWithTag("registrar_contact_card").assertIsDisplayed()
+            .performScrollToNode(hasTestTag("ipo_schedule_card"))
+        composeRule.onNodeWithTag("ipo_schedule_card").assertIsDisplayed()
         composeRule.onNodeWithTag("check_allotment_button").assertDoesNotExist()
         composeRule.onNodeWithTag("allotment_opens_on_notice")
             .assertIsDisplayed()
@@ -91,7 +91,7 @@ class AllotmentCheckVisibilityTest {
     }
 
     @Test
-    fun `OPEN (LIVE) IPO hides Check Allotment button and FAB and shows opens-on notice`() {
+    fun `OPEN (LIVE) IPO hides Check Allotment button and shows opens-on notice`() {
         val ipo = baseIpo().copy(status = IpoStatus.LIVE)
         val nowMs = istTimeMs("12 Dec 2026", hour = 14)
 
@@ -100,7 +100,7 @@ class AllotmentCheckVisibilityTest {
 
         composeRule.onNodeWithTag("detail_check_allotment_fab").assertDoesNotExist()
         composeRule.onNodeWithTag("detail_lazy_column")
-            .performScrollToNode(hasTestTag("registrar_contact_card"))
+            .performScrollToNode(hasTestTag("ipo_schedule_card"))
         composeRule.onNodeWithTag("check_allotment_button").assertDoesNotExist()
         composeRule.onNodeWithTag("allotment_opens_on_notice")
             .assertIsDisplayed()
@@ -108,7 +108,7 @@ class AllotmentCheckVisibilityTest {
     }
 
     @Test
-    fun `CLOSED IPO before allotment date hides Check Allotment button and FAB and shows opens-on notice`() {
+    fun `CLOSED IPO before allotment date hides Check Allotment button and shows opens-on notice`() {
         val ipo = baseIpo().copy(status = IpoStatus.CLOSED)
         val nowMs = istTimeMs("15 Dec 2026", hour = 18)
 
@@ -117,7 +117,7 @@ class AllotmentCheckVisibilityTest {
 
         composeRule.onNodeWithTag("detail_check_allotment_fab").assertDoesNotExist()
         composeRule.onNodeWithTag("detail_lazy_column")
-            .performScrollToNode(hasTestTag("registrar_contact_card"))
+            .performScrollToNode(hasTestTag("ipo_schedule_card"))
         composeRule.onNodeWithTag("check_allotment_button").assertDoesNotExist()
         composeRule.onNodeWithTag("allotment_opens_on_notice")
             .assertIsDisplayed()
@@ -125,7 +125,7 @@ class AllotmentCheckVisibilityTest {
     }
 
     @Test
-    fun `allotment date at 09_59 IST hides Check Allotment button and FAB and shows opens-on notice`() {
+    fun `allotment date at 09_59 IST hides Check Allotment button and shows opens-on notice`() {
         val ipo = baseIpo().copy(status = IpoStatus.CLOSED)
         val at0959Ist = istTimeMs("16 Dec 2026", hour = 9, minute = 59)
 
@@ -135,7 +135,7 @@ class AllotmentCheckVisibilityTest {
 
         composeRule.onNodeWithTag("detail_check_allotment_fab").assertDoesNotExist()
         composeRule.onNodeWithTag("detail_lazy_column")
-            .performScrollToNode(hasTestTag("registrar_contact_card"))
+            .performScrollToNode(hasTestTag("ipo_schedule_card"))
         composeRule.onNodeWithTag("check_allotment_button").assertDoesNotExist()
         composeRule.onNodeWithTag("allotment_opens_on_notice")
             .assertIsDisplayed()
@@ -143,7 +143,7 @@ class AllotmentCheckVisibilityTest {
     }
 
     @Test
-    fun `allotment date at 10_00 IST shows both Check Allotment inline button and FAB`() {
+    fun `allotment date at 10_00 IST shows single Check Allotment button in Schedule card`() {
         val ipo = baseIpo().copy(status = IpoStatus.CLOSED)
         val at1000Ist = istTimeMs("16 Dec 2026", hour = 10, minute = 0)
 
@@ -152,9 +152,9 @@ class AllotmentCheckVisibilityTest {
         assertNull(IpoDateUtils.preAllotmentDisplayDate(ipo, referenceTimeMs = at1000Ist))
         renderDetail(ipo, at1000Ist)
 
-        composeRule.onNodeWithTag("detail_check_allotment_fab").assertIsDisplayed()
+        composeRule.onNodeWithTag("detail_check_allotment_fab").assertDoesNotExist()
         composeRule.onNodeWithTag("detail_lazy_column")
-            .performScrollToNode(hasTestTag("registrar_contact_card"))
+            .performScrollToNode(hasTestTag("ipo_schedule_card"))
         composeRule.onNodeWithTag("check_allotment_button").assertIsDisplayed()
         composeRule.onNodeWithTag("allotment_opens_on_notice").assertDoesNotExist()
     }
@@ -178,7 +178,7 @@ class AllotmentCheckVisibilityTest {
 
         composeRule.onNodeWithTag("detail_check_allotment_fab").assertDoesNotExist()
         composeRule.onNodeWithTag("detail_lazy_column")
-            .performScrollToNode(hasTestTag("registrar_contact_card"))
+            .performScrollToNode(hasTestTag("ipo_schedule_card"))
         composeRule.onNodeWithTag("check_allotment_button").assertDoesNotExist()
         composeRule.onNodeWithTag("allotment_opens_on_notice").assertDoesNotExist()
     }
@@ -204,7 +204,7 @@ class AllotmentCheckVisibilityTest {
 
         composeRule.onNodeWithTag("detail_check_allotment_fab").assertDoesNotExist()
         composeRule.onNodeWithTag("detail_lazy_column")
-            .performScrollToNode(hasTestTag("registrar_contact_card"))
+            .performScrollToNode(hasTestTag("ipo_schedule_card"))
         composeRule.onNodeWithTag("check_allotment_button").assertDoesNotExist()
         composeRule.onNodeWithTag("allotment_opens_on_notice").assertDoesNotExist()
         assertTrue(
@@ -227,7 +227,7 @@ class AllotmentCheckVisibilityTest {
 
         composeRule.onNodeWithTag("detail_check_allotment_fab").assertDoesNotExist()
         composeRule.onNodeWithTag("detail_lazy_column")
-            .performScrollToNode(hasTestTag("registrar_contact_card"))
+            .performScrollToNode(hasTestTag("ipo_schedule_card"))
         composeRule.onNodeWithTag("check_allotment_button").assertDoesNotExist()
     }
 

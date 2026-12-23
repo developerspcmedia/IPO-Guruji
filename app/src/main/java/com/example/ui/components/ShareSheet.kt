@@ -50,7 +50,7 @@ const val PLAY_STORE_APP_URL =
     "https://play.google.com/store/apps/details?id=com.aistudio.ipopulse.mktqrz"
 
 fun buildIpoShareMessage(ipo: IpoEntity): String = buildString {
-    appendLine("${ipo.companyName} (${ipo.exchange}) • ${ipo.status.displayLabel.uppercase(Locale.US)}")
+    appendLine("${ipo.companyName} • ${ipo.status.displayLabel.uppercase(Locale.US)}")
     appendLine("Offer Dates: ${ipo.openDate} – ${ipo.closeDate}")
     appendLine("Allotment: ${ipo.allotmentDate} | Listing: ${ipo.listingDate}")
     val sizeText = if (ipo.issueSizeCr > 0.0) " | Issue Size: ${formatCrores(ipo.issueSizeCr)}" else ""
@@ -69,12 +69,9 @@ fun buildIpoShareMessage(ipo: IpoEntity): String = buildString {
         appendLine("Actual Listing Price: ₹${String.format(Locale.US, "%.2f", listed)}")
     }
     if (ipo.totalSubX > 0.0) {
-        appendLine(
-            "Subscription: ${formatSubX(ipo.totalSubX)} Total (QIB ${formatSubX(ipo.qibSubX)} | NII ${formatSubX(ipo.niiCombinedSubX)} | Retail ${formatSubX(ipo.retailSubX)})",
-        )
+        appendLine("Subscription: ${formatSubX(ipo.totalSubX)} Total")
     }
-    appendLine("Source: ${ipo.dataSourceLabel} • Data from public sources. Not investment advice.")
-    append("Download IPO Guruji: $PLAY_STORE_APP_URL")
+    append("Download IPO Guruji From Play Store: $PLAY_STORE_APP_URL")
 }
 
 fun buildBoardShareMessage(ipos: List<IpoEntity>): String {

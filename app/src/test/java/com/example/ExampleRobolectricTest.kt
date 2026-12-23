@@ -79,7 +79,6 @@ import com.example.ui.viewmodel.DetailTab
 import com.example.ui.viewmodel.IpoBoardUiState
 import com.example.ui.viewmodel.IpoBoardViewModel
 import com.example.ui.viewmodel.IpoDetailViewModel
-import com.example.ui.viewmodel.RadarSortMode
 import com.example.ui.viewmodel.SubscriptionSyncUiState
 import com.example.data.model.AllotmentWatchEntity
 import com.example.data.model.PrivateUserProfileEntity
@@ -436,20 +435,24 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithText(sample.companyName).assertIsDisplayed()
         composeTestRule.onNodeWithTag("detail_refresh_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("detail_watchlist_button").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("company_banner_image").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("company_banner_image").assertDoesNotExist()
         composeTestRule.onNodeWithTag("company_logo_${sample.shortCode}").assertIsDisplayed()
         composeTestRule.onNodeWithTag("detail_lazy_column")
-            .performScrollToNode(hasText("Business Overview & Objects"))
-        composeTestRule.onNodeWithText("Business Overview & Objects").assertIsDisplayed()
+            .performScrollToNode(hasTestTag("business_overview_card"))
+        composeTestRule.onNodeWithTag("business_overview_card").assertIsDisplayed()
         composeTestRule.onNodeWithTag("detail_lazy_column")
-            .performScrollToNode(hasText("Category-Wise Subscription Status"))
-        composeTestRule.onNodeWithText("Category-Wise Subscription Status").assertIsDisplayed()
+            .performScrollToNode(hasTestTag("live_subscription_card"))
+        composeTestRule.onNodeWithTag("live_subscription_card").assertIsDisplayed()
         composeTestRule.onNodeWithTag("detail_lazy_column")
-            .performScrollToNode(hasText("3-Year Financial Performance (₹ Cr)"))
-        composeTestRule.onNodeWithText("3-Year Financial Performance (₹ Cr)").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("detail_lazy_column")
-            .performScrollToNode(hasText("Key Valuation Ratios"))
-        composeTestRule.onNodeWithText("Key Valuation Ratios").assertIsDisplayed()
+            .performScrollToNode(hasTestTag("financials_section_card"))
+        composeTestRule.onNodeWithTag("financials_section_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("financials_toggle_chart")
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("3-Year Performance (₹ Cr)")
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 
     @Test
@@ -534,8 +537,8 @@ class ExampleRobolectricTest {
         }
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("detail_lazy_column")
-            .performScrollToNode(hasTestTag("category_lot_table"))
-        composeTestRule.onNodeWithText("Retail, S-HNI & Big HNI Lot Size").assertIsDisplayed()
+            .performScrollToNode(hasTestTag("lots_and_amount_card"))
+        composeTestRule.onNodeWithText("Lots & Amount").assertIsDisplayed()
         composeTestRule.onNodeWithTag("lot_tier_retail_min").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("lot_tier_shni_min").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("lot_tier_bhni_min").performScrollTo().assertIsDisplayed()
@@ -573,7 +576,7 @@ class ExampleRobolectricTest {
             }
         }
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("hero_share_button").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("detail_share_button").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("share_ipo_sheet").assertIsDisplayed()
@@ -765,11 +768,11 @@ class ExampleRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("detail_lazy_column")
             .performScrollToNode(hasTestTag("application_breakup_card"))
-        composeTestRule.onNodeWithTag("application_breakup_card").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Application-Wise Breakup").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("application_breakup_card").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Estimated applications").assertIsDisplayed()
         composeTestRule.onNodeWithText("Reserved Apps").assertIsDisplayed()
         composeTestRule.onNodeWithText("Total Applied").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Retail Times").assertIsDisplayed()
         composeTestRule.onNodeWithTag("breakup_row_retail").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("breakup_row_shni").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("breakup_row_bhni").performScrollTo().assertIsDisplayed()
@@ -1169,20 +1172,15 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithText("Allotment*").assertIsDisplayed()
         composeTestRule.onNodeWithText("Listing*").assertIsDisplayed()
 
-        // 2. Live Subscription & Public Data Notice
-        composeTestRule.onNodeWithTag("detail_lazy_column")
-            .performScrollToNode(hasTestTag("ipo_detail_public_data_note"))
-        composeTestRule.onNodeWithText("Data from public sources. Not investment advice.").assertIsDisplayed()
-
+        // 2. Live Subscription card
         composeTestRule.onNodeWithTag("detail_lazy_column")
             .performScrollToNode(hasTestTag("live_subscription_card"))
-        composeTestRule.onNodeWithText("Live Subscription").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Subscription").assertIsDisplayed()
         composeTestRule.onNodeWithTag("expected_premium_card").assertDoesNotExist()
 
-        // 3. Category Lot Tiers + Middle Mobile Banner Ad (collapsed to 0px when no ad loaded);
-        //    Applications Reserved & Reservation Category Wise are removed
+        // 3. Lots & Amount + Middle Mobile Banner Ad (collapsed to 0px when no ad loaded)
         composeTestRule.onNodeWithTag("detail_lazy_column")
-            .performScrollToNode(hasTestTag("category_lot_table"))
+            .performScrollToNode(hasTestTag("lots_and_amount_card"))
         composeTestRule.onNodeWithTag("applications_reserved_card").assertDoesNotExist()
         composeTestRule.onNodeWithTag("reservation_category_card").assertDoesNotExist()
         val middleAdNodes = composeTestRule
@@ -1942,13 +1940,11 @@ class ExampleRobolectricTest {
         val radarState = IpoBoardUiState(
             allIpos = catalog,
             radarIpos = catalog.sortedByDescending { it.totalSubX },
-            radarSortMode = RadarSortMode.SUBSCRIPTION_X,
         )
         composeTestRule.setContent {
             IpoPulseTheme(themePreference = ThemePreference.IOS_GLASS) {
                 MarketRadarScreen(
                     uiState = radarState,
-                    onSelectSortMode = {},
                     onIpoClick = {},
                     onBack = {},
                 )
@@ -2522,8 +2518,8 @@ class ExampleRobolectricTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("detail_lazy_column")
-            .performScrollToNode(hasTestTag("fresh_ofs_visual_card"))
-        composeTestRule.onNodeWithTag("fresh_ofs_visual_card").assertIsDisplayed()
+            .performScrollToNode(hasTestTag("ipo_details_breakdown_card"))
+        composeTestRule.onNodeWithTag("ipo_details_breakdown_card").assertIsDisplayed()
 
         assertTrue(listedIpo.priceHigh > 0)
     }
@@ -2657,14 +2653,13 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("detail_lazy_column")
             .performScrollToNode(hasTestTag("ipo_schedule_card"))
         composeTestRule.onNodeWithTag("visual_timeline_stepper").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("timeline_stage_detail").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("timeline_stage_detail").assertDoesNotExist()
         composeTestRule.onNodeWithTag("timeline_stage_calendar_btn").assertIsDisplayed()
 
-        // Tap Allotment stage (index 2) and verify guidance updates
+        // Tap Allotment stage (index 2) to select it for the calendar action
         composeTestRule.onNodeWithTag("timeline_stage_2").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("Basis of Allotment • ${sample.registrarName}", substring = true)
-            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag("timeline_stage_calendar_btn").assertIsDisplayed()
     }
 
     @Test

@@ -446,10 +446,8 @@ fun AdminAiFundamentalsPreviewSheet(
                                     )
                                     // Card 1: Business Overview & Objects
                                     CompanyOverviewCard(ipo = previewEntity)
-                                    // Card 2: Key Valuation Ratios
-                                    ValuationRatiosCard(ipo = previewEntity)
-                                    // Card 3: Restated Financial Report
-                                    FinancialStatementTableCard(ipo = previewEntity)
+                                    // Card 2: Unified Financials (Valuation Ratios + Table/Chart)
+                                    FinancialsSectionCard(ipo = previewEntity)
                                 }
                             }
 

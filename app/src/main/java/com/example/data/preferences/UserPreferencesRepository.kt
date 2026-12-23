@@ -37,6 +37,18 @@ enum class ThemePreference(
     IOS_GLASS("iOS Glass", "Transparent frost"),
 }
 
+enum class NewsReaderFontScale(
+    val label: String,
+    val shortLabel: String,
+    val bodyScaleFactor: Float,
+    val webViewTextZoom: Int,
+) {
+    SMALL("Small", "S", 0.90f, 90),
+    MEDIUM("Medium", "M", 1.00f, 100),
+    LARGE("Large", "L", 1.15f, 115),
+    XL("Extra Large", "XL", 1.30f, 130),
+}
+
 data class CloudSyncedPrefsSnapshot(
     val themePreference: ThemePreference = ThemePreference.SYSTEM,
     val compactCards: Boolean = false,
@@ -114,11 +126,17 @@ class UserPreferencesRepository(
         val APP_LAUNCH_COUNT = intPreferencesKey("app_launch_count")
         val LAST_REVIEW_PROMPT_AT_MS = longPreferencesKey("last_review_prompt_at_ms")
         val HAS_TAPPED_RATE_APP = booleanPreferencesKey("has_tapped_rate_app")
+        val NEWS_READER_FONT_SCALE = stringPreferencesKey("news_reader_font_scale")
     }
 
     val themePreference: Flow<ThemePreference> = store.data.map { prefs ->
         val stored = prefs[Keys.THEME_MODE] ?: ThemePreference.SYSTEM.name
         runCatching { ThemePreference.valueOf(stored) }.getOrDefault(ThemePreference.SYSTEM)
+    }
+
+    val newsReaderFontScale: Flow<NewsReaderFontScale> = store.data.map { prefs ->
+        val stored = prefs[Keys.NEWS_READER_FONT_SCALE] ?: NewsReaderFontScale.MEDIUM.name
+        runCatching { NewsReaderFontScale.valueOf(stored) }.getOrDefault(NewsReaderFontScale.MEDIUM)
     }
 
     val adImpressionCount: Flow<Int> = store.data.map { prefs ->
@@ -238,6 +256,12 @@ class UserPreferencesRepository(
     suspend fun setThemePreference(preference: ThemePreference) {
         store.edit { prefs ->
             prefs[Keys.THEME_MODE] = preference.name
+        }
+    }
+
+    suspend fun setNewsReaderFontScale(scale: NewsReaderFontScale) {
+        store.edit { prefs ->
+            prefs[Keys.NEWS_READER_FONT_SCALE] = scale.name
         }
     }
 

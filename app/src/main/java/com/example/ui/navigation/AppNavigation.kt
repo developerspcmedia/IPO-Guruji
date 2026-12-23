@@ -89,6 +89,7 @@ import com.example.security.BiometricVaultLock
 import com.example.data.local.IpoDatabase
 import com.example.data.model.NewsCategory
 import com.example.data.preferences.CloudSyncedPrefsSnapshot
+import com.example.data.preferences.NewsReaderFontScale
 import com.example.data.preferences.ThemePreference
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.AllotmentRepository
@@ -115,6 +116,7 @@ import com.example.ui.screens.IpoEventCalendarScreen
 import com.example.ui.screens.IpoFaqsScreen
 import com.example.ui.screens.IpoNewsScreen
 import com.example.ui.screens.MarketRadarScreen
+import com.example.ui.screens.NewsArticleReaderScreen
 import com.example.ui.screens.PrivacyPolicyScreen
 import com.example.ui.screens.SettingsBottomSheet
 import com.example.ui.screens.TermsConditionsScreen
@@ -161,6 +163,9 @@ object AdminDashboardRoute
 
 @Serializable
 object IpoNewsRoute
+
+@Serializable
+data class NewsArticleReaderRoute(val articleId: String)
 
 @Serializable
 object MarketRadarRoute
@@ -493,6 +498,7 @@ fun AppNavigation(
     val isUsBoardScreen = currentDestination?.hasRoute<UsIpoBoardRoute>() == true
     val isUsDetailScreen = currentDestination?.hasRoute<UsIpoDetailRoute>() == true
     val isNewsScreen = currentDestination?.hasRoute<IpoNewsRoute>() == true
+    val isNewsReaderScreen = currentDestination?.hasRoute<NewsArticleReaderRoute>() == true
     val isMarketRadarScreen = currentDestination?.hasRoute<MarketRadarRoute>() == true
     val isCompareIposScreen = currentDestination?.hasRoute<CompareIposRoute>() == true
     val isYearWiseListScreen = currentDestination?.hasRoute<YearWiseIpoListRoute>() == true
@@ -509,7 +515,7 @@ fun AppNavigation(
         isCalendarScreen || isAllotmentHubScreen || isFaqsScreen || isPrivacyScreen || isTermsScreen ||
         isUserProfileScreen || isAdminDashboardScreen
     val isBoardScreen = currentDestination?.hasRoute<IpoBoardRoute>() != false &&
-        !isNewsScreen && !isUsBoardScreen && !isUsDetailScreen && !isMarketRadarScreen &&
+        !isNewsScreen && !isNewsReaderScreen && !isUsBoardScreen && !isUsDetailScreen && !isMarketRadarScreen &&
         !isAllotmentAlertsScreen && !isDrawerSubScreen && !isDetailScreen
 
     LaunchedEffect(isNewsScreen, uiState.unreadNewsCount) {
@@ -555,7 +561,7 @@ fun AppNavigation(
         showSettingsSheet -> DrawerMenuItemId.SETTINGS
         showContactDialog -> DrawerMenuItemId.CONTACT_US
         isUsBoardScreen || isUsDetailScreen -> DrawerMenuItemId.USA_IPOS
-        isNewsScreen -> DrawerMenuItemId.IPO_NEWS
+        isNewsScreen || isNewsReaderScreen -> DrawerMenuItemId.IPO_NEWS
         isCompareIposScreen -> DrawerMenuItemId.COMPARE_IPOS
         isYearWiseListScreen -> DrawerMenuItemId.IPO_LIST_YEARWISE
         isYearWiseSubScreen -> DrawerMenuItemId.SUBSCRIPTION_YEARWISE
@@ -825,7 +831,7 @@ fun AppNavigation(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavigationRail = maxWidth >= 600.dp
         val drawerWidth = minOf(304.dp, maxWidth * 0.82f)
-        val hideChromeBars = isDetailScreen || isUsDetailScreen || isDrawerSubScreen
+        val hideChromeBars = isDetailScreen || isUsDetailScreen || isNewsReaderScreen || isDrawerSubScreen
         val showSecondaryPageBanner = (isDrawerSubScreen && !isPrivacyScreen && !isTermsScreen && !isAdminDashboardScreen && !isUserProfileScreen) || isUsDetailScreen
 
         val glass = LocalGlassStyle.current
@@ -1239,13 +1245,48 @@ fun AppNavigation(
                                         }
                                     },
                                     onAdImpression = { boardViewModel.recordAdImpression() },
+                                    onOpenArticle = { article ->
+                                        navController.navigate(NewsArticleReaderRoute(articleId = article.id)) {
+                                            launchSingleTop = true
+                                        }
+                                    },
                                 )
+                            }
+
+                            composable<NewsArticleReaderRoute> { entry ->
+                                val route = entry.toRoute<NewsArticleReaderRoute>()
+                                val readerFontScale by preferencesRepository.newsReaderFontScale
+                                    .collectAsStateWithLifecycle(initialValue = NewsReaderFontScale.MEDIUM)
+                                val article = remember(route.articleId, uiState.newsArticles) {
+                                    uiState.newsArticles.firstOrNull { it.id == route.articleId }
+                                        ?: com.example.data.model.IpoNewsCatalog.getLatestNews()
+                                            .firstOrNull { it.id == route.articleId }
+                                }
+                                if (article != null) {
+                                    NewsArticleReaderScreen(
+                                        article = article,
+                                        fontScale = readerFontScale,
+                                        onSelectFontScale = { scale ->
+                                            scope.launch {
+                                                preferencesRepository.setNewsReaderFontScale(scale)
+                                            }
+                                        },
+                                        onBack = { navController.popBackStack() },
+                                        onOpenIpoDetail = { ipoId ->
+                                            navController.popBackStack()
+                                            openIpoDetail(ipoId)
+                                        },
+                                    )
+                                } else {
+                                    LaunchedEffect(route.articleId) {
+                                        navController.popBackStack()
+                                    }
+                                }
                             }
 
                             composable<MarketRadarRoute> {
                                 MarketRadarScreen(
                                     uiState = uiState,
-                                    onSelectSortMode = boardViewModel::setRadarSortMode,
                                     onIpoClick = ::openIpoDetail,
                                     onBack = { navController.popBackStack() },
                                     onRefreshCatalog = boardViewModel::refreshCatalogNow,

@@ -320,14 +320,13 @@ class NewsThumbnailsTest {
         composeRule.onNodeWithTag("news_spotlight_photo_spot_img_3", useUnmergedTree = true)
             .assertIsDisplayed()
 
-        // Opening article detail sheet displays editorial reader sheet + feature image
+        // Tapping a news card opens the in-app article reader screen directly
         composeRule.onNodeWithTag("news_lazy_column")
             .performScrollToNode(hasTestTag("news_card_list_img_1"))
         composeRule.onNodeWithTag("news_card_list_img_1").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("news_article_reader_sheet").assertIsDisplayed()
-        composeRule.onNodeWithTag("news_reader_feature_photo_list_img_1", useUnmergedTree = true)
-            .assertIsDisplayed()
+        composeRule.onNodeWithTag("news_article_reader_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("news_reader_headline").assertIsDisplayed()
     }
 
     @Test

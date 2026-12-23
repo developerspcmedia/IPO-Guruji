@@ -59,8 +59,6 @@ enum class BoardTimelineTab(val label: String) {
 
 enum class RadarSortMode(val label: String) {
     SUBSCRIPTION_X("Most Subscribed"),
-    ISSUE_SIZE("IPO Size"),
-    CLOSING_SOON("Closing Soon"),
 }
 
 enum class BoardSortMode(val label: String) {
@@ -84,6 +82,8 @@ data class IpoBoardUiState(
     val radarIpos: List<IpoEntity> = emptyList(),
     val newsArticles: List<IpoNewsArticle> = IpoNewsCatalog.getLatestNews(),
     val boardFilter: BoardFilter = BoardFilter.MAINBOARD,
+    val mainboardCount: Int = 0,
+    val smeCount: Int = 0,
     val timelineTab: BoardTimelineTab = BoardTimelineTab.CURRENT,
     val statusFilter: StatusFilter = StatusFilter.ALL,
     val boardSortMode: BoardSortMode = BoardSortMode.DEFAULT,
@@ -91,7 +91,6 @@ data class IpoBoardUiState(
     val bookmarkedIpoIds: Set<String> = emptySet(),
     val compactCardsEnabled: Boolean = false,
     val biometricLockEnabled: Boolean = false,
-    val radarSortMode: RadarSortMode = RadarSortMode.SUBSCRIPTION_X,
     val searchQuery: String = "",
     val isSearchActive: Boolean = false,
     val isRefreshing: Boolean = false,
@@ -128,7 +127,6 @@ class IpoBoardViewModel(
     private val statusFilter = MutableStateFlow(StatusFilter.ALL)
     private val boardSortMode = MutableStateFlow(BoardSortMode.DEFAULT)
     private val savedOnlyFilter = MutableStateFlow(false)
-    private val radarSortMode = MutableStateFlow(RadarSortMode.SUBSCRIPTION_X)
     private val searchQuery = MutableStateFlow("")
     private val isSearchActive = MutableStateFlow(false)
     private val isRefreshing = MutableStateFlow(false)
@@ -170,17 +168,15 @@ class IpoBoardViewModel(
 
     private val filterFlow = combine(
         primaryFilterFlow,
-        radarSortMode,
         searchQuery,
         isSearchActive,
-    ) { primary, sortMode, query, searchOpen ->
+    ) { primary, query, searchOpen ->
         FilterParams(
             board = primary.board,
             timeline = primary.timeline,
             status = primary.status,
             boardSort = primary.boardSort,
             savedOnly = primary.savedOnly,
-            sortMode = sortMode,
             query = query,
             searchOpen = searchOpen,
         )
@@ -293,16 +289,17 @@ class IpoBoardViewModel(
         val nowMs = clockMs()
         val ipos = rawIpos.filter { IpoFilingVerifier.isDisplayableEntity(it, nowMs) }
         val query = filters.query.trim().lowercase()
+        val currentTabIpos = ipos.filter { ipo ->
+            IpoDateUtils.classifyTimelineTab(
+                openDate = ipo.openDate,
+                closeDate = ipo.closeDate,
+                listingDate = ipo.listingDate,
+                status = ipo.status,
+                referenceTimeMs = nowMs,
+            ) == IpoTimelineBucket.CURRENT
+        }
         val timelineScopedIpos = when (filters.timeline) {
-            BoardTimelineTab.CURRENT -> ipos.filter { ipo ->
-                IpoDateUtils.classifyTimelineTab(
-                    openDate = ipo.openDate,
-                    closeDate = ipo.closeDate,
-                    listingDate = ipo.listingDate,
-                    status = ipo.status,
-                    referenceTimeMs = nowMs,
-                ) == IpoTimelineBucket.CURRENT
-            }
+            BoardTimelineTab.CURRENT -> currentTabIpos
             BoardTimelineTab.UPCOMING -> ipos.filter { ipo ->
                 IpoDateUtils.classifyTimelineTab(
                     openDate = ipo.openDate,
@@ -320,12 +317,7 @@ class IpoBoardViewModel(
                 }.thenBy { it.companyName.lowercase() },
             )
         }
-        val filtered = timelineScopedIpos.filter { ipo ->
-            val boardMatches = when (filters.board) {
-                BoardFilter.ALL -> true
-                BoardFilter.MAINBOARD -> ipo.boardType == BoardType.MAINBOARD
-                BoardFilter.SME -> ipo.boardType == BoardType.SME
-            }
+        val matchingAcrossBoards = timelineScopedIpos.filter { ipo ->
             val queryMatches = if (query.isEmpty()) {
                 true
             } else {
@@ -339,7 +331,18 @@ class IpoBoardViewModel(
             } else {
                 true
             }
-            boardMatches && queryMatches && savedMatches
+            queryMatches && savedMatches
+        }
+        val mainboardCount = matchingAcrossBoards.count { it.boardType == BoardType.MAINBOARD }
+            .let { if (filters.timeline == BoardTimelineTab.LISTED) minOf(it, MAX_LISTED_TAB_ITEMS) else it }
+        val smeCount = matchingAcrossBoards.count { it.boardType == BoardType.SME }
+            .let { if (filters.timeline == BoardTimelineTab.LISTED) minOf(it, MAX_LISTED_TAB_ITEMS) else it }
+        val filtered = matchingAcrossBoards.filter { ipo ->
+            when (filters.board) {
+                BoardFilter.ALL -> true
+                BoardFilter.MAINBOARD -> ipo.boardType == BoardType.MAINBOARD
+                BoardFilter.SME -> ipo.boardType == BoardType.SME
+            }
         }.let { list ->
             if (filters.timeline == BoardTimelineTab.LISTED) {
                 list.take(MAX_LISTED_TAB_ITEMS)
@@ -364,13 +367,7 @@ class IpoBoardViewModel(
             }
         }
 
-        val radar = when (filters.sortMode) {
-            RadarSortMode.SUBSCRIPTION_X -> ipos.sortedByDescending { it.totalSubX }
-            RadarSortMode.ISSUE_SIZE -> ipos.sortedByDescending { it.issueSizeCr }
-            RadarSortMode.CLOSING_SOON -> ipos.sortedBy { ipo ->
-                IpoDateUtils.parseFlexibleDateMs(ipo.closeDate) ?: Long.MAX_VALUE
-            }
-        }
+        val radar = currentTabIpos.sortedByDescending { it.totalSubX }
 
         IpoBoardUiState(
             allIpos = ipos,
@@ -378,6 +375,8 @@ class IpoBoardViewModel(
             radarIpos = radar,
             newsArticles = syncMeta.newsArticles,
             boardFilter = filters.board,
+            mainboardCount = mainboardCount,
+            smeCount = smeCount,
             timelineTab = filters.timeline,
             statusFilter = filters.status,
             boardSortMode = filters.boardSort,
@@ -385,7 +384,6 @@ class IpoBoardViewModel(
             bookmarkedIpoIds = userPrefs.bookmarkedIpoIds,
             compactCardsEnabled = userPrefs.compactCardsEnabled,
             biometricLockEnabled = userPrefs.biometricLockEnabled,
-            radarSortMode = filters.sortMode,
             searchQuery = filters.query,
             isSearchActive = filters.searchOpen,
             isRefreshing = syncMeta.isRefreshing,
@@ -494,10 +492,6 @@ class IpoBoardViewModel(
         viewModelScope.launch {
             preferencesRepository.setBiometricLockEnabled(enabled)
         }
-    }
-
-    fun setRadarSortMode(mode: RadarSortMode) {
-        radarSortMode.value = mode
     }
 
     fun setSearchQuery(query: String) {
@@ -819,7 +813,6 @@ class IpoBoardViewModel(
         val status: StatusFilter,
         val boardSort: BoardSortMode,
         val savedOnly: Boolean,
-        val sortMode: RadarSortMode,
         val query: String,
         val searchOpen: Boolean,
     )

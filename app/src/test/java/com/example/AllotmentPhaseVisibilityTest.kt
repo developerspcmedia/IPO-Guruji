@@ -40,6 +40,7 @@ import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -390,6 +391,199 @@ class AllotmentPhaseVisibilityTest {
             )
             composeRule.onNodeWithText("Live Zero Lot Ventures").assertDoesNotExist()
             composeRule.onNodeWithText("Live Valid Energy").assertIsDisplayed()
+        } finally {
+            vmStore.clear()
+            db.close()
+        }
+    }
+
+    @Test
+    fun `allotmentPhaseLabel transitions cleanly across awaited, out, listing tomorrow, and listing today in IST`() {
+        val close = "18 Dec 2026"
+        val allot = "21 Dec 2026"
+        val list = "23 Dec 2026"
+
+        // Bidding still open (on close date) -> null
+        assertNull(
+            IpoDateUtils.allotmentPhaseLabel(
+                closeDate = close,
+                allotmentDate = allot,
+                listingDate = list,
+                status = IpoStatus.LIVE,
+                referenceTimeMs = istTimeMs(2026, Calendar.DECEMBER, 18, 15, 0),
+            ),
+        )
+
+        // Day after close, before allotment day -> ALLOTMENT AWAITED
+        assertEquals(
+            "ALLOTMENT AWAITED",
+            IpoDateUtils.allotmentPhaseLabel(
+                closeDate = close,
+                allotmentDate = allot,
+                listingDate = list,
+                status = IpoStatus.CLOSED,
+                referenceTimeMs = istTimeMs(2026, Calendar.DECEMBER, 19, 12, 0),
+            ),
+        )
+
+        // Allotment day before 10:00 AM IST -> ALLOTMENT AWAITED
+        assertEquals(
+            "ALLOTMENT AWAITED",
+            IpoDateUtils.allotmentPhaseLabel(
+                closeDate = close,
+                allotmentDate = allot,
+                listingDate = list,
+                status = IpoStatus.CLOSED,
+                referenceTimeMs = istTimeMs(2026, Calendar.DECEMBER, 21, 9, 59),
+            ),
+        )
+
+        // Allotment day at 10:00 AM IST -> ALLOTMENT OUT
+        assertEquals(
+            "ALLOTMENT OUT",
+            IpoDateUtils.allotmentPhaseLabel(
+                closeDate = close,
+                allotmentDate = allot,
+                listingDate = list,
+                status = IpoStatus.CLOSED,
+                referenceTimeMs = istTimeMs(2026, Calendar.DECEMBER, 21, 10, 0),
+            ),
+        )
+
+        // Day before listing -> LISTING TOMORROW
+        assertEquals(
+            "LISTING TOMORROW",
+            IpoDateUtils.allotmentPhaseLabel(
+                closeDate = close,
+                allotmentDate = allot,
+                listingDate = list,
+                status = IpoStatus.CLOSED,
+                referenceTimeMs = istTimeMs(2026, Calendar.DECEMBER, 22, 9, 0),
+            ),
+        )
+
+        // Listing day before 10:00 AM IST -> LISTING TODAY
+        assertEquals(
+            "LISTING TODAY",
+            IpoDateUtils.allotmentPhaseLabel(
+                closeDate = close,
+                allotmentDate = allot,
+                listingDate = list,
+                status = IpoStatus.CLOSED,
+                referenceTimeMs = istTimeMs(2026, Calendar.DECEMBER, 23, 9, 59),
+            ),
+        )
+
+        // Listing day at 10:00 AM IST -> null (now LISTED)
+        assertNull(
+            IpoDateUtils.allotmentPhaseLabel(
+                closeDate = close,
+                allotmentDate = allot,
+                listingDate = list,
+                status = IpoStatus.CLOSED,
+                referenceTimeMs = istTimeMs(2026, Calendar.DECEMBER, 23, 10, 0),
+            ),
+        )
+
+        // Missing/TBA allotment date falls back to ALLOTMENT AWAITED until listing tomorrow
+        assertEquals(
+            "ALLOTMENT AWAITED",
+            IpoDateUtils.allotmentPhaseLabel(
+                closeDate = close,
+                allotmentDate = "TBA",
+                listingDate = list,
+                status = IpoStatus.CLOSED,
+                referenceTimeMs = istTimeMs(2026, Calendar.DECEMBER, 21, 12, 0),
+            ),
+        )
+    }
+
+    @Test
+    fun `radarIpos includes only Bidding-now and Allotment-phase IPOs sorted by totalSubX descending`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, IpoDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val vmStore = ViewModelStore()
+        try {
+            val fixedNow = istTimeMs(2026, Calendar.DECEMBER, 20, 12, 0)
+            val liveHigh = baseEntity().copy(
+                id = "radar-live-high",
+                companyName = "Live High Sub Ltd",
+                boardType = BoardType.MAINBOARD,
+                status = IpoStatus.LIVE,
+                openDate = "18 Dec 2026",
+                closeDate = "22 Dec 2026",
+                allotmentDate = "23 Dec 2026",
+                listingDate = "26 Dec 2026",
+                totalSubX = 12.5,
+            )
+            val allotmentLow = baseEntity().copy(
+                id = "radar-allot-low",
+                companyName = "Allotment Low Sub Ltd",
+                boardType = BoardType.SME,
+                status = IpoStatus.CLOSED,
+                openDate = "15 Dec 2026",
+                closeDate = "18 Dec 2026",
+                allotmentDate = "19 Dec 2026",
+                listingDate = "23 Dec 2026",
+                totalSubX = 3.2,
+            )
+            val upcomingIpo = baseEntity().copy(
+                id = "radar-upcoming-excluded",
+                companyName = "Upcoming Hidden Ltd",
+                boardType = BoardType.MAINBOARD,
+                status = IpoStatus.UPCOMING,
+                openDate = "28 Dec 2026",
+                closeDate = "30 Dec 2026",
+                allotmentDate = "31 Dec 2026",
+                listingDate = "04 Jan 2027",
+                totalSubX = 99.0,
+            )
+            val listedIpo = baseEntity().copy(
+                id = "radar-listed-excluded",
+                companyName = "Listed Hidden Ltd",
+                boardType = BoardType.MAINBOARD,
+                status = IpoStatus.CLOSED,
+                openDate = "01 Dec 2026",
+                closeDate = "03 Dec 2026",
+                allotmentDate = "04 Dec 2026",
+                listingDate = "08 Dec 2026",
+                totalSubX = 50.0,
+            )
+
+            runBlocking {
+                db.ipoDao().insertAll(listOf(liveHigh, allotmentLow, upcomingIpo, listedIpo))
+            }
+
+            val repo = IpoRepository(db.ipoDao())
+            val prefs = isolatedPrefs(context)
+            val factory = object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    return IpoBoardViewModel(
+                        ipoRepository = repo,
+                        preferencesRepository = prefs,
+                        newsRepository = IpoNewsRepository(),
+                        appContext = null,
+                        clockMs = { fixedNow },
+                    ) as T
+                }
+            }
+            val viewModel = ViewModelProvider(vmStore, factory)[IpoBoardViewModel::class.java]
+            composeRule.setContent {
+                viewModel.uiState.collectAsState()
+            }
+
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                !viewModel.uiState.value.isLoading && viewModel.uiState.value.radarIpos.isNotEmpty()
+            }
+
+            val radarIds = viewModel.uiState.value.radarIpos.map { it.id }
+            assertEquals(listOf("radar-live-high", "radar-allot-low"), radarIds)
+            assertFalse("Upcoming IPO must not appear in radar", "radar-upcoming-excluded" in radarIds)
+            assertFalse("Listed IPO must not appear in radar", "radar-listed-excluded" in radarIds)
         } finally {
             vmStore.clear()
             db.close()

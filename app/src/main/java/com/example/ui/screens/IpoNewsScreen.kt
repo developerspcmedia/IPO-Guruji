@@ -123,20 +123,30 @@ fun IpoNewsScreen(
     onSendTestNewsAlert: () -> Unit = {},
     onSendTestUsaNewsAlert: () -> Unit = {},
     onAdImpression: () -> Unit = {},
+    onOpenArticle: ((IpoNewsArticle) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val marketColors = LocalMarketColors.current
     val canRequestAds by ConsentManager.canRequestAds.collectAsStateWithLifecycle()
     var selectedCategory by remember { mutableStateOf(NewsCategory.ALL) }
     var activeArticle by remember { mutableStateOf<IpoNewsArticle?>(null) }
+    var inlineFontScale by remember { mutableStateOf(com.example.data.preferences.NewsReaderFontScale.MEDIUM) }
     var showNewsAlertsSheet by remember { mutableStateOf(false) }
+
+    val openArticleInApp: (IpoNewsArticle) -> Unit = { article ->
+        if (onOpenArticle != null) {
+            onOpenArticle(article)
+        } else {
+            activeArticle = article
+        }
+    }
 
     LaunchedEffect(highlightedArticleId, articles) {
         val targetId = highlightedArticleId
         if (!targetId.isNullOrBlank()) {
             val matched = articles.firstOrNull { it.id == targetId }
             if (matched != null) {
-                activeArticle = matched
+                openArticleInApp(matched)
             }
             onConsumeHighlightedArticle()
         }
@@ -363,7 +373,7 @@ fun IpoNewsScreen(
                         item(key = "featured_${featuredArticle.id}") {
                             FeaturedNewsCard(
                                 article = featuredArticle,
-                                onClick = { activeArticle = featuredArticle },
+                                onClick = { openArticleInApp(featuredArticle) },
                             )
                         }
                     } else {
@@ -431,13 +441,13 @@ fun IpoNewsScreen(
                             if (useSpotlightFeature) {
                                 MagazineSpotlightCard(
                                     article = article,
-                                    onClick = { activeArticle = article },
+                                    onClick = { openArticleInApp(article) },
                                     onOpenLinkedIpo = { ipoId -> onOpenIpoDetail(ipoId) },
                                 )
                             } else {
                                 NewsArticleCard(
                                     article = article,
-                                    onClick = { activeArticle = article },
+                                    onClick = { openArticleInApp(article) },
                                     onOpenLinkedIpo = { ipoId -> onOpenIpoDetail(ipoId) },
                                 )
                             }
@@ -471,153 +481,17 @@ fun IpoNewsScreen(
     }
 
     activeArticle?.let { article ->
-        val glass = LocalGlassStyle.current
-        ModalBottomSheet(
-            onDismissRequest = { activeArticle = null },
-            shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
-            containerColor = glass.sheetFill,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 28.dp)
-                    .testTag("news_article_reader_sheet"),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    NewsCategoryBadge(category = article.category)
-                    Text(
-                        text = "${article.readTimeMinutes} MIN READ • ${article.publishedAgo.uppercase(Locale.US)}",
-                        style = MonoNumericStyle.copy(
-                            fontSize = 11.sp,
-                            letterSpacing = 0.5.sp,
-                        ),
-                        color = marketColors.mutedText,
-                    )
-                }
-
-                Text(
-                    text = article.title,
-                    style = MaterialTheme.typography.headlineSmall.copy(
-                        fontFamily = PlusJakartaSans,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 22.sp,
-                        lineHeight = 28.sp,
-                        letterSpacing = (-0.35).sp,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    NewsPublisherMiniBadge(article = article, size = 24.dp)
-                    Text(
-                        text = article.source,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-
-                NewsEditorialFeaturePhoto(
-                    article = article,
-                    height = if (article.imageUrl.isNotBlank()) 200.dp else 132.dp,
-                    shape = RoundedCornerShape(18.dp),
-                    imageTag = "news_reader_feature_photo_${article.id}",
-                    showBottomScrim = false,
-                )
-
-                HorizontalDivider(color = marketColors.border)
-
-                article.fullBody.forEachIndexed { paragraphIndex, paragraph ->
-                    if (paragraphIndex == 0) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(3.dp)
-                                    .height(54.dp)
-                                    .clip(RoundedCornerShape(99.dp))
-                                    .background(MaterialTheme.colorScheme.primary),
-                            )
-                            Text(
-                                text = paragraph,
-                                style = MaterialTheme.typography.bodyLarge.copy(
-                                    fontFamily = InterSans,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 16.sp,
-                                    lineHeight = 24.5.sp,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    } else {
-                        Text(
-                            text = paragraph,
-                            style = MaterialTheme.typography.bodyLarge.copy(
-                                lineHeight = 25.sp,
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-
-                if (article.linkedIpoId != null && article.linkedIpoName != null) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Button(
-                        onClick = {
-                            val targetId = article.linkedIpoId
-                            activeArticle = null
-                            onOpenIpoDetail(targetId)
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
-                            .testTag("news_open_ipo_button"),
-                    ) {
-                        Text("View ${article.linkedIpoName} Financials")
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-
-                if (article.articleUrl.isNotBlank()) {
-                    OutlinedButton(
-                        onClick = {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(article.articleUrl))
-                            runCatching { context.startActivity(intent) }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
-                            .testTag("news_open_source_button"),
-                    ) {
-                        Text("Read on ${article.source}")
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-            }
-        }
+        NewsArticleReaderScreen(
+            article = article,
+            fontScale = inlineFontScale,
+            onSelectFontScale = { inlineFontScale = it },
+            onBack = { activeArticle = null },
+            onOpenIpoDetail = { targetId ->
+                activeArticle = null
+                onOpenIpoDetail(targetId)
+            },
+            enableWebView = false,
+        )
     }
 
     if (showNewsAlertsSheet) {

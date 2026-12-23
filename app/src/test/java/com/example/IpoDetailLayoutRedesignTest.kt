@@ -10,8 +10,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import com.example.data.local.IpoSeedData
-import com.example.ui.screens.FreshVsOfsVisualBarCard
 import com.example.ui.screens.IpoDetailScreen
+import com.example.ui.screens.IpoDetailsBreakdownCard
 import com.example.ui.theme.IpoPulseTheme
 import com.example.ui.viewmodel.DetailTab
 import org.junit.Assert.assertEquals
@@ -45,7 +45,7 @@ class IpoDetailLayoutRedesignTest {
     )
 
     @Test
-    fun `all tab follows requested card order and omits deleted reservation cards`() {
+    fun `all tab follows requested card order and removes duplicate cards`() {
         val sample = sampleMainboardIpo()
 
         composeRule.setContent {
@@ -65,29 +65,32 @@ class IpoDetailLayoutRedesignTest {
         val orderedTags = listOf(
             "ipo_schedule_card",
             "ipo_details_breakdown_card",
-            "fresh_ofs_visual_card",
             "live_subscription_card",
             "application_breakup_card",
-            "category_lot_table",
+            "lots_and_amount_card",
+            "allotment_odds_card",
+            "financials_section_card",
+            "business_overview_card",
             "offer_documents_card",
-            "detail_track_allotment_btn",
+            "smart_ipo_alerts_card",
             "ipo_disclaimer_card",
         )
 
         orderedTags.forEach { tag ->
             composeRule.onNodeWithTag("detail_lazy_column")
                 .performScrollToNode(hasTestTag(tag))
-            composeRule.onNodeWithTag(tag).assertIsDisplayed()
+            composeRule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
         }
 
-        // Deleted cards must not exist anywhere on the All tab
-        composeRule.onNodeWithTag("daily_subscription_table_card").assertDoesNotExist()
-        composeRule.onNodeWithTag("applications_reserved_card").assertDoesNotExist()
-        composeRule.onNodeWithTag("reservation_category_card").assertDoesNotExist()
+        // Removed standalone/duplicate cards must not exist
+        composeRule.onNodeWithTag("fresh_ofs_visual_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("ipo_detail_public_data_note").assertDoesNotExist()
+        composeRule.onNodeWithTag("registrar_contact_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("detail_check_allotment_fab").assertDoesNotExist()
     }
 
     @Test
-    fun `lot size card shows only Retail, S-HNI, and Big HNI rows without Max rows`() {
+    fun `lots and amount card shows segmented chips and collapsible all categories table`() {
         val sample = sampleMainboardIpo()
         var appliedLots = -1
 
@@ -106,25 +109,28 @@ class IpoDetailLayoutRedesignTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("detail_lazy_column")
-            .performScrollToNode(hasTestTag("lot_tier_bhni_min"))
+            .performScrollToNode(hasTestTag("lots_and_amount_card"))
 
         composeRule.onNodeWithTag("lot_tier_retail_min").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("lot_tier_retail_max").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("lot_tier_shni_min").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("lot_tier_bhni_min").performScrollTo().assertIsDisplayed()
 
-        // Max rows must be hidden
-        composeRule.onNodeWithTag("lot_tier_retail_max").assertDoesNotExist()
-        composeRule.onNodeWithTag("lot_tier_shni_max").assertDoesNotExist()
-        assertTrue(composeRule.onAllNodesWithText("Retail (Max)").fetchSemanticsNodes().isEmpty())
-        assertTrue(composeRule.onAllNodesWithText("S-HNI (Max)").fetchSemanticsNodes().isEmpty())
+        // Table is collapsed by default
+        composeRule.onNodeWithTag("category_lot_table").assertDoesNotExist()
 
-        // Clicking a category row still loads lots into the calculator
+        // Clicking a category chip updates lots
         composeRule.onNodeWithTag("lot_tier_bhni_min").performClick()
         assertEquals(sample.bHniMinLots, appliedLots)
+
+        // Expanding "All categories" reveals the table
+        composeRule.onNodeWithTag("toggle_all_categories_btn").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("category_lot_table").assertIsDisplayed()
     }
 
     @Test
-    fun `application breakup displays Times and Retail Times in compact x format instead of 1 in N odds`() {
+    fun `estimated applications section starts collapsed and omits duplicate times columns`() {
         val sample = sampleMainboardIpo()
 
         composeRule.setContent {
@@ -144,35 +150,33 @@ class IpoDetailLayoutRedesignTest {
         composeRule.onNodeWithTag("detail_lazy_column")
             .performScrollToNode(hasTestTag("application_breakup_card"))
 
-        composeRule.onNodeWithText("Retail Times").assertIsDisplayed()
-        composeRule.onNodeWithText("Times").assertIsDisplayed()
-        assertTrue(composeRule.onAllNodesWithText("11.20x").fetchSemanticsNodes().isNotEmpty())
-        assertTrue(composeRule.onAllNodesWithText("9.40x").fetchSemanticsNodes().isNotEmpty())
-        assertTrue(composeRule.onAllNodesWithText("16.50x").fetchSemanticsNodes().isNotEmpty())
+        // Collapsed by default
+        composeRule.onNodeWithTag("breakup_row_retail").assertDoesNotExist()
 
-        // Old odds labels and "1 in N" format must not appear in Application-Wise Breakup
-        assertTrue(composeRule.onAllNodesWithText("Retail Odds").fetchSemanticsNodes().isEmpty())
-        assertTrue(composeRule.onAllNodesWithText("Chance").fetchSemanticsNodes().isEmpty())
-        assertTrue(composeRule.onAllNodesWithText("1 in ", substring = true).fetchSemanticsNodes().isEmpty())
+        // Expand section
+        composeRule.onNodeWithTag("application_breakup_card").performScrollTo().performClick()
+        composeRule.mainClock.advanceTimeBy(400)
+        composeRule.waitForIdle()
 
-        // Reservation Category Wise is also removed from Subscription tab
-        composeRule.onNodeWithTag("reservation_category_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("breakup_row_retail").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Reserved Apps").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Total Applied").performScrollTo().assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithText("Retail Times").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Times").fetchSemanticsNodes().isEmpty())
     }
 
     @Test
-    fun `fresh vs ofs monochrome card renders cleanly in light and dark themes`() {
+    fun `fresh vs ofs split renders cleanly inside ipo details card`() {
         val sample = sampleMainboardIpo()
 
         composeRule.setContent {
             IpoPulseTheme(darkTheme = true) {
-                FreshVsOfsVisualBarCard(ipo = sample)
+                IpoDetailsBreakdownCard(ipo = sample)
             }
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("fresh_ofs_visual_card").assertIsDisplayed()
-        composeRule.onNodeWithText("Fresh Issue vs OFS Split").assertIsDisplayed()
-        composeRule.onNodeWithText("Fresh Issue").assertIsDisplayed()
-        composeRule.onNodeWithText("Offer for Sale (OFS)").assertIsDisplayed()
+        composeRule.onNodeWithTag("ipo_details_breakdown_card").assertIsDisplayed()
+        composeRule.onNodeWithText("Fresh ₹650.0 Cr (65%) · OFS ₹350.0 Cr (35%)").assertIsDisplayed()
     }
 }

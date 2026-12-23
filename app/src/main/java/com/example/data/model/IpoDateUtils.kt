@@ -633,6 +633,53 @@ object IpoDateUtils {
     }
 
     /**
+     * Returns the dynamic uppercase badge label for an IPO currently in the post-close,
+     * pre-listing allotment phase in IST:
+     * - `LISTING TODAY`: on listing day before the 10:00 AM IST listing cutoff
+     * - `LISTING TOMORROW`: the calendar day immediately before listingDate
+     * - `ALLOTMENT OUT`: once allotmentDate has arrived (today > allotmentDate, or >= 10:00 AM IST on allotmentDate)
+     * - `ALLOTMENT AWAITED`: otherwise (after closeDate and before allotment cutoff, or if allotmentDate is TBA)
+     *
+     * Returns `null` when the IPO is not in the allotment phase.
+     */
+    fun allotmentPhaseLabel(
+        closeDate: String,
+        allotmentDate: String,
+        listingDate: String,
+        status: IpoStatus,
+        referenceTimeMs: Long = System.currentTimeMillis(),
+    ): String? {
+        if (!isInAllotmentPhase(
+                closeDate = closeDate,
+                listingDate = listingDate,
+                status = status,
+                referenceTimeMs = referenceTimeMs,
+            )
+        ) {
+            return null
+        }
+        val today = startOfDayMs(referenceTimeMs)
+        val listMs = parseFlexibleDateMs(listingDate, referenceTimeMs)
+        return when {
+            listMs != null && listMs == today -> "LISTING TODAY"
+            listMs != null && listMs == today + ONE_DAY_MS -> "LISTING TOMORROW"
+            isAllotmentDateArrived(allotmentDate, referenceTimeMs) -> "ALLOTMENT OUT"
+            else -> "ALLOTMENT AWAITED"
+        }
+    }
+
+    fun allotmentPhaseLabel(
+        ipo: IpoEntity,
+        referenceTimeMs: Long = System.currentTimeMillis(),
+    ): String? = allotmentPhaseLabel(
+        closeDate = ipo.closeDate,
+        allotmentDate = ipo.allotmentDate,
+        listingDate = ipo.listingDate,
+        status = ipo.status,
+        referenceTimeMs = referenceTimeMs,
+    )
+
+    /**
      * Returns true ONLY when an IPO has confirmed Open & Close dates and today falls
      * within the active bidding window (`openDate <= today <= closeDate`).
      */

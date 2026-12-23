@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.example.data.local.IpoSeedData
 import com.example.data.model.BoardType
@@ -15,7 +16,7 @@ import com.example.ui.components.IpoCard
 import com.example.ui.components.buildBoardShareMessage
 import com.example.ui.components.buildIpoShareMessage
 import com.example.ui.screens.AllotmentProbabilityCard
-import com.example.ui.screens.ApplicationBreakupCard
+import com.example.ui.screens.ApplicationBreakupSection
 import com.example.ui.screens.CompanyOverviewCard
 import com.example.ui.screens.CompareIposScreen
 import com.example.ui.screens.DetailHeroSummaryCard
@@ -25,6 +26,7 @@ import com.example.ui.screens.MarketRadarScreen
 import com.example.ui.theme.IpoPulseTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -278,24 +280,14 @@ class SourceAndSubscriptionDisplayTest {
         // Top "Source:" row is removed
         assertTrue(composeRule.onAllNodesWithText("Source:").fetchSemanticsNodes().isEmpty())
 
-        // Bottom source line sits below Total and above Verify line with exact text
-        composeRule.onNodeWithTag("live_subscription_source_value")
-            .performScrollTo()
-            .assertIsDisplayed()
-        composeRule.onNodeWithText("Source: InvestorGain (single exchange, final)")
-            .performScrollTo()
-            .assertIsDisplayed()
+        // Source / Sources lines are removed from Subscription card
+        composeRule.onNodeWithTag("live_subscription_source_value").assertDoesNotExist()
+        composeRule.onNodeWithTag("live_subscription_sources_status").assertDoesNotExist()
         assertTrue(composeRule.onAllNodesWithText("NSE (complete)", substring = true).fetchSemanticsNodes().isEmpty())
 
-        composeRule.onNodeWithText("Verify official NSE/BSE exchange bidding")
+        composeRule.onNodeWithTag("verify_subscription_exchange_btn")
             .performScrollTo()
             .assertIsDisplayed()
-
-        val totalY = composeRule.onNodeWithText("Total:").fetchSemanticsNode().positionInRoot.y
-        val sourceY = composeRule.onNodeWithTag("live_subscription_source_value").fetchSemanticsNode().positionInRoot.y
-        val verifyY = composeRule.onNodeWithText("Verify official NSE/BSE exchange bidding").fetchSemanticsNode().positionInRoot.y
-        assertTrue("Source line ($sourceY) must be below Total row ($totalY)", sourceY > totalY)
-        assertTrue("Source line ($sourceY) must be above Verify line ($verifyY)", sourceY < verifyY)
     }
 
     @Test
@@ -351,26 +343,34 @@ class SourceAndSubscriptionDisplayTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Data as of 3 Dec 2026, 10:10 AM IST").assertIsDisplayed()
-        composeRule.onNodeWithText("Source: InvestorGain (NSE + BSE combined)")
-            .performScrollTo()
-            .assertIsDisplayed()
+        composeRule.onNodeWithTag("live_subscription_source_value").assertDoesNotExist()
+        composeRule.onNodeWithTag("live_subscription_sources_status").assertDoesNotExist()
+        assertEquals(
+            "Source: InvestorGain (NSE + BSE combined)",
+            com.example.ui.screens.resolveSubscriptionSourceFooter(combinedIpo),
+        )
 
         activeIpo.value = nseOnlyIpo
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Source: NSE only (partial)")
-            .performScrollTo()
-            .assertIsDisplayed()
+        composeRule.onNodeWithTag("live_subscription_source_value").assertDoesNotExist()
+        assertEquals(
+            "Source: NSE only (partial)",
+            com.example.ui.screens.resolveSubscriptionSourceFooter(nseOnlyIpo),
+        )
 
         activeIpo.value = legacyCachedComplete
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Source: InvestorGain (single exchange, final)")
-            .performScrollTo()
-            .assertIsDisplayed()
+        composeRule.onNodeWithTag("live_subscription_source_value").assertDoesNotExist()
         assertTrue(composeRule.onAllNodesWithText("NSE (complete)", substring = true).fetchSemanticsNodes().isEmpty())
+        assertEquals(
+            "Source: InvestorGain (single exchange, final)",
+            com.example.ui.screens.resolveSubscriptionSourceFooter(legacyCachedComplete),
+        )
 
         activeIpo.value = noSourceIpo
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("live_subscription_source_value").assertDoesNotExist()
+        assertNull(com.example.ui.screens.resolveSubscriptionSourceFooter(noSourceIpo))
     }
 
     @Test
@@ -395,11 +395,16 @@ class SourceAndSubscriptionDisplayTest {
                         androidx.compose.foundation.rememberScrollState(),
                     ),
                 ) {
-                    ApplicationBreakupCard(ipo = ipo)
+                    ApplicationBreakupSection(ipo = ipo)
                     AllotmentProbabilityCard(ipo = ipo)
                 }
             }
         }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("application_breakup_card")
+            .performScrollTo()
+            .performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("application_breakup_estimated_caption")
@@ -443,7 +448,6 @@ class SourceAndSubscriptionDisplayTest {
                         allIpos = listOf(closedNoSub),
                         radarIpos = listOf(closedNoSub),
                     ),
-                    onSelectSortMode = {},
                     onIpoClick = {},
                     onBack = {},
                 )
@@ -454,6 +458,7 @@ class SourceAndSubscriptionDisplayTest {
         composeRule.onNodeWithTag("radar_card_radar-closed-untracked").assertIsDisplayed()
         composeRule.onNodeWithTag("radar_subscription_row_radar-closed-untracked").assertDoesNotExist()
         composeRule.onNodeWithTag("radar_total_sub_badge_radar-closed-untracked").assertDoesNotExist()
+        composeRule.onNodeWithText("Subscription data abhi available nahi hai").assertIsDisplayed()
     }
 
     @Test
@@ -490,19 +495,14 @@ class SourceAndSubscriptionDisplayTest {
             IpoPulseTheme {
                 androidx.compose.foundation.layout.Column {
                     IpoCard(ipo = tbaIpo, onClick = {}, onShareClick = {})
-                    DetailHeroSummaryCard(
-                        ipo = tbaIpo,
-                        isRefreshing = false,
-                        onRefresh = {},
-                        onShareIpo = {},
-                        onVerifyOnline = {},
-                    )
+                    DetailHeroSummaryCard(ipo = tbaIpo)
                     IpoDetailsBreakdownCard(ipo = tbaIpo)
                 }
             }
         }
         composeRule.waitForIdle()
-        assertTrue(composeRule.onAllNodesWithText("Price band TBA").fetchSemanticsNodes().size >= 3)
+        assertTrue(composeRule.onAllNodesWithText("TBA").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Price band TBA").fetchSemanticsNodes().isNotEmpty())
     }
 
     @Test

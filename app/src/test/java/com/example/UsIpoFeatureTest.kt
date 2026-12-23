@@ -833,7 +833,7 @@ class UsIpoFeatureTest {
             IpoPulseTheme(darkTheme = false) {
                 IpoDetailScreen(
                     ipo = crystal,
-                    selectedTab = DetailTab.OVERVIEW,
+                    selectedTab = DetailTab.ALL,
                     onSelectTab = {},
                     onBack = {},
                     onUpdateLots = {},
@@ -843,11 +843,10 @@ class UsIpoFeatureTest {
             }
         }
 
-        composeTestRule.onNodeWithTag("detail_check_allotment_fab").assertIsDisplayed().performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("detail_check_allotment_sheet").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("detail_check_allotment_registrar_btn").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("detail_check_allotment_tracker_btn").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("detail_check_allotment_fab").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("detail_lazy_column")
+            .performScrollToNode(androidx.compose.ui.test.hasTestTag("smart_ipo_alerts_card"))
+        composeTestRule.onNodeWithTag("detail_track_allotment_btn").assertIsDisplayed().performClick()
         assertEquals(crystal.id, trackedIpoId)
     }
 
@@ -2136,20 +2135,21 @@ class UsIpoFeatureTest {
         }
         composeTestRule.waitForIdle()
 
-        // 1. LiveSubscriptionCard displays authoritative source label
+        // 1. LiveSubscriptionCard omits source attribution lines
         composeTestRule.onNodeWithTag("detail_lazy_column").performScrollToNode(
             androidx.compose.ui.test.hasTestTag("live_subscription_card"),
         )
-        composeTestRule.onNodeWithTag("live_subscription_source_value").assertExists()
+        composeTestRule.onNodeWithTag("live_subscription_source_value").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("live_subscription_sources_status").assertDoesNotExist()
 
-        // 2. ApplicationBreakupCard shows ESTIMATED badge when live exchange counts are not yet available
+        // 2. ApplicationBreakupSection shows Estimate badge when live exchange counts are not yet available
         composeTestRule.onNodeWithTag("detail_lazy_column").performScrollToNode(
             androidx.compose.ui.test.hasTestTag("application_breakup_card"),
         )
-        composeTestRule.onNodeWithTag("application_breakup_source_badge").assertExists()
-        composeTestRule.onNodeWithText("ESTIMATED", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithTag("application_breakup_source_badge", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithText("Estimate", useUnmergedTree = true).assertExists()
 
-        // 3. Switching to live exchange application counts immediately flips badge to LIVE EXCHANGE
+        // 3. Switching to live exchange application counts immediately flips badge to Live
         ipoState.value = baseIpo.copy(
             liveApplicationCounts = listOf(
                 com.example.data.model.LiveApplicationCount("retail", "Retail", 210_000L, 1_879_500L, 8.95),
@@ -2162,7 +2162,7 @@ class UsIpoFeatureTest {
         composeTestRule.onNodeWithTag("detail_lazy_column").performScrollToNode(
             androidx.compose.ui.test.hasTestTag("application_breakup_card"),
         )
-        composeTestRule.onNodeWithText("LIVE EXCHANGE", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithText("Live", useUnmergedTree = true).assertExists()
     }
 
     @Test

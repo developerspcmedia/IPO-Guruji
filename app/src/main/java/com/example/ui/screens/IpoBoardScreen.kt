@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,7 +62,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -136,11 +136,6 @@ fun IpoBoardScreen(
     val isListedTab = uiState.timelineTab == BoardTimelineTab.LISTED
     var shareTargetIpo by remember { mutableStateOf<IpoEntity?>(null) }
     var showBoardShareSheet by remember { mutableStateOf(false) }
-    val countWord = if (uiState.filteredIpos.size == 1) "IPO" else "IPOs"
-    val boardSubtitle = when (uiState.boardFilter) {
-        BoardFilter.ALL, BoardFilter.MAINBOARD -> "Mainboard • ${uiState.filteredIpos.size} $countWord"
-        BoardFilter.SME -> "SME • ${uiState.filteredIpos.size} $countWord"
-    }
 
     Column(
         modifier = modifier.fillMaxSize(),
@@ -302,37 +297,17 @@ fun IpoBoardScreen(
                     .padding(top = 2.dp, bottom = 8.dp),
             )
 
-            // Unified Board Filter Row: Mainboard | SME
+            // Unified Full-Width Board Filter Row with live count badges
             BoardSegmentFilterRow(
                 selectedFilter = uiState.boardFilter,
+                mainboardCount = uiState.mainboardCount,
+                smeCount = uiState.smeCount,
                 onSelectFilter = onSelectBoardFilter,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
-                    .padding(bottom = 4.dp),
+                    .padding(bottom = 6.dp),
             )
-
-            // Sticky Board Segment & Count Label Row directly above the list cards
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp)
-                    .padding(bottom = 6.dp)
-                    .testTag("board_count_label_row"),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = boardSubtitle,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontFeatureSettings = "tnum",
-                    ),
-                    fontWeight = FontWeight.SemiBold,
-                    color = marketColors.mutedText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("board_count_label_text"),
-                )
-            }
 
             PullToRefreshBox(
                 isRefreshing = uiState.isRefreshing,
@@ -406,22 +381,15 @@ fun IpoBoardScreen(
                             }
                         }
                     } else {
-                        // Compact Last Sync Date/Time + Data Refresh & Live Subscription Radar Strip
+                        // Ultra-slim Last Sync Strip + Compare & Live Sub Row directly below
                         item(key = "market_pulse") {
                             MarketPulseBanner(
                                 lastSyncedLabel = uiState.lastSyncedLabel,
                                 isDataDelayed = uiState.isDataDelayed,
                                 isRefreshingCatalog = uiState.isRefreshingCatalog || uiState.isRefreshing,
                                 onRefreshCatalog = onRefreshCatalog,
+                                onOpenCompare = { onOpenCompare(null) },
                                 onOpenRadar = onOpenRadar,
-                            )
-                        }
-
-                        // Prominent Main-Screen Compare IPOs Quick Action Strip
-                        item(key = "compare_ipos_banner") {
-                            CompareIposQuickBanner(
-                                ipoCount = uiState.allIpos.size,
-                                onClick = { onOpenCompare(null) },
                             )
                         }
 
@@ -514,14 +482,14 @@ fun IpoBoardScreen(
                                     CurrentGroupSectionLabel(
                                         text = stringResource(R.string.current_section_allotment_phase),
                                         accentColor = marketColors.ctaGold,
-                                        topPaddingDp = 2,
+                                        topPaddingDp = 6,
                                         tag = "current_section_allotment_label",
                                     )
                                 } else if (index == firstOpenIndex) {
                                     CurrentGroupSectionLabel(
                                         text = stringResource(R.string.current_section_bidding_open),
                                         accentColor = marketColors.liveAccent,
-                                        topPaddingDp = if (firstAllotmentIndex >= 0) 6 else 2,
+                                        topPaddingDp = if (firstAllotmentIndex >= 0) 10 else 6,
                                         tag = "current_section_open_label",
                                     )
                                 }
@@ -577,28 +545,32 @@ private fun CurrentGroupSectionLabel(
     topPaddingDp: Int,
     tag: String,
 ) {
-    val marketColors = LocalMarketColors.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = topPaddingDp.dp, bottom = 6.dp, start = 2.dp, end = 2.dp)
+            .padding(top = topPaddingDp.dp, bottom = 4.dp, start = 4.dp, end = 4.dp)
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(
             modifier = Modifier
-                .size(6.dp)
+                .size(7.dp)
                 .clip(CircleShape)
                 .background(accentColor),
         )
         Text(
             text = text,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
-            color = marketColors.mutedText,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+        )
+        HorizontalDivider(
+            modifier = Modifier.weight(1f),
+            thickness = 0.8.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
         )
     }
 }
@@ -676,283 +648,204 @@ private fun MarketPulseBanner(
     isDataDelayed: Boolean = false,
     isRefreshingCatalog: Boolean,
     onRefreshCatalog: () -> Unit,
+    onOpenCompare: () -> Unit,
     onOpenRadar: () -> Unit,
 ) {
     val marketColors = LocalMarketColors.current
     val glass = LocalGlassStyle.current
-    val bannerSurfaceShape = RoundedCornerShape(16.dp)
-    Surface(
-        shape = bannerSurfaceShape,
-        color = if (glass.isDark) MaterialTheme.colorScheme.surface else Color.Transparent,
-        border = if (glass.isDark) BorderStroke(1.dp, marketColors.border) else null,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("market_pulse_banner"),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(
-                    if (glass.isDark) {
-                        Modifier
-                    } else {
-                        Modifier.background(
-                            Brush.linearGradient(
-                                colors = listOf(
-                                    Color(0xFF18181B),
-                                    Color(0xFF27272A),
-                                ),
-                            ),
-                        )
-                    },
-                )
-                .padding(horizontal = 13.dp, vertical = 10.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Text(
-                            text = "Last Sync",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (glass.isDark) marketColors.mutedText else Color(0xFFD4D4D8),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            modifier = Modifier.testTag("verified_filings_badge"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.VerifiedUser,
-                                contentDescription = "Updated filings",
-                                tint = Color(0xFF4ADE80),
-                                modifier = Modifier.size(11.dp),
-                            )
-                            Text(
-                                text = "Updated",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFF86EFAC),
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(1.dp))
-                    Text(
-                        text = lastSyncedLabel,
-                        style = MonoNumericStyle.copy(
-                            fontSize = MaterialTheme.typography.labelMedium.fontSize,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        color = if (glass.isDark) MaterialTheme.colorScheme.onSurface else Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("last_sync_datetime"),
-                    )
-                    if (isDataDelayed) {
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Data may be delayed",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            fontWeight = FontWeight.Medium,
-                            color = Color(0xFFFBBF24),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("delayed_data_notice"),
-                        )
-                    }
-                }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Surface(
-                    onClick = onRefreshCatalog,
-                    shape = RoundedCornerShape(99.dp),
-                    color = Color(0x2B34D399),
-                    border = BorderStroke(1.dp, Color(0x596EE7B7)),
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("refresh_catalog_button"),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        if (isRefreshingCatalog) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(13.dp),
-                                strokeWidth = 1.8.dp,
-                                color = Color(0xFF6EE7B7),
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Refresh IPO data",
-                                tint = Color(0xFF6EE7B7),
-                                modifier = Modifier.size(14.dp),
-                            )
-                        }
-                        Text(
-                            text = if (isRefreshingCatalog) "Syncing" else "Sync",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF6EE7B7),
-                        )
-                    }
-                }
-
-                Surface(
-                    onClick = onOpenRadar,
-                    shape = RoundedCornerShape(99.dp),
-                    color = if (glass.isDark) MaterialTheme.colorScheme.surfaceVariant else Color(0x26FFFFFF),
-                    border = BorderStroke(1.dp, if (glass.isDark) marketColors.border else Color(0x4094A3B8)),
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("open_radar_button"),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(start = 9.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(marketColors.liveAccent),
-                        )
-                        Text(
-                            text = "Live Sub",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (glass.isDark) MaterialTheme.colorScheme.onSurface else Color.White,
-                            maxLines = 1,
-                        )
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                            contentDescription = "Open Live Subscription Radar",
-                            tint = if (glass.isDark) marketColors.mutedText else Color(0xFFCBD5E1),
-                            modifier = Modifier.size(15.dp),
-                        )
-                    }
-                }
-            }
-        }
+    val compactSyncText = remember(lastSyncedLabel) {
+        lastSyncedLabel
+            .removePrefix("Last updated ")
+            .removePrefix("Last Updated ")
+            .trim()
+            .ifBlank { lastSyncedLabel }
     }
-    }
-}
-
-@Composable
-private fun CompareIposQuickBanner(
-    ipoCount: Int,
-    onClick: () -> Unit,
-) {
-    val marketColors = LocalMarketColors.current
-    val glass = LocalGlassStyle.current
-
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        color = glass.cardFill,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = glassBorderStroke(
-            glass = glass,
-            width = 1.dp,
-            accentTint = null,
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .minimumInteractiveComponentSize()
-            .testTag("board_compare_ipos_button"),
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        // Balanced 2-button quick action row: Compare | Live Sub
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 13.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            Surface(
+                onClick = onOpenCompare,
+                shape = RoundedCornerShape(11.dp),
+                color = glass.cardFill,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = BorderStroke(0.8.dp, marketColors.border),
+                modifier = Modifier
+                    .weight(1f)
+                    .minimumInteractiveComponentSize()
+                    .testTag("board_compare_ipos_button"),
             ) {
-                Box(
+                Row(
                     modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentAlignment = Alignment.Center,
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Balance,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(19.dp),
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Compare IPOs",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = if (ipoCount >= 2) {
-                            "Side-by-side Price Band, Valuation & Subscription"
-                        } else {
-                            "Compare Price Band, Dates & Subscription"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = marketColors.mutedText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            Surface(
-                shape = RoundedCornerShape(99.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                border = BorderStroke(0.8.dp, marketColors.border),
-            ) {
-                Row(
-                    modifier = Modifier.padding(start = 11.dp, end = 7.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = "Compare",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                    )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                         contentDescription = "Open Compare IPOs",
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(15.dp),
                     )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Compare",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+
+            Surface(
+                onClick = onOpenRadar,
+                shape = RoundedCornerShape(11.dp),
+                color = glass.cardFill,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = BorderStroke(0.8.dp, marketColors.border),
+                modifier = Modifier
+                    .weight(1f)
+                    .minimumInteractiveComponentSize()
+                    .testTag("open_radar_button"),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(marketColors.liveAccent),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Live Sub",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    Spacer(modifier = Modifier.width(2.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = "Open Live Subscription Radar",
+                        tint = marketColors.mutedText,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+            }
+        }
+
+        // Ultra-slim Last Sync strip (entire bar taps to refresh so no tall nested button inflates its height)
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = glass.cardFill,
+            border = null,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(onClick = onRefreshCatalog)
+                .testTag("market_pulse_banner"),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.VerifiedUser,
+                            contentDescription = if (isDataDelayed) "Data may be delayed" else "Updated filings",
+                            tint = if (isDataDelayed) marketColors.ctaGold else marketColors.bullish,
+                            modifier = Modifier
+                                .size(12.dp)
+                                .testTag(if (isDataDelayed) "delayed_data_notice" else "verified_filings_badge"),
+                        )
+                        Text(
+                            text = "Last Sync",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            fontWeight = FontWeight.SemiBold,
+                            color = marketColors.mutedText,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = "• $compactSyncText",
+                            style = MonoNumericStyle.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = if (isDataDelayed) {
+                                marketColors.ctaGold
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .testTag("last_sync_datetime"),
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Surface(
+                        shape = RoundedCornerShape(99.dp),
+                        color = marketColors.bullishContainer,
+                        border = BorderStroke(0.8.dp, marketColors.bullish.copy(alpha = 0.4f)),
+                        modifier = Modifier.testTag("refresh_catalog_button"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            if (isRefreshingCatalog) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(11.dp),
+                                    strokeWidth = 1.5.dp,
+                                    color = marketColors.bullish,
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "Refresh IPO data",
+                                    tint = marketColors.bullish,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                            }
+                            Text(
+                                text = if (isRefreshingCatalog) "Syncing" else "Sync",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                fontWeight = FontWeight.Bold,
+                                color = marketColors.bullish,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1047,14 +940,16 @@ private fun IpoShimmerSkeletonCard(modifier: Modifier = Modifier) {
 @Composable
 private fun BoardSegmentFilterRow(
     selectedFilter: BoardFilter,
+    mainboardCount: Int,
+    smeCount: Int,
     onSelectFilter: (BoardFilter) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val glass = LocalGlassStyle.current
     val effectiveFilter = if (selectedFilter == BoardFilter.SME) BoardFilter.SME else BoardFilter.MAINBOARD
     val options = listOf(
-        Triple(BoardFilter.MAINBOARD, "Mainboard", "board_filter_mainboard"),
-        Triple(BoardFilter.SME, "SME", "board_filter_sme"),
+        Triple(BoardFilter.MAINBOARD, "Mainboard" to mainboardCount, "board_filter_mainboard"),
+        Triple(BoardFilter.SME, "SME" to smeCount, "board_filter_sme"),
     )
     Row(
         modifier = modifier
@@ -1066,7 +961,8 @@ private fun BoardSegmentFilterRow(
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        options.forEach { (filter, label, tag) ->
+        options.forEach { (filter, labelAndCount, tag) ->
+            val (label, count) = labelAndCount
             val selected = effectiveFilter == filter
             Box(
                 modifier = Modifier
@@ -1080,19 +976,54 @@ private fun BoardSegmentFilterRow(
                     .testTag(tag),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (selected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(
+                                if (selected) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.14f)
+                                },
+                            )
+                            .padding(horizontal = 6.dp, vertical = 1.dp)
+                            .testTag("${tag}_count"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = count.toString(),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
             }
         }
     }

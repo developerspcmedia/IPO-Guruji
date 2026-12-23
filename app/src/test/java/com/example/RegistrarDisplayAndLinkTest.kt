@@ -13,7 +13,7 @@ import com.example.data.local.IpoSeedData
 import com.example.data.model.IpoEntity
 import com.example.data.repository.LiveIpoCloudRepository
 import com.example.ui.screens.IpoDetailScreen
-import com.example.ui.screens.RegistrarContactDetailsCard
+import com.example.ui.screens.IpoScheduleTimelineCard
 import com.example.ui.screens.isValidHttpsRegistrarUrl
 import com.example.ui.theme.IpoPulseTheme
 import com.example.ui.viewmodel.DetailTab
@@ -48,7 +48,7 @@ class RegistrarDisplayAndLinkTest {
         )
 
     @Test
-    fun `blank registrarUrl hides check allotment button, website row, and floating action`() {
+    fun `blank registrarUrl hides check allotment button and floating action`() {
         val ipo = sampleIpo(
             registrarName = "KFin Technologies",
             registrarUrl = "",
@@ -69,14 +69,12 @@ class RegistrarDisplayAndLinkTest {
         }
         composeTestRule.waitForIdle()
 
-        // Floating Check Allotment action must be hidden when registrarUrl is blank
         composeTestRule.onNodeWithTag("detail_check_allotment_fab").assertDoesNotExist()
-        // Check Allotment button inside Registrar Contact Details card must be hidden
         composeTestRule.onNodeWithTag("check_allotment_button").assertDoesNotExist()
     }
 
     @Test
-    fun `non-https registrarUrl also hides check allotment button, website row, and floating action`() {
+    fun `non-https registrarUrl hides check allotment button in Schedule card`() {
         val ipo = sampleIpo(
             registrarName = "KFin Technologies",
             registrarUrl = "http://ipostatus.kfintech.com/",
@@ -86,7 +84,7 @@ class RegistrarDisplayAndLinkTest {
 
         composeTestRule.setContent {
             IpoPulseTheme(darkTheme = false) {
-                RegistrarContactDetailsCard(
+                IpoScheduleTimelineCard(
                     ipo = ipo,
                     onOpenAllotmentPortal = {},
                 )
@@ -94,45 +92,14 @@ class RegistrarDisplayAndLinkTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithText("Name:").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Registrar").assertIsDisplayed()
         composeTestRule.onNodeWithText("KFin Technologies").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Allotment:").assertIsDisplayed()
-        composeTestRule.onNodeWithText("04 Dec 2026").assertIsDisplayed()
         composeTestRule.onNodeWithText("Website:").assertDoesNotExist()
         composeTestRule.onNodeWithTag("check_allotment_button").assertDoesNotExist()
     }
 
     @Test
-    fun `non-blank https registrarUrl shows check button with registrar name, website row, floating action, and opens portal`() {
-        val portalUrl = "https://ipostatus.kfintech.com/"
-        val ipo = sampleIpo(
-            registrarName = "KFin Technologies",
-            registrarUrl = portalUrl,
-        )
-
-        assertTrue(isValidHttpsRegistrarUrl(portalUrl))
-
-        composeTestRule.setContent {
-            IpoPulseTheme(darkTheme = false) {
-                IpoDetailScreen(
-                    ipo = ipo,
-                    selectedTab = DetailTab.OVERVIEW,
-                    onSelectTab = {},
-                    onBack = {},
-                    onUpdateLots = {},
-                    onAdImpression = {},
-                    onTrackAllotment = {},
-                )
-            }
-        }
-        composeTestRule.waitForIdle()
-
-        // Floating action is shown when registrarUrl is a valid https URL
-        composeTestRule.onNodeWithTag("detail_check_allotment_fab").assertIsDisplayed()
-    }
-
-    @Test
-    fun `registrar card with valid https URL shows Check on registrarName button and launches portal`() {
+    fun `non-blank https registrarUrl shows single Check Allotment button in Schedule card and opens portal`() {
         val portalUrl = "https://ipostatus.kfintech.com/"
         val ipo = sampleIpo(
             registrarName = "KFin Technologies",
@@ -141,9 +108,11 @@ class RegistrarDisplayAndLinkTest {
         val app = ApplicationProvider.getApplicationContext<Application>()
         var opened = false
 
+        assertTrue(isValidHttpsRegistrarUrl(portalUrl))
+
         composeTestRule.setContent {
             IpoPulseTheme(darkTheme = false) {
-                RegistrarContactDetailsCard(
+                IpoScheduleTimelineCard(
                     ipo = ipo,
                     onOpenAllotmentPortal = {
                         opened = true
@@ -154,15 +123,14 @@ class RegistrarDisplayAndLinkTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithText("Name:").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Registrar").assertIsDisplayed()
         composeTestRule.onNodeWithText("KFin Technologies").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Allotment:").assertIsDisplayed()
         composeTestRule.onNodeWithText("Website:").assertDoesNotExist()
         composeTestRule.onNodeWithText(portalUrl).assertDoesNotExist()
 
         composeTestRule.onNodeWithTag("check_allotment_button")
             .assertIsDisplayed()
-            .assertTextContains("Check on KFin Technologies")
+            .assertTextContains("Check Allotment")
             .performClick()
 
         composeTestRule.waitForIdle()
@@ -233,7 +201,7 @@ class RegistrarDisplayAndLinkTest {
     }
 
     @Test
-    fun `blank registrarName shows not confirmed yet notice and hides Name, Allotment, and Website rows`() {
+    fun `blank registrarName shows not confirmed yet notice inside Schedule card`() {
         val ipo = sampleIpo(
             registrarName = "",
             registrarUrl = "",
@@ -241,7 +209,7 @@ class RegistrarDisplayAndLinkTest {
 
         composeTestRule.setContent {
             IpoPulseTheme(darkTheme = false) {
-                RegistrarContactDetailsCard(
+                IpoScheduleTimelineCard(
                     ipo = ipo,
                     onOpenAllotmentPortal = {},
                 )
@@ -255,9 +223,7 @@ class RegistrarDisplayAndLinkTest {
         composeTestRule.onNodeWithText("Registrar not confirmed yet. Check the IPO prospectus.")
             .assertIsDisplayed()
 
-        composeTestRule.onNodeWithText("Name:").assertDoesNotExist()
-        composeTestRule.onNodeWithText("Allotment:").assertDoesNotExist()
-        composeTestRule.onNodeWithText("Website:").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Registrar").assertDoesNotExist()
         composeTestRule.onNodeWithTag("check_allotment_button").assertDoesNotExist()
     }
 }

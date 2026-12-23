@@ -23,10 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.outlined.Balance
-import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -84,11 +81,17 @@ fun IpoCard(
         closeDate = ipo.closeDate,
         status = ipo.status,
     )
-    val isAllotmentPhase = !isListed && IpoDateUtils.isInAllotmentPhase(
-        closeDate = ipo.closeDate,
-        listingDate = ipo.listingDate,
-        status = ipo.status,
-    )
+    val allotmentPhaseLabel = if (!isListed) {
+        IpoDateUtils.allotmentPhaseLabel(
+            closeDate = ipo.closeDate,
+            allotmentDate = ipo.allotmentDate,
+            listingDate = ipo.listingDate,
+            status = ipo.status,
+        )
+    } else {
+        null
+    }
+    val isAllotmentPhase = allotmentPhaseLabel != null
     val isBiddingOpen = !isListed && !isAllotmentPhase && IpoDateUtils.isBiddingOpenToday(
         openDate = ipo.openDate,
         closeDate = ipo.closeDate,
@@ -187,8 +190,7 @@ fun IpoCard(
                 primaryMetricValue = primaryMetricValue,
                 primaryMetricTint = primaryMetricTint,
                 urgencyBadgeLabel = urgencyBadgeLabel,
-                isBookmarked = isBookmarked,
-                onToggleBookmark = onToggleBookmark,
+                onShareClick = onShareClick,
             )
             return@Card
         }
@@ -243,8 +245,8 @@ fun IpoCard(
                                     status = ipo.status,
                                     isAllotmentPhase = isAllotmentPhase,
                                     isBiddingOpen = isBiddingOpen,
+                                    allotmentPhaseLabel = allotmentPhaseLabel,
                                 )
-                                BoardPill(boardType = ipo.boardType, exchange = ipo.exchange)
                             }
                         }
                     }
@@ -253,41 +255,6 @@ fun IpoCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        if (onToggleBookmark != null) {
-                            Surface(
-                                onClick = onToggleBookmark,
-                                shape = CircleShape,
-                                color = if (isBookmarked) {
-                                    MaterialTheme.colorScheme.onSurface
-                                } else {
-                                    neutralSubtleSurface
-                                },
-                                border = BorderStroke(0.8.dp, marketColors.border),
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("bookmark_btn_${ipo.id}"),
-                            ) {
-                                Box(
-                                    modifier = Modifier.padding(7.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
-                                        contentDescription = if (isBookmarked) {
-                                            "Remove ${ipo.companyName} from saved watchlist"
-                                        } else {
-                                            "Save ${ipo.companyName} to watchlist"
-                                        },
-                                        tint = if (isBookmarked) {
-                                            MaterialTheme.colorScheme.surface
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                }
-                            }
-                        }
                         Surface(
                             onClick = onShareClick,
                             shape = CircleShape,
@@ -312,44 +279,47 @@ fun IpoCard(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-                // Row 2: Start Date & Close Date (Green/Red ONLY for Open-phase IPOs; simple neutral/whitish for Allotment, Closed & Upcoming)
+                HorizontalDivider(thickness = 0.6.dp, color = glass.hairline)
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Row 2: Start Date & Close Date (Borderless open layout separated by a thin divider; green/red dot + label ONLY for Open-phase IPOs)
                 val neutralDateDotColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
                 val neutralDateLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
                 val neutralDateValueColor = MaterialTheme.colorScheme.onSurface
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     DateHighlightBox(
                         label = "Start Date",
                         dateValue = startDateDisplay,
                         accentColor = if (highlightOpenPhaseDates) marketColors.bullish else neutralDateDotColor,
-                        containerColor = if (highlightOpenPhaseDates) marketColors.bullishContainer else neutralSubtleSurface,
-                        labelColor = if (highlightOpenPhaseDates) marketColors.bullish else neutralDateLabelColor,
-                        valueColor = if (highlightOpenPhaseDates) marketColors.bullish else neutralDateValueColor,
-                        borderColor = if (highlightOpenPhaseDates) {
-                            marketColors.bullish.copy(alpha = 0.34f)
-                        } else {
-                            marketColors.border
-                        },
+                        containerColor = Color.Transparent,
+                        labelColor = if (highlightOpenPhaseDates) neutralDateValueColor else neutralDateLabelColor,
+                        valueColor = neutralDateValueColor,
+                        borderColor = null,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("start_date_box_${ipo.id}"),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 12.dp)
+                            .width(0.8.dp)
+                            .height(30.dp)
+                            .background(glass.hairline),
                     )
                     DateHighlightBox(
                         label = urgencyBadgeLabel ?: "Close Date",
                         dateValue = closeDateDisplay,
                         accentColor = if (highlightOpenPhaseDates) marketColors.bearish else neutralDateDotColor,
-                        containerColor = if (highlightOpenPhaseDates) marketColors.bearishContainer else neutralSubtleSurface,
-                        labelColor = if (highlightOpenPhaseDates) marketColors.bearish else neutralDateLabelColor,
-                        valueColor = if (highlightOpenPhaseDates) marketColors.bearish else neutralDateValueColor,
-                        borderColor = if (highlightOpenPhaseDates) {
-                            marketColors.bearish.copy(alpha = 0.34f)
-                        } else {
-                            marketColors.border
-                        },
+                        containerColor = Color.Transparent,
+                        labelColor = if (highlightOpenPhaseDates) neutralDateValueColor else neutralDateLabelColor,
+                        valueColor = neutralDateValueColor,
+                        borderColor = null,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("close_date_box_${ipo.id}"),
@@ -358,11 +328,10 @@ fun IpoCard(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Row 3: Official Phase-Specific Metrics (Price Band/Lot, Total Sub/Close, Allotment/Listing, Issue/Listing Price)
+                // Row 3: Official Phase-Specific Metrics (Soft borderless background fill for a lighter modern feel)
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(10.dp),
                     color = neutralSubtleSurface,
-                    border = BorderStroke(0.8.dp, marketColors.border),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
@@ -380,9 +349,10 @@ fun IpoCard(
                                 text = primaryMetricLabel,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = InterSans,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
                                 ),
-                                color = marketColors.mutedText,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -404,9 +374,9 @@ fun IpoCard(
                         Box(
                             modifier = Modifier
                                 .padding(horizontal = 10.dp)
-                                .width(1.dp)
-                                .height(28.dp)
-                                .background(marketColors.border),
+                                .width(0.8.dp)
+                                .height(26.dp)
+                                .background(glass.hairline),
                         )
 
                         Row(
@@ -491,7 +461,7 @@ fun IpoCard(
                     }
                     isLiveNow -> {
                         footerTitle = "Price Band • Lot"
-                        footerValue = if (ipo.lotSize > 0) "$priceBandDisplay • ${ipo.lotSize} sh" else priceBandDisplay
+                        footerValue = if (ipo.lotSize > 0) "$priceBandDisplay • ${ipo.lotSize} shares" else priceBandDisplay
                     }
                     else -> {
                         footerTitle = "Min Investment"
@@ -509,10 +479,10 @@ fun IpoCard(
                         text = footerTitle,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = InterSans,
-                            fontSize = 10.5.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                         ),
-                        color = marketColors.mutedText,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -534,45 +504,12 @@ fun IpoCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    if (onCompareClick != null) {
-                        Surface(
-                            onClick = onCompareClick,
-                            shape = RoundedCornerShape(99.dp),
-                            color = glass.cardFill,
-                            border = BorderStroke(0.9.dp, marketColors.border),
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("compare_btn_${ipo.id}"),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Balance,
-                                    contentDescription = "Compare ${ipo.companyName} IPO",
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(13.dp),
-                                )
-                                Text(
-                                    text = "Compare",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = InterSans,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
-
                     val isActionHighlight = isBiddingOpen || ipo.status == IpoStatus.LIVE || ipo.status == IpoStatus.PRE_APPLY
                     Surface(
                         onClick = onClick,
                         shape = RoundedCornerShape(99.dp),
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = Color.Transparent,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface),
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .testTag("card_cta_${ipo.id}"),
@@ -588,13 +525,13 @@ fun IpoCard(
                                     fontFamily = InterSans,
                                     fontWeight = FontWeight.SemiBold,
                                 ),
-                                color = MaterialTheme.colorScheme.surface,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                             )
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.surface,
+                                tint = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(12.dp),
                             )
                         }
@@ -614,18 +551,18 @@ private fun DateHighlightBox(
     modifier: Modifier = Modifier,
     labelColor: Color = accentColor,
     valueColor: Color = accentColor,
-    borderColor: Color = accentColor.copy(alpha = 0.34f),
+    borderColor: Color? = null,
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(10.dp),
         color = containerColor,
-        border = BorderStroke(1.dp, borderColor),
+        border = borderColor?.let { BorderStroke(1.dp, it) },
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 11.dp, vertical = 8.dp),
+                .padding(horizontal = 2.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Row(
@@ -642,6 +579,7 @@ private fun DateHighlightBox(
                     text = label,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = InterSans,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.2.sp,
                     ),
@@ -712,7 +650,6 @@ private fun NeutralMetricCell(
     valueColor: Color = MaterialTheme.colorScheme.onSurface,
     horizontalAlignment: Alignment.Horizontal = Alignment.Start,
 ) {
-    val marketColors = LocalMarketColors.current
     Column(
         modifier = modifier,
         horizontalAlignment = horizontalAlignment,
@@ -722,9 +659,10 @@ private fun NeutralMetricCell(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontFamily = InterSans,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
             ),
-            color = marketColors.mutedText,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -798,8 +736,7 @@ private fun CompactIpoCardBody(
     primaryMetricValue: String,
     primaryMetricTint: Color,
     urgencyBadgeLabel: String?,
-    isBookmarked: Boolean,
-    onToggleBookmark: (() -> Unit)?,
+    onShareClick: () -> Unit,
 ) {
     val marketColors = LocalMarketColors.current
     val glass = LocalGlassStyle.current
@@ -925,21 +862,21 @@ private fun CompactIpoCardBody(
                 color = primaryMetricTint,
                 maxLines = 1,
             )
-            if (onToggleBookmark != null) {
-                Surface(
-                    onClick = onToggleBookmark,
-                    shape = CircleShape,
-                    color = if (isBookmarked) MaterialTheme.colorScheme.onSurface else glass.pillFill,
-                    modifier = Modifier.testTag("bookmark_btn_${ipo.id}"),
-                ) {
-                    Box(modifier = Modifier.padding(4.dp)) {
-                        Icon(
-                            imageVector = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
-                            contentDescription = "Toggle bookmark",
-                            tint = if (isBookmarked) MaterialTheme.colorScheme.surface else marketColors.mutedText,
-                            modifier = Modifier.size(14.dp),
-                        )
-                    }
+            Surface(
+                onClick = onShareClick,
+                shape = CircleShape,
+                color = glass.pillFill,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("share_btn_${ipo.id}"),
+            ) {
+                Box(modifier = Modifier.padding(5.dp)) {
+                    Icon(
+                        imageVector = Icons.Outlined.Share,
+                        contentDescription = "Share ${ipo.companyName} IPO",
+                        tint = marketColors.mutedText,
+                        modifier = Modifier.size(14.dp),
+                    )
                 }
             }
         }
@@ -1024,9 +961,10 @@ fun StatusPill(
     status: IpoStatus,
     isAllotmentPhase: Boolean = false,
     isBiddingOpen: Boolean = false,
+    allotmentPhaseLabel: String? = null,
 ) {
     val marketColors = LocalMarketColors.current
-    if (isAllotmentPhase) {
+    if (isAllotmentPhase || allotmentPhaseLabel != null) {
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(99.dp))
@@ -1034,12 +972,14 @@ fun StatusPill(
                 .padding(horizontal = 8.dp, vertical = 3.dp),
         ) {
             Text(
-                text = "ALLOTMENT",
+                text = allotmentPhaseLabel ?: "ALLOTMENT AWAITED",
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = InterSans,
                     fontWeight = FontWeight.Bold,
                 ),
                 color = marketColors.smeBadge,
+                maxLines = 1,
+                softWrap = false,
             )
         }
         return

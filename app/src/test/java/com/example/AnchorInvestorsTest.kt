@@ -284,8 +284,8 @@ class AnchorInvestorsTest {
         composeRule.onNodeWithTag("live_subscription_card").assertIsDisplayed()
 
         composeRule.onNodeWithTag("detail_lazy_column")
-            .performScrollToNode(hasTestTag("registrar_contact_card"))
-        composeRule.onNodeWithTag("registrar_contact_card").assertIsDisplayed()
+            .performScrollToNode(hasTestTag("ipo_schedule_card"))
+        composeRule.onNodeWithTag("ipo_schedule_card").assertIsDisplayed()
 
         composeRule.onNodeWithTag("anchor_investors_card").assertDoesNotExist()
         assertTrue(

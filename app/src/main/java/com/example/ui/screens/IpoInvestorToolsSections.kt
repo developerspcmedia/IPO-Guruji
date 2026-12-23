@@ -7,9 +7,7 @@ import android.widget.Toast
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,14 +27,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
-import androidx.compose.material.icons.outlined.AccessAlarm
 import androidx.compose.material.icons.outlined.Balance
-import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.EventAvailable
-import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.material.icons.outlined.PieChart
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -45,7 +41,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -54,22 +50,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.data.model.IpoDateUtils
 import com.example.data.model.IpoEntity
-import com.example.ui.components.formatCrores
 import com.example.ui.components.formatRupees
 import com.example.ui.components.formatSubX
 import com.example.ui.components.glassBorderStroke
+import com.example.ui.theme.InterSans
 import com.example.ui.theme.LocalGlassStyle
 import com.example.ui.theme.LocalMarketColors
-import com.example.ui.theme.MonoNumericStyle
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.pow
@@ -431,144 +425,6 @@ fun launchAddIpoEventToCalendar(
 }
 
 @Composable
-fun FreshVsOfsVisualBarCard(
-    ipo: IpoEntity,
-    modifier: Modifier = Modifier,
-) {
-    val breakdown = remember(ipo.id, ipo.freshIssueCr, ipo.ofsCr, ipo.issueSizeCr) {
-        FreshVsOfsAnalyzer.analyze(ipo)
-    } ?: return
-
-    val marketColors = LocalMarketColors.current
-    val freshTone = MaterialTheme.colorScheme.onSurface
-    val ofsTone = MaterialTheme.colorScheme.onSurfaceVariant
-    val ofsBarTone = ofsTone.copy(alpha = 0.55f)
-    val verdictBg = MaterialTheme.colorScheme.surfaceVariant
-    val verdictFg = MaterialTheme.colorScheme.onSurface
-
-    InvestorToolCard(
-        title = "Fresh Issue vs OFS Split",
-        modifier = modifier.testTag("fresh_ofs_visual_card"),
-        trailing = {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(99.dp))
-                    .background(verdictBg)
-                    .padding(horizontal = 9.dp, vertical = 4.dp),
-            ) {
-                Text(
-                    text = breakdown.verdictLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = verdictFg,
-                )
-            }
-        },
-    ) {
-        // Proportional monochrome visual split bar
-        val freshWeight = (breakdown.freshPercent / 100.0).toFloat().coerceIn(0f, 1f)
-        val ofsWeight = (1f - freshWeight).coerceIn(0f, 1f)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(14.dp)
-                .clip(RoundedCornerShape(99.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-        ) {
-            if (freshWeight > 0.005f) {
-                Box(
-                    modifier = Modifier
-                        .weight(freshWeight)
-                        .fillMaxHeight()
-                        .background(freshTone),
-                )
-            }
-            if (ofsWeight > 0.005f) {
-                Box(
-                    modifier = Modifier
-                        .weight(ofsWeight)
-                        .fillMaxHeight()
-                        .background(ofsBarTone),
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(9.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(freshTone),
-                    )
-                    Text(
-                        text = "Fresh Issue",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = marketColors.mutedText,
-                    )
-                }
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = "${formatCrores(breakdown.freshCr)} (${String.format(Locale.US, "%.0f%%", breakdown.freshPercent)})",
-                    style = MonoNumericStyle.copy(
-                        fontSize = MaterialTheme.typography.titleSmall.fontSize,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    color = freshTone,
-                )
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.End,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(9.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(ofsBarTone),
-                    )
-                    Text(
-                        text = "Offer for Sale (OFS)",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = marketColors.mutedText,
-                    )
-                }
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = "${formatCrores(breakdown.ofsCr)} (${String.format(Locale.US, "%.0f%%", breakdown.ofsPercent)})",
-                    style = MonoNumericStyle.copy(
-                        fontSize = MaterialTheme.typography.titleSmall.fontSize,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    color = if (breakdown.ofsCr > 0.0) ofsTone else marketColors.mutedText,
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(
-            text = breakdown.verdictDetail,
-            style = MaterialTheme.typography.bodySmall,
-            color = marketColors.mutedText,
-        )
-    }
-}
-
-@Composable
 fun AllotmentProbabilityCard(
     ipo: IpoEntity,
     modifier: Modifier = Modifier,
@@ -593,26 +449,16 @@ fun AllotmentProbabilityCard(
         AllotmentProbabilityCalculator.calculate(ipo, selectedPans)
     }
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        InvestorToolCard(
-            title = "Allotment Probability & Multi-PAN Estimator",
-            modifier = Modifier.testTag("allotment_odds_card"),
-        trailing = {
-            Icon(
-                imageVector = Icons.Outlined.PieChart,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp),
-            )
-        },
-    ) {
-        Text(
-            text = "How many Family PAN accounts will you apply from? (1 min bid per PAN across Retail, sHNI & bHNI)",
-            style = MaterialTheme.typography.bodySmall,
-            color = marketColors.mutedText,
-        )
-        Spacer(modifier = Modifier.height(8.dp))
+    val numericLabel = MaterialTheme.typography.titleSmall.copy(
+        fontFamily = InterSans,
+        fontWeight = FontWeight.SemiBold,
+        fontFeatureSettings = "tnum",
+    )
 
+    InvestorToolCard(
+        title = "Allotment Probability",
+        modifier = modifier.testTag("allotment_odds_card"),
+    ) {
         LazyRow(
             modifier = Modifier.testTag("odds_pan_row"),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -622,12 +468,17 @@ fun AllotmentProbabilityCard(
                 FilterChip(
                     selected = selected,
                     onClick = { selectedPans = pan },
-                    modifier = Modifier.testTag("odds_pan_chip_$pan"),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("odds_pan_chip_$pan"),
                     label = {
                         Text(
                             text = if (pan == 1) "1 PAN" else "$pan PANs",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = InterSans,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                fontFeatureSettings = "tnum",
+                            ),
                         )
                     },
                     colors = FilterChipDefaults.filterChipColors(
@@ -637,26 +488,27 @@ fun AllotmentProbabilityCard(
                     border = FilterChipDefaults.filterChipBorder(
                         enabled = true,
                         selected = selected,
-                        borderColor = marketColors.border,
+                        borderColor = glass.hairline,
+                        selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
                     ),
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         result.rows.forEachIndexed { idx, row ->
             val hasData = row.hasSubscriptionData
-            val pctColor = when {
-                !hasData -> marketColors.mutedText
-                row.probabilityPercent >= 50.0 -> marketColors.bullish
-                row.probabilityPercent >= 15.0 -> MaterialTheme.colorScheme.primary
-                else -> marketColors.smeBadge
+            val shortLabel = when (row.id) {
+                "retail" -> "Retail"
+                "shni" -> "S-HNI"
+                "bhni" -> "B-HNI"
+                else -> row.categoryLabel
             }
-            val badgeBg = if (hasData) {
-                pctColor.copy(alpha = 0.16f)
+            val barColor = if (hasData) {
+                MaterialTheme.colorScheme.primary
             } else {
-                MaterialTheme.colorScheme.surfaceVariant
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
             }
             val capitalText = if (row.capitalRequired > 0) {
                 formatRupees(row.capitalRequired)
@@ -678,7 +530,7 @@ fun AllotmentProbabilityCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("odds_row_${row.id}")
-                    .padding(vertical = 6.dp),
+                    .padding(vertical = 8.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -687,44 +539,43 @@ fun AllotmentProbabilityCard(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = row.categoryLabel,
+                            text = shortLabel,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "${row.subtitle} • Capital: $capitalText",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = marketColors.mutedText,
-                        )
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(99.dp),
-                        color = badgeBg,
-                        modifier = Modifier.testTag("odds_pct_${row.id}"),
-                    ) {
-                        Text(
-                            text = if (hasData) {
-                                AllotmentProbabilityCalculator.formatOddsPct(row.probabilityPercent)
-                            } else {
-                                "Pending"
-                            },
-                            style = MonoNumericStyle.copy(
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
+                            text = "${row.subtitle} · $capitalText",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = InterSans,
+                                fontFeatureSettings = "tnum",
                             ),
-                            color = pctColor,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (hasData) {
+                            AllotmentProbabilityCalculator.formatOddsPct(row.probabilityPercent)
+                        } else {
+                            "Pending"
+                        },
+                        style = numericLabel,
+                        color = if (hasData) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            marketColors.mutedText
+                        },
+                        modifier = Modifier.testTag("odds_pct_${row.id}"),
+                    )
                 }
                 Spacer(modifier = Modifier.height(6.dp))
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(7.dp)
+                        .height(6.dp)
                         .clip(RoundedCornerShape(99.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)),
                 ) {
                     if (animatedFill > 0f) {
                         Box(
@@ -732,7 +583,7 @@ fun AllotmentProbabilityCard(
                                 .fillMaxWidth(animatedFill)
                                 .fillMaxHeight()
                                 .clip(RoundedCornerShape(99.dp))
-                                .background(pctColor),
+                                .background(barColor),
                         )
                     }
                 }
@@ -743,58 +594,27 @@ fun AllotmentProbabilityCard(
         }
 
         Spacer(modifier = Modifier.height(10.dp))
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-            border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(
-                modifier = Modifier.padding(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Insights,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .padding(top = 2.dp)
-                        .size(16.dp),
-                )
-                Text(
-                    text = result.bestStrategyHeadline,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.testTag("odds_strategy_text"),
-                )
-            }
-        }
-    }
-        Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = "Estimate only. Not a prediction of allotment.",
             style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Normal,
-            color = marketColors.mutedText,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp)
                 .testTag("allotment_probability_estimate_caption"),
         )
     }
 }
 
 @Composable
-fun SmartIpoAlertsCard(
+fun DetailToolsCard(
     ipo: IpoEntity,
     isDay3ReminderEnabled: Boolean,
     onToggleDay3Reminder: (Boolean) -> Unit,
+    onTrackAllotment: () -> Unit,
     onCompareIpo: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val marketColors = LocalMarketColors.current
     val glass = LocalGlassStyle.current
     val isListed = IpoDateUtils.isCloseDatePassed(
         closeDate = ipo.closeDate,
@@ -803,19 +623,19 @@ fun SmartIpoAlertsCard(
     )
 
     InvestorToolCard(
-        title = "Smart Reminders & Tools",
+        title = "Tools",
         modifier = modifier.testTag("smart_ipo_alerts_card"),
-        trailing = {
-            Icon(
-                imageVector = Icons.Outlined.AccessAlarm,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp),
-            )
-        },
     ) {
+        Text(
+            text = "PAN profiles are saved only on your device. When you check allotment, your PAN is sent to the IPO registrar's website to fetch the result.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
         if (!isListed) {
-            // Day-3 2:00 PM QIB Closing Reminder
+            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(color = glass.hairline, thickness = 0.6.dp)
+            Spacer(modifier = Modifier.height(10.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -823,15 +643,18 @@ fun SmartIpoAlertsCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Day-3 Closing Alert (2:00 PM QIB Check)",
+                        text = "Day-3 Closing Alert",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "Reminds you on ${ipo.closeDate} at 2 PM IST with live QIB & Total demand before UPI cutoff.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = marketColors.mutedText,
+                        text = "${ipo.closeDate} at 2 PM IST (QIB & Total demand)",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = InterSans,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Spacer(modifier = Modifier.width(8.dp))
@@ -841,18 +664,27 @@ fun SmartIpoAlertsCard(
                     modifier = Modifier.testTag("day3_reminder_switch"),
                 )
             }
-
-            Spacer(modifier = Modifier.height(12.dp))
-            HorizontalDivider(color = glass.hairline, thickness = 0.7.dp)
-            Spacer(modifier = Modifier.height(12.dp))
         }
 
-        // Action Row: One-Tap Add to Phone Calendar + Compare with Another IPO
+        Spacer(modifier = Modifier.height(12.dp))
+        HorizontalDivider(color = glass.hairline, thickness = 0.6.dp)
+        Spacer(modifier = Modifier.height(12.dp))
+
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FilledTonalButton(
+            ToolActionTile(
+                icon = Icons.Outlined.NotificationsActive,
+                label = "Allotment Alert",
+                onClick = onTrackAllotment,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("detail_track_allotment_btn"),
+            )
+            ToolActionTile(
+                icon = Icons.Outlined.EventAvailable,
+                label = "Add to Calendar",
                 onClick = {
                     val targetDate = if (!isListed) ipo.closeDate else ipo.listingDate
                     val eventTitle = if (!isListed) {
@@ -872,42 +704,54 @@ fun SmartIpoAlertsCard(
                 modifier = Modifier
                     .weight(1f)
                     .testTag("detail_add_to_calendar_btn"),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.EventAvailable,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "Add to Calendar",
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            OutlinedButton(
+            )
+            ToolActionTile(
+                icon = Icons.Outlined.Balance,
+                label = "Compare IPOs",
                 onClick = onCompareIpo,
                 modifier = Modifier
                     .weight(1f)
                     .testTag("detail_compare_ipo_btn"),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Balance,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "Compare IPOs",
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ToolActionTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    OutlinedButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, LocalGlassStyle.current.hairline),
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .heightIn(min = 64.dp),
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -930,25 +774,36 @@ fun OfficialListingSummaryStrip(
     val actualListingText = actualListing?.let {
         if (it % 1.0 == 0.0) "₹${it.toInt()}" else "₹${String.format(Locale.US, "%.2f", it)}"
     } ?: "TBA"
-    val accent = when {
-        actualListing == null -> MaterialTheme.colorScheme.primary
+    val valueColor = when {
+        actualListing == null -> MaterialTheme.colorScheme.onSurface
         actualListing >= ipo.priceHigh.toDouble() -> marketColors.bullish
         else -> marketColors.bearish
     }
+    val numericStyle = MaterialTheme.typography.titleSmall.copy(
+        fontFamily = InterSans,
+        fontWeight = FontWeight.SemiBold,
+        fontFeatureSettings = "tnum",
+    )
 
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = glass.cardFill,
-        border = glassBorderStroke(glass = glass, width = 1.dp, accentTint = accent),
+    Card(
         modifier = modifier
             .fillMaxWidth()
             .testTag("official_listing_summary_strip"),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(
+            containerColor = glass.cardFill,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        border = glassBorderStroke(glass = glass, width = 1.dp, accentTint = null),
+        elevation = CardDefaults.cardElevation(
+            defaultElevation = if (glass.isDark || glass.isGlass) 0.dp else 1.dp,
+        ),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -962,20 +817,23 @@ fun OfficialListingSummaryStrip(
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.TrendingUp,
                         contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(17.dp),
+                        tint = valueColor,
+                        modifier = Modifier.size(16.dp),
                     )
                     Text(
-                        text = "Exchange Listing Summary",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
+                        text = "Listing Summary",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
                 Text(
                     text = ipo.listingDate,
-                    style = MonoNumericStyle.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
-                    color = marketColors.mutedText,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = InterSans,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
@@ -987,11 +845,13 @@ fun OfficialListingSummaryStrip(
                     Text(
                         text = "Issue Price",
                         style = MaterialTheme.typography.labelSmall,
-                        color = marketColors.mutedText,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = "₹${ipo.priceHigh}",
-                        style = MonoNumericStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
+                        style = numericStyle,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
@@ -1000,14 +860,16 @@ fun OfficialListingSummaryStrip(
                     horizontalAlignment = Alignment.End,
                 ) {
                     Text(
-                        text = "Actual Listing Price",
+                        text = "Listing Price",
                         style = MaterialTheme.typography.labelSmall,
-                        color = marketColors.mutedText,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = actualListingText,
-                        style = MonoNumericStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
-                        color = accent,
+                        style = numericStyle,
+                        color = valueColor,
                     )
                 }
             }
@@ -1023,17 +885,22 @@ private fun InvestorToolCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val glass = LocalGlassStyle.current
-    Surface(
+    Card(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        color = glass.cardFill,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = glassBorderStroke(glass = glass, width = 1.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = glass.cardFill,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        border = glassBorderStroke(glass = glass, width = 1.dp, accentTint = null),
+        elevation = CardDefaults.cardElevation(
+            defaultElevation = if (glass.isDark || glass.isGlass) 0.dp else 1.dp,
+        ),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1043,7 +910,7 @@ private fun InvestorToolCard(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
@@ -1052,7 +919,7 @@ private fun InvestorToolCard(
                     trailing()
                 }
             }
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             content()
         }
     }

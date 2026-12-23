@@ -48,7 +48,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.data.model.IpoEntity
 import com.example.ui.components.glassBorderStroke
 import com.example.ui.theme.LocalGlassStyle
@@ -103,13 +102,13 @@ internal fun IpoAiInsightCard(
         ),
         border = glassBorderStroke(glass = glass, width = 1.dp),
         elevation = CardDefaults.cardElevation(
-            defaultElevation = if (glass.isDark || glass.isGlass) 0.dp else 1.5.dp,
+            defaultElevation = if (glass.isDark || glass.isGlass) 0.dp else 1.dp,
         ),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -138,7 +137,7 @@ internal fun IpoAiInsightCard(
                         Text(
                             text = "AI IPO Analyst",
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
@@ -267,8 +266,7 @@ internal fun IpoAiInsightCard(
                     Spacer(modifier = Modifier.height(12.dp))
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        border = BorderStroke(0.7.dp, marketColors.border),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("ipo_ai_loading_state"),
@@ -294,8 +292,7 @@ internal fun IpoAiInsightCard(
                     Spacer(modifier = Modifier.height(12.dp))
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("ipo_ai_streaming_output"),
@@ -321,7 +318,7 @@ internal fun IpoAiInsightCard(
                             }
                             Text(
                                 text = aiState.text,
-                                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                         }
@@ -331,8 +328,7 @@ internal fun IpoAiInsightCard(
                     Spacer(modifier = Modifier.height(12.dp))
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                        border = BorderStroke(0.8.dp, marketColors.border),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("ipo_ai_success_output"),
@@ -343,7 +339,7 @@ internal fun IpoAiInsightCard(
                         ) {
                             Text(
                                 text = aiState.text,
-                                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                         }
