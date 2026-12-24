@@ -9,9 +9,12 @@ import com.example.data.local.IpoSeedData
 import com.example.data.model.AnchorInvestor
 import com.example.data.model.BoardType
 import com.example.data.model.DaySubscription
+import com.example.data.model.FinancialYearReport
 import com.example.data.model.IpoEntity
+import com.example.data.model.IpoFaqItem
 import com.example.data.model.IpoStatus
 import com.example.data.model.ValuationMetrics
+import com.example.data.model.isSafeLogoUrl
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CancellationException
@@ -107,7 +110,7 @@ class LiveIpoCloudRepository(
             boardType: BoardType,
         ): String {
             val cleaned = rawLogoUrl.trim()
-            if (cleaned.startsWith("https://") && !isPlaceholderExchangeImageUrl(cleaned)) {
+            if (isSafeLogoUrl(cleaned)) {
                 return cleaned
             }
             val matchedSeed = knownSeedCatalog.firstOrNull { seed ->
@@ -119,7 +122,7 @@ class LiveIpoCloudRepository(
                 )
             }
             val seedLogo = matchedSeed?.logoUrl?.trim().orEmpty()
-            return if (seedLogo.startsWith("https://") && !isPlaceholderExchangeImageUrl(seedLogo)) {
+            return if (isSafeLogoUrl(seedLogo)) {
                 seedLogo
             } else {
                 ""
@@ -291,8 +294,20 @@ class LiveIpoCloudRepository(
                 ""
             }
 
-            val overview = parseBusinessOverview(item["businessOverview"])
+            val overview = parseBusinessOverview(item["businessOverview"] ?: item["overview"])
             val objectsOfIssue = parseObjectsOfIssue(item["objectsOfIssue"])
+            val parsedLeadManagers = parseLeadManagers(item["leadManagers"] ?: item["brlms"])
+            val leadManagers = parsedLeadManagers.ifEmpty { listOf("Not available") }
+            val strengths = asStringList(item["strengths"]).map { it.take(300) }.take(15)
+            val risks = asStringList(item["risks"]).map { it.take(300) }.take(15)
+            val financialYears = parseFinancialYears(item["financialYears"])
+            val valuation = parseValuationMetrics(item["valuation"])
+            val faqs = parseFaqs(item["faqs"])
+            val faceValue = asSafeInt(item["faceValue"]).takeIf { it > 0 } ?: 10
+            val hasSplitFresh = item.containsKey("freshIssueCr") && item["freshIssueCr"] != null
+            val hasSplitOfs = item.containsKey("ofsCr") && item["ofsCr"] != null
+            val parsedFreshCr = if (hasSplitFresh) asSafeDouble(item["freshIssueCr"]).coerceAtLeast(0.0) else issueSizeCr
+            val parsedOfsCr = if (hasSplitOfs) asSafeDouble(item["ofsCr"]).coerceAtLeast(0.0) else 0.0
             val anchorInvestors = parseAnchorInvestors(item["anchorInvestors"])
             val anchorCount = if (anchorInvestors.isEmpty()) {
                 0
@@ -310,9 +325,13 @@ class LiveIpoCloudRepository(
                 id = id,
                 companyName = companyName,
                 shortCode = shortCode,
-                sector = if (boardType == BoardType.SME) "SME IPO" else "Mainboard IPO",
+                sector = asCleanString(item["sector"]).ifBlank {
+                    if (boardType == BoardType.SME) "SME IPO" else "Mainboard IPO"
+                },
                 boardType = boardType,
-                exchange = if (boardType == BoardType.SME) "NSE SME / BSE SME" else "NSE • BSE",
+                exchange = asCleanString(item["exchange"]).ifBlank {
+                    if (boardType == BoardType.SME) "NSE SME / BSE SME" else "NSE • BSE"
+                },
                 status = status,
                 openDate = openDate,
                 closeDate = closeDate,
@@ -320,11 +339,11 @@ class LiveIpoCloudRepository(
                 listingDate = listingDate,
                 priceLow = priceLow,
                 priceHigh = priceHigh,
-                faceValue = 10,
+                faceValue = faceValue,
                 lotSize = lotSize,
                 issueSizeCr = issueSizeCr,
-                freshIssueCr = issueSizeCr,
-                ofsCr = 0.0,
+                freshIssueCr = parsedFreshCr,
+                ofsCr = parsedOfsCr,
                 qibSubX = qibSubX,
                 bNiiSubX = bNiiSubX,
                 sNiiSubX = sNiiSubX,
@@ -333,14 +352,14 @@ class LiveIpoCloudRepository(
                 totalSubX = totalSubX,
                 registrarName = registrarName,
                 registrarUrl = registrarUrl,
-                leadManagers = listOf("Not available"),
+                leadManagers = leadManagers,
                 overview = overview,
                 objectsOfIssue = objectsOfIssue,
-                strengths = emptyList(),
-                risks = emptyList(),
-                financialYears = emptyList(),
+                strengths = strengths,
+                risks = risks,
+                financialYears = financialYears,
                 dailySubscriptions = parseDailySubscriptions(item["dailySubscriptions"]),
-                valuation = ValuationMetrics(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+                valuation = valuation,
                 isWatchlisted = false,
                 userLots = 1,
                 updatedAgoLabel = updatedAgoLabel,
@@ -360,14 +379,15 @@ class LiveIpoCloudRepository(
                 subscriptionSourceLabel = subscriptionSourceLabel,
                 subscriptionUpdatedAtMs = subUpdatedAtMs,
                 listingPrice = listingPrice,
-                drhpUrl = asCleanString(item["drhpUrl"]),
-                rhpUrl = asCleanString(item["rhpUrl"]),
-                prospectusUrl = asCleanString(item["prospectusUrl"]),
+                drhpUrl = asCleanHttpsUrl(item["drhpUrl"]),
+                rhpUrl = asCleanHttpsUrl(item["rhpUrl"]),
+                prospectusUrl = asCleanHttpsUrl(item["prospectusUrl"]),
                 documentsSource = asCleanString(item["documentsSource"]),
                 documentsUpdatedAtMs = asSafeLong(item["documentsUpdatedAtMs"]),
                 anchorInvestors = anchorInvestors,
                 anchorCount = anchorCount,
                 anchorTotalCr = anchorTotalCr,
+                faqs = faqs,
             )
         }
 
@@ -663,6 +683,70 @@ class LiveIpoCloudRepository(
                 else -> ""
             }
             return if (isDisallowedOverviewText(candidate)) "" else candidate
+        }
+
+        private fun asCleanHttpsUrl(value: Any?): String {
+            val cleaned = asCleanString(value).take(500)
+            return if (cleaned.startsWith("https://", ignoreCase = true)) cleaned else ""
+        }
+
+        internal fun parseLeadManagers(raw: Any?): List<String> {
+            return when (raw) {
+                is List<*> -> raw
+                    .mapNotNull { (it as? String)?.trim()?.trim('"', '\'', '“', '”')?.takeIf { s -> s.isNotEmpty() }?.take(120) }
+                    .distinct()
+                    .take(15)
+                is String -> raw
+                    .split(Regex("[,\\n]+"))
+                    .map { it.trim().trim('"', '\'', '“', '”').take(120) }
+                    .filter { it.isNotEmpty() }
+                    .distinct()
+                    .take(15)
+                else -> emptyList()
+            }
+        }
+
+        internal fun parseFinancialYears(raw: Any?): List<FinancialYearReport> {
+            val list = raw as? List<*> ?: return emptyList()
+            return list.mapNotNull { entry ->
+                val map = entry as? Map<*, *> ?: return@mapNotNull null
+                val fy = asCleanString(map["fiscalYear"]).take(32)
+                if (fy.isEmpty()) return@mapNotNull null
+                FinancialYearReport(
+                    fiscalYear = fy,
+                    assetsCr = asSafeDouble(map["assetsCr"]),
+                    revenueCr = asSafeDouble(map["revenueCr"]),
+                    ebitdaCr = asSafeDouble(map["ebitdaCr"]),
+                    patCr = asSafeDouble(map["patCr"]),
+                    netWorthCr = asSafeDouble(map["netWorthCr"]),
+                    totalDebtCr = asSafeDouble(map["totalDebtCr"]),
+                )
+            }.take(6)
+        }
+
+        internal fun parseValuationMetrics(raw: Any?): ValuationMetrics {
+            val map = raw as? Map<*, *>
+                ?: return ValuationMetrics(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+            return ValuationMetrics(
+                eps = asSafeDouble(map["eps"]),
+                peRatio = asSafeDouble(map["peRatio"]),
+                ronwPercent = asSafeDouble(map["ronwPercent"]),
+                roePercent = asSafeDouble(map["roePercent"]),
+                debtToEquity = asSafeDouble(map["debtToEquity"]),
+                navPerShare = asSafeDouble(map["navPerShare"]),
+                priceToBook = asSafeDouble(map["priceToBook"]),
+                marketCapCr = asSafeDouble(map["marketCapCr"]).coerceAtLeast(0.0),
+            )
+        }
+
+        internal fun parseFaqs(raw: Any?): List<IpoFaqItem> {
+            val list = raw as? List<*> ?: return emptyList()
+            return list.mapNotNull { entry ->
+                val map = entry as? Map<*, *> ?: return@mapNotNull null
+                val q = asCleanString(map["question"]).take(300)
+                val a = asCleanString(map["answer"]).take(1200)
+                if (q.isEmpty() || a.isEmpty()) null else IpoFaqItem(question = q, answer = a)
+            }.take(15)
         }
 
         private fun parseObjectsOfIssue(raw: Any?): List<String> {

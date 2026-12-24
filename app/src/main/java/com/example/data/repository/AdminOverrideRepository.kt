@@ -12,6 +12,7 @@ import com.example.data.model.CachedAdminOverrideEntity
 import com.example.data.model.IpoEntity
 import com.example.data.model.IpoOverrideDocument
 import com.example.data.model.IpoOverrideMerger
+import com.example.data.model.isSafeLogoUrl
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -385,6 +386,53 @@ class AdminOverrideRepository(
                 }
                 if (objects.any { it.trim().length > 240 }) {
                     return "Each issue objective must be 240 characters or fewer."
+                }
+            }
+            override.logoUrl?.trim()?.takeIf { it.isNotEmpty() }?.let { url ->
+                if (url.length > 500 || !isSafeLogoUrl(url)) {
+                    return "Logo URL must be a valid https:// URL (max 500 chars)."
+                }
+            }
+            override.leadManagers?.let { managers ->
+                if (managers.size > 15) {
+                    return "Lead managers cannot exceed 15 items."
+                }
+                if (managers.any { it.trim().length > 120 }) {
+                    return "Each lead manager name must be 120 characters or fewer."
+                }
+            }
+            override.strengths?.let { items ->
+                if (items.size > 15) {
+                    return "Key strengths cannot exceed 15 items."
+                }
+                if (items.any { it.trim().length > 300 }) {
+                    return "Each strength must be 300 characters or fewer."
+                }
+            }
+            override.risks?.let { items ->
+                if (items.size > 15) {
+                    return "Key risks cannot exceed 15 items."
+                }
+                if (items.any { it.trim().length > 300 }) {
+                    return "Each risk must be 300 characters or fewer."
+                }
+            }
+            listOf(
+                "RHP URL" to override.rhpUrl,
+                "DRHP URL" to override.drhpUrl,
+                "Prospectus URL" to override.prospectusUrl,
+            ).forEach { (label, rawUrl) ->
+                val cleaned = rawUrl?.trim().orEmpty()
+                if (cleaned.isNotEmpty() && (cleaned.length > 500 || !cleaned.startsWith("https://", ignoreCase = true))) {
+                    return "$label must start with https:// (max 500 chars)."
+                }
+            }
+            override.faqs?.let { faqItems ->
+                if (faqItems.size > 15) {
+                    return "FAQs cannot exceed 15 items."
+                }
+                if (faqItems.any { it.question.trim().isEmpty() || it.question.trim().length > 300 || it.answer.trim().isEmpty() || it.answer.trim().length > 1200 }) {
+                    return "Each FAQ needs a question (1–300 chars) and answer (1–1200 chars)."
                 }
             }
             override.valuation?.let { v ->

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.EventAvailable
@@ -29,6 +30,8 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -45,6 +48,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -62,11 +66,13 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.IpoDateUtils
 import com.example.data.model.IpoEntity
+import com.example.data.model.IpoFaqItem
 import com.example.data.repository.LiveIpoCloudRepository
 import com.example.ui.components.CompanyLogo
 import com.example.ui.components.StatusPill
 import com.example.ui.components.SubscriptionProgressBar
 import com.example.ui.components.formatCrores
+import com.example.ui.components.formatRupees
 import com.example.ui.components.formatLongCount
 import com.example.ui.components.formatSubX
 import com.example.ui.components.glassBorderStroke
@@ -1297,3 +1303,153 @@ internal fun resolveSubscriptionSourceFooter(ipo: IpoEntity): String? {
 
     return "Source: $joined"
 }
+
+internal fun buildDisplayFaqs(ipo: IpoEntity): List<IpoFaqItem> {
+    val provided = ipo.faqs
+        .mapNotNull { item ->
+            val q = item.question.trim()
+            val a = item.answer.trim()
+            if (q.isEmpty() || a.isEmpty()) null else IpoFaqItem(question = q, answer = a)
+        }
+        .take(15)
+    if (provided.isNotEmpty()) return provided
+
+    val name = ipo.companyName.trim().ifBlank { "this company" }
+    val bandText = when {
+        ipo.priceHigh > 0 && ipo.priceLow > 0 && ipo.priceLow != ipo.priceHigh ->
+            "₹${ipo.priceLow} to ₹${ipo.priceHigh} per share"
+        ipo.priceHigh > 0 -> "₹${ipo.priceHigh} per share"
+        else -> "to be announced"
+    }
+    val lotText = if (ipo.lotSize > 0 && ipo.minInvestment > 0) {
+        "${ipo.lotSize} shares per lot, requiring a minimum retail investment of ${formatRupees(ipo.minInvestment)} at the upper price band."
+    } else if (ipo.lotSize > 0) {
+        "${ipo.lotSize} shares per lot. The minimum investment amount will update once the price band is confirmed."
+    } else {
+        "The lot size and minimum investment amount will be announced in the official prospectus."
+    }
+    val registrarText = ipo.registrarName.trim().let { reg ->
+        if (reg.isNotEmpty()) {
+            "$reg is the registrar for the $name IPO. Investors can check allotment status on the registrar portal once finalized."
+        } else {
+            "The official registrar for the $name IPO has not been confirmed yet. Check the RHP for details."
+        }
+    }
+
+    return listOf(
+        IpoFaqItem(
+            question = "When does the $name IPO open and close?",
+            answer = "Bidding opens on ${ipo.openDate} and closes on ${ipo.closeDate}.",
+        ),
+        IpoFaqItem(
+            question = "When are the $name IPO allotment and listing dates?",
+            answer = "Tentative allotment is scheduled for ${ipo.allotmentDate}, with listing expected on ${ipo.listingDate} on ${ipo.exchange}.",
+        ),
+        IpoFaqItem(
+            question = "What is the price band of the $name IPO?",
+            answer = "The price band for the $name IPO is $bandText.",
+        ),
+        IpoFaqItem(
+            question = "What is the lot size and minimum investment?",
+            answer = "The market lot size is $lotText",
+        ),
+        IpoFaqItem(
+            question = "Who is the registrar for the $name IPO?",
+            answer = registrarText,
+        ),
+    )
+}
+
+@Composable
+internal fun IpoFaqsCard(
+    ipo: IpoEntity,
+    modifier: Modifier = Modifier,
+) {
+    val glass = LocalGlassStyle.current
+    val faqs = remember(
+        ipo.id,
+        ipo.faqs,
+        ipo.companyName,
+        ipo.openDate,
+        ipo.closeDate,
+        ipo.allotmentDate,
+        ipo.listingDate,
+        ipo.priceLow,
+        ipo.priceHigh,
+        ipo.lotSize,
+        ipo.registrarName,
+        ipo.exchange,
+    ) {
+        buildDisplayFaqs(ipo)
+    }
+    if (faqs.isEmpty()) return
+
+    var expandedIndex by remember(ipo.id) { mutableStateOf<Int?>(null) }
+
+    DetailSectionCardContainer(
+        modifier = modifier.testTag("ipo_faqs_card"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
+        ) {
+            Text(
+                text = "Frequently Asked Questions",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+
+            faqs.forEachIndexed { idx, item ->
+                val isExpanded = expandedIndex == idx
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .clickable {
+                                expandedIndex = if (isExpanded) null else idx
+                            }
+                            .padding(vertical = 8.dp)
+                            .testTag("faq_item_$idx"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = item.question,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp),
+                        )
+                        Icon(
+                            imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = if (isExpanded) "Collapse answer" else "Expand answer",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    AnimatedVisibility(visible = isExpanded) {
+                        Text(
+                            text = item.answer,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 10.dp)
+                                .testTag("faq_answer_$idx"),
+                        )
+                    }
+                    if (idx < faqs.lastIndex) {
+                        HorizontalDivider(color = glass.hairline, thickness = 0.5.dp)
+                    }
+                }
+            }
+        }
+    }
+}
+

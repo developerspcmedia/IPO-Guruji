@@ -416,6 +416,9 @@ fun IpoDetailScreen(
                                 onCompareIpo = { onCompareIpo(ipo.id) },
                             )
                         }
+                        item(key = "ipo_faqs") {
+                            IpoFaqsCard(ipo = ipo)
+                        }
                         item(key = "disclaimer") {
                             IpoDisclaimerCard()
                         }
@@ -447,6 +450,9 @@ fun IpoDetailScreen(
                                     },
                                 )
                             }
+                        }
+                        item(key = "ipo_faqs") {
+                            IpoFaqsCard(ipo = ipo)
                         }
                         item(key = "disclaimer") {
                             IpoDisclaimerCard()

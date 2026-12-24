@@ -25,6 +25,33 @@ fun isSafeDocumentUrl(url: String?): Boolean {
     return host in allowedHosts
 }
 
+fun isSafeLogoUrl(url: String?): Boolean {
+    if (url.isNullOrBlank()) return false
+    val cleaned = url.trim()
+    val lower = cleaned.lowercase(Locale.US)
+    if (!lower.startsWith("https://")) return false
+    if (lower.contains("bombay_stock_exchange_logo") ||
+        lower.contains("bombay_stock_exchange.jpg") ||
+        lower.contains("bombay-stock-exchange.jpg") ||
+        lower.contains("bse_-_bombay_stock_exchange")
+    ) {
+        return false
+    }
+    val uri = runCatching { java.net.URI(cleaned) }.getOrNull() ?: return false
+    if (!uri.scheme.equals("https", ignoreCase = true)) return false
+    if (!uri.rawUserInfo.isNullOrEmpty()) return false
+    val port = uri.port
+    if (port != -1 && port != 443) return false
+    val host = uri.host?.trim().orEmpty()
+    return host.isNotEmpty() && host.contains(".")
+}
+
+@Serializable
+data class IpoFaqItem(
+    val question: String,
+    val answer: String,
+)
+
 @Serializable
 enum class BoardType(val displayLabel: String) {
     MAINBOARD("Mainboard"),
@@ -148,6 +175,7 @@ data class IpoEntity(
     val anchorInvestors: List<AnchorInvestor> = emptyList(),
     val anchorCount: Int = 0,
     val anchorTotalCr: Double = 0.0,
+    val faqs: List<IpoFaqItem> = emptyList(),
 ) {
     val minInvestment: Int
         get() = priceHigh * lotSize

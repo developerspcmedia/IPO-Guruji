@@ -843,6 +843,135 @@ test("Verified admin can set and update pricing.listingPrice while negative, non
   );
 });
 
+test("Verified admin can create and update extended meta fields (logoUrl, leadManagers, strengths, risks, filing URLs, faqs), while invalid values and non-admin writes fail", async () => {
+  const adminDb = testEnv
+    .authenticatedContext(ADMIN_UID, {
+      email: ADMIN_EMAIL,
+      email_verified: true,
+    })
+    .firestore();
+  const viewerDb = testEnv
+    .authenticatedContext(OTHER_UID, {
+      email: OTHER_EMAIL,
+      email_verified: true,
+    })
+    .firestore();
+
+  const ref = adminDb.collection("ipo_overrides").doc("rich-meta-ipo");
+  const fullMeta = {
+    shortCode: "RICH",
+    sector: "Specialty Chemicals",
+    boardType: "MAINBOARD",
+    exchange: "NSE, BSE",
+    status: "LIVE",
+    overview: "Leading specialty chemical manufacturer with global exports.",
+    objectsOfIssue: ["Debt repayment", "Capex expansion"],
+    logoUrl: "https://example.com/assets/logo.png",
+    leadManagers: ["Kotak Mahindra Capital", "IIFL Capital Services"],
+    strengths: ["Strong R&D moat", "Diversified customer base"],
+    risks: ["Raw material price volatility", "Customer concentration"],
+    rhpUrl: "https://nsearchives.nseindia.com/content/ipo/RHP_RICH.pdf",
+    drhpUrl: "https://www.sebi.gov.in/filings/public-issues/rich-drhp.pdf",
+    prospectusUrl: "https://www.sebi.gov.in/filings/public-issues/rich-prospectus.pdf",
+    faqs: [
+      { question: "What is the lot size?", answer: "Each retail lot contains 50 shares." },
+      { question: "Who is the registrar?", answer: "KFin Technologies Limited." },
+    ],
+  };
+
+  await assertSucceeds(
+    ref.set(
+      validOverridePayload({
+        targetIpoId: "rich-meta-ipo",
+        normalizedKey: "richmetaipo",
+        companyName: "Rich Meta Chemicals Ltd",
+        meta: fullMeta,
+      })
+    )
+  );
+
+  // Public/viewer read succeeds
+  await assertSucceeds(
+    viewerDb.collection("ipo_overrides").where("published", "==", true).get()
+  );
+
+  // Admin partial update succeeds
+  await assertSucceeds(
+    ref.update({
+      meta: {
+        ...fullMeta,
+        strengths: ["Strong R&D moat", "High EBITDA margin"],
+      },
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+
+  // Non-admin cannot modify extended meta fields
+  await assertFails(
+    viewerDb.collection("ipo_overrides").doc("rich-meta-ipo").update({
+      meta: fullMeta,
+      updatedAt: new Date(Date.now() - 300),
+    })
+  );
+
+  // Reject http:// URLs for logoUrl, rhpUrl, drhpUrl, prospectusUrl
+  for (const field of ["logoUrl", "rhpUrl", "drhpUrl", "prospectusUrl"]) {
+    await assertFails(
+      adminDb.collection("ipo_overrides").doc(`http-${field}`).set(
+        validOverridePayload({
+          targetIpoId: `http-${field}`,
+          meta: { [field]: "http://insecure.example.com/file.png" },
+        })
+      )
+    );
+  }
+
+  // Reject > 15 items in leadManagers, strengths, risks
+  const sixteenStrings = Array.from({ length: 16 }, (_, i) => `Item ${i + 1}`);
+  for (const field of ["leadManagers", "strengths", "risks"]) {
+    await assertFails(
+      adminDb.collection("ipo_overrides").doc(`too-many-${field}`).set(
+        validOverridePayload({
+          targetIpoId: `too-many-${field}`,
+          meta: { [field]: sixteenStrings },
+        })
+      )
+    );
+  }
+
+  // Reject > 15 FAQs
+  const sixteenFaqs = Array.from({ length: 16 }, (_, i) => ({
+    question: `Question ${i + 1}?`,
+    answer: `Answer ${i + 1}.`,
+  }));
+  await assertFails(
+    adminDb.collection("ipo_overrides").doc("too-many-faqs").set(
+      validOverridePayload({
+        targetIpoId: "too-many-faqs",
+        meta: { faqs: sixteenFaqs },
+      })
+    )
+  );
+
+  // Reject malformed FAQ map (missing answer or extra field)
+  await assertFails(
+    adminDb.collection("ipo_overrides").doc("bad-faq-missing").set(
+      validOverridePayload({
+        targetIpoId: "bad-faq-missing",
+        meta: { faqs: [{ question: "Only question?" }] },
+      })
+    )
+  );
+  await assertFails(
+    adminDb.collection("ipo_overrides").doc("bad-faq-extra").set(
+      validOverridePayload({
+        targetIpoId: "bad-faq-extra",
+        meta: { faqs: [{ question: "Q?", answer: "A.", extra: true }] },
+      })
+    )
+  );
+});
+
 
 
 

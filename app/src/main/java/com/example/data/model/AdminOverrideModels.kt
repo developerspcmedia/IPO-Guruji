@@ -53,6 +53,14 @@ data class IpoOverrideDocument(
     val registrarUrl: String? = null,
     val overview: String? = null,
     val objectsOfIssue: List<String>? = null,
+    val logoUrl: String? = null,
+    val leadManagers: List<String>? = null,
+    val strengths: List<String>? = null,
+    val risks: List<String>? = null,
+    val rhpUrl: String? = null,
+    val drhpUrl: String? = null,
+    val prospectusUrl: String? = null,
+    val faqs: List<IpoFaqItem>? = null,
     val valuation: ValuationMetrics? = null,
     val financialYears: List<FinancialYearReport>? = null,
     val adminNote: String? = null,
@@ -98,6 +106,14 @@ data class IpoOverrideDocument(
             registrarName,
             registrarUrl,
             objectsOfIssue,
+            logoUrl,
+            leadManagers,
+            strengths,
+            risks,
+            rhpUrl,
+            drhpUrl,
+            prospectusUrl,
+            faqs,
             valuation,
             financialYears,
         )
@@ -114,6 +130,35 @@ data class IpoOverrideDocument(
             ?.filter { it.isNotEmpty() }
             ?.take(10)
             ?.takeIf { it.isNotEmpty() }
+
+    private fun sanitizedStringList(raw: List<String>?, maxItems: Int, maxLen: Int): List<String>? =
+        raw
+            ?.map { it.trim().take(maxLen) }
+            ?.filter { it.isNotEmpty() }
+            ?.take(maxItems)
+            ?.takeIf { it.isNotEmpty() }
+
+    private fun sanitizedHttpsUrl(raw: String?): String? {
+        val cleaned = raw?.trim().orEmpty().take(500)
+        if (cleaned.isEmpty()) return null
+        return if (cleaned.startsWith("https://", ignoreCase = true)) cleaned else null
+    }
+
+    private fun buildFaqsList(): List<Map<String, Any>>? {
+        val items = faqs ?: return null
+        val cleaned = items
+            .mapNotNull { item ->
+                val q = item.question.trim().take(300)
+                val a = item.answer.trim().take(1200)
+                if (q.isEmpty() || a.isEmpty()) return@mapNotNull null
+                mapOf<String, Any>(
+                    "question" to q,
+                    "answer" to a,
+                )
+            }
+            .take(15)
+        return cleaned.takeIf { it.isNotEmpty() }
+    }
 
     private fun buildValuationMap(): Map<String, Any>? {
         val v = valuation ?: return null
@@ -160,6 +205,14 @@ data class IpoOverrideDocument(
             "status" to status,
             "overview" to overview,
             "objectsOfIssue" to sanitizedObjectsOfIssue(),
+            "logoUrl" to sanitizedHttpsUrl(logoUrl),
+            "leadManagers" to sanitizedStringList(leadManagers, maxItems = 15, maxLen = 120),
+            "strengths" to sanitizedStringList(strengths, maxItems = 15, maxLen = 300),
+            "risks" to sanitizedStringList(risks, maxItems = 15, maxLen = 300),
+            "rhpUrl" to sanitizedHttpsUrl(rhpUrl),
+            "drhpUrl" to sanitizedHttpsUrl(drhpUrl),
+            "prospectusUrl" to sanitizedHttpsUrl(prospectusUrl),
+            "faqs" to buildFaqsList(),
         ).entries.mapNotNull { (k, v) -> if (v != null) k to v else null }.toMap()
 
         val schedule = mapOf(
@@ -256,9 +309,59 @@ data class IpoOverrideDocument(
             fun mapInt(m: Map<String, Any?>, key: String): Int? = (m[key] as? Number)?.toInt()
             fun mapDouble(m: Map<String, Any?>, key: String): Double? = (m[key] as? Number)?.toDouble()
 
-            val parsedObjectsOfIssue: List<String>? = (meta["objectsOfIssue"] as? List<*>)
-                ?.mapNotNull { (it as? String)?.trim()?.takeIf { s -> s.isNotEmpty() }?.take(240) }
-                ?.take(10)
+            fun mapStrFallback(primary: Map<String, Any?>, key: String): String? =
+                (primary[key] as? String) ?: (data[key] as? String)
+
+            fun mapHttpsUrl(primary: Map<String, Any?>, key: String): String? {
+                val raw = mapStrFallback(primary, key)?.trim().orEmpty().take(500)
+                if (raw.isEmpty()) return null
+                return if (raw.startsWith("https://", ignoreCase = true)) raw else null
+            }
+
+            fun parseStringList(raw: Any?, maxItems: Int, maxLen: Int): List<String>? {
+                return when (raw) {
+                    is List<*> -> raw
+                        .mapNotNull { (it as? String)?.trim()?.takeIf { s -> s.isNotEmpty() }?.take(maxLen) }
+                        .take(maxItems)
+                        .takeIf { it.isNotEmpty() }
+                    is String -> raw
+                        .split(Regex("[,\\n]+"))
+                        .map { it.trim().trim('"', '\'', '“', '”').take(maxLen) }
+                        .filter { it.isNotEmpty() }
+                        .take(maxItems)
+                        .takeIf { it.isNotEmpty() }
+                    else -> null
+                }
+            }
+
+            val parsedObjectsOfIssue: List<String>? = parseStringList(
+                raw = meta["objectsOfIssue"] ?: data["objectsOfIssue"],
+                maxItems = 10,
+                maxLen = 240,
+            )
+            val parsedLeadManagers: List<String>? = parseStringList(
+                raw = meta["leadManagers"] ?: data["leadManagers"],
+                maxItems = 15,
+                maxLen = 120,
+            )
+            val parsedStrengths: List<String>? = parseStringList(
+                raw = meta["strengths"] ?: data["strengths"],
+                maxItems = 15,
+                maxLen = 300,
+            )
+            val parsedRisks: List<String>? = parseStringList(
+                raw = meta["risks"] ?: data["risks"],
+                maxItems = 15,
+                maxLen = 300,
+            )
+            val parsedFaqs: List<IpoFaqItem>? = ((meta["faqs"] ?: data["faqs"]) as? List<*>)
+                ?.mapNotNull { entry ->
+                    val m = entry as? Map<*, *> ?: return@mapNotNull null
+                    val q = (m["question"] as? String)?.trim()?.take(300).orEmpty()
+                    val a = (m["answer"] as? String)?.trim()?.take(1200).orEmpty()
+                    if (q.isEmpty() || a.isEmpty()) null else IpoFaqItem(question = q, answer = a)
+                }
+                ?.take(15)
                 ?.takeIf { it.isNotEmpty() }
 
             val parsedValuation: ValuationMetrics? = valuationMap?.let { v ->
@@ -310,8 +413,16 @@ data class IpoOverrideDocument(
                 boardType = mapStr(meta, "boardType"),
                 exchange = mapStr(meta, "exchange"),
                 status = mapStr(meta, "status"),
-                overview = mapStr(meta, "overview"),
+                overview = mapStr(meta, "overview") ?: mapStr(data, "overview"),
                 objectsOfIssue = parsedObjectsOfIssue,
+                logoUrl = mapHttpsUrl(meta, "logoUrl"),
+                leadManagers = parsedLeadManagers,
+                strengths = parsedStrengths,
+                risks = parsedRisks,
+                rhpUrl = mapHttpsUrl(meta, "rhpUrl"),
+                drhpUrl = mapHttpsUrl(meta, "drhpUrl"),
+                prospectusUrl = mapHttpsUrl(meta, "prospectusUrl"),
+                faqs = parsedFaqs,
                 valuation = parsedValuation,
                 financialYears = parsedFinancialYears,
                 adminNote = null,
@@ -396,6 +507,14 @@ data class CachedAdminOverrideEntity(
     val valuationJson: String? = null,
     val financialYearsJson: String? = null,
     val listingPrice: Double? = null,
+    val logoUrl: String? = null,
+    val leadManagersJson: String? = null,
+    val strengthsJson: String? = null,
+    val risksJson: String? = null,
+    val rhpUrl: String? = null,
+    val drhpUrl: String? = null,
+    val prospectusUrl: String? = null,
+    val faqsJson: String? = null,
 ) {
     fun toDocument(): IpoOverrideDocument = IpoOverrideDocument(
         id = overrideId,
@@ -433,6 +552,22 @@ data class CachedAdminOverrideEntity(
         overview = overview,
         objectsOfIssue = objectsOfIssueJson?.let { raw ->
             runCatching { adminOverrideJson.decodeFromString<List<String>>(raw) }.getOrNull()
+        }?.takeIf { it.isNotEmpty() },
+        logoUrl = logoUrl?.trim()?.takeIf { it.startsWith("https://", ignoreCase = true) },
+        leadManagers = leadManagersJson?.let { raw ->
+            runCatching { adminOverrideJson.decodeFromString<List<String>>(raw) }.getOrNull()
+        }?.takeIf { it.isNotEmpty() },
+        strengths = strengthsJson?.let { raw ->
+            runCatching { adminOverrideJson.decodeFromString<List<String>>(raw) }.getOrNull()
+        }?.takeIf { it.isNotEmpty() },
+        risks = risksJson?.let { raw ->
+            runCatching { adminOverrideJson.decodeFromString<List<String>>(raw) }.getOrNull()
+        }?.takeIf { it.isNotEmpty() },
+        rhpUrl = rhpUrl?.trim()?.takeIf { it.startsWith("https://", ignoreCase = true) },
+        drhpUrl = drhpUrl?.trim()?.takeIf { it.startsWith("https://", ignoreCase = true) },
+        prospectusUrl = prospectusUrl?.trim()?.takeIf { it.startsWith("https://", ignoreCase = true) },
+        faqs = faqsJson?.let { raw ->
+            runCatching { adminOverrideJson.decodeFromString<List<IpoFaqItem>>(raw) }.getOrNull()
         }?.takeIf { it.isNotEmpty() },
         valuation = valuationJson?.let { raw ->
             runCatching { adminOverrideJson.decodeFromString<ValuationMetrics>(raw) }.getOrNull()
@@ -489,6 +624,22 @@ data class CachedAdminOverrideEntity(
                 adminOverrideJson.encodeToString(it)
             },
             listingPrice = doc.listingPrice,
+            logoUrl = doc.logoUrl?.trim()?.takeIf { it.startsWith("https://", ignoreCase = true) },
+            leadManagersJson = doc.leadManagers?.takeIf { it.isNotEmpty() }?.let {
+                adminOverrideJson.encodeToString(it)
+            },
+            strengthsJson = doc.strengths?.takeIf { it.isNotEmpty() }?.let {
+                adminOverrideJson.encodeToString(it)
+            },
+            risksJson = doc.risks?.takeIf { it.isNotEmpty() }?.let {
+                adminOverrideJson.encodeToString(it)
+            },
+            rhpUrl = doc.rhpUrl?.trim()?.takeIf { it.startsWith("https://", ignoreCase = true) },
+            drhpUrl = doc.drhpUrl?.trim()?.takeIf { it.startsWith("https://", ignoreCase = true) },
+            prospectusUrl = doc.prospectusUrl?.trim()?.takeIf { it.startsWith("https://", ignoreCase = true) },
+            faqsJson = doc.faqs?.takeIf { it.isNotEmpty() }?.let {
+                adminOverrideJson.encodeToString(it)
+            },
         )
     }
 }
@@ -621,8 +772,16 @@ object IpoOverrideMerger {
             subscriptionUpdatedAtMs = base.subscriptionUpdatedAtMs,
             registrarName = override.registrarName?.takeIf { it.isNotBlank() } ?: base.registrarName,
             registrarUrl = override.registrarUrl?.takeIf { it.isNotBlank() } ?: base.registrarUrl,
+            logoUrl = override.logoUrl?.takeIf { isSafeLogoUrl(it) }?.trim() ?: base.logoUrl,
+            leadManagers = override.leadManagers?.takeIf { it.isNotEmpty() } ?: base.leadManagers,
             overview = override.overview?.takeIf { it.isNotBlank() } ?: base.overview,
             objectsOfIssue = override.objectsOfIssue?.takeIf { it.isNotEmpty() } ?: base.objectsOfIssue,
+            strengths = override.strengths?.takeIf { it.isNotEmpty() } ?: base.strengths,
+            risks = override.risks?.takeIf { it.isNotEmpty() } ?: base.risks,
+            rhpUrl = override.rhpUrl?.takeIf { it.trim().startsWith("https://", ignoreCase = true) }?.trim() ?: base.rhpUrl,
+            drhpUrl = override.drhpUrl?.takeIf { it.trim().startsWith("https://", ignoreCase = true) }?.trim() ?: base.drhpUrl,
+            prospectusUrl = override.prospectusUrl?.takeIf { it.trim().startsWith("https://", ignoreCase = true) }?.trim() ?: base.prospectusUrl,
+            faqs = override.faqs?.takeIf { it.isNotEmpty() } ?: base.faqs,
             valuation = override.valuation ?: base.valuation,
             financialYears = override.financialYears?.takeIf { it.isNotEmpty() } ?: base.financialYears,
             updatedAgoLabel = resolvedUpdatedLabel,
@@ -681,13 +840,16 @@ object IpoOverrideMerger {
             registrarName = override.registrarName?.takeIf { it.isNotBlank() } ?: "Link Intime India Pvt Ltd",
             registrarUrl = override.registrarUrl?.takeIf { it.isNotBlank() }
                 ?: "https://in.mpms.mufg.com/Initial_Offer/public-issues.html",
-            leadManagers = listOf("Check RHP / DRHP Filing"),
-            overview = override.overview?.takeIf { it.isNotBlank() }
-                ?: "${override.companyName} details curated and verified by IPO Guruji Admin.",
-            objectsOfIssue = override.objectsOfIssue?.takeIf { it.isNotEmpty() }
-                ?: listOf("General corporate purposes & working capital requirements."),
-            strengths = listOf("Verified manually via Admin Dashboard."),
-            risks = listOf("Refer to official SEBI DRHP/RHP filing before investing."),
+            logoUrl = override.logoUrl?.takeIf { isSafeLogoUrl(it) }?.trim().orEmpty(),
+            leadManagers = override.leadManagers?.takeIf { it.isNotEmpty() } ?: emptyList(),
+            overview = override.overview?.takeIf { it.isNotBlank() }.orEmpty(),
+            objectsOfIssue = override.objectsOfIssue?.takeIf { it.isNotEmpty() } ?: emptyList(),
+            strengths = override.strengths?.takeIf { it.isNotEmpty() } ?: emptyList(),
+            risks = override.risks?.takeIf { it.isNotEmpty() } ?: emptyList(),
+            rhpUrl = override.rhpUrl?.takeIf { it.trim().startsWith("https://", ignoreCase = true) }?.trim().orEmpty(),
+            drhpUrl = override.drhpUrl?.takeIf { it.trim().startsWith("https://", ignoreCase = true) }?.trim().orEmpty(),
+            prospectusUrl = override.prospectusUrl?.takeIf { it.trim().startsWith("https://", ignoreCase = true) }?.trim().orEmpty(),
+            faqs = override.faqs?.takeIf { it.isNotEmpty() } ?: emptyList(),
             financialYears = override.financialYears?.takeIf { it.isNotEmpty() } ?: emptyList(),
             dailySubscriptions = emptyList(),
             valuation = override.valuation ?: ValuationMetrics(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),

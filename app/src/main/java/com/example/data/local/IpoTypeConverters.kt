@@ -6,6 +6,7 @@ import com.example.data.model.AnchorInvestor
 import com.example.data.model.BoardType
 import com.example.data.model.DaySubscription
 import com.example.data.model.FinancialYearReport
+import com.example.data.model.IpoFaqItem
 import com.example.data.model.IpoStatus
 import com.example.data.model.LiveApplicationCount
 import com.example.data.model.UsIpoStatus
@@ -64,6 +65,13 @@ class IpoTypeConverters {
     @TypeConverter
     fun toAnchorInvestors(raw: String): List<AnchorInvestor> =
         runCatching { json.decodeFromString<List<AnchorInvestor>>(raw) }.getOrDefault(emptyList())
+
+    @TypeConverter
+    fun fromIpoFaqs(list: List<IpoFaqItem>): String = json.encodeToString(list)
+
+    @TypeConverter
+    fun toIpoFaqs(raw: String): List<IpoFaqItem> =
+        runCatching { json.decodeFromString<List<IpoFaqItem>>(raw) }.getOrDefault(emptyList())
 
     @TypeConverter
     fun fromValuation(valuation: ValuationMetrics): String = json.encodeToString(valuation)

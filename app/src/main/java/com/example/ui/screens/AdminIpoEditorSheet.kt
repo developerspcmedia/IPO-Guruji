@@ -78,6 +78,7 @@ import com.example.ai.SebiProspectusFetcher
 import com.example.data.model.BoardType
 import com.example.data.model.FinancialYearReport
 import com.example.data.model.IpoEntity
+import com.example.data.model.IpoFaqItem
 import com.example.data.model.IpoOverrideDocument
 import com.example.data.model.IpoOverrideMerger
 import com.example.data.model.IpoStatus
@@ -149,6 +150,48 @@ private fun formatListingPriceInput(value: Double?): String {
     } else {
         String.format(Locale.US, "%.2f", value).trimEnd('0').trimEnd('.')
     }
+}
+
+private fun cleanLeadManagersForEditor(raw: List<String>?): List<String> =
+    raw.orEmpty()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && !it.equals("Not available", ignoreCase = true) }
+
+private fun parseLineList(raw: String): List<String> =
+    raw.lineSequence()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .toList()
+
+private fun parseLeadManagersInput(raw: String): List<String> =
+    raw.split('\n', ',', ';')
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && !it.equals("Not available", ignoreCase = true) }
+
+private fun formatFaqsForEditor(faqs: List<IpoFaqItem>?): String =
+    faqs.orEmpty()
+        .joinToString("\n") { "${it.question.trim()} | ${it.answer.trim()}" }
+
+private fun parseFaqsInput(raw: String): Pair<List<IpoFaqItem>, String?> {
+    val lines = raw.lineSequence()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .toList()
+    if (lines.isEmpty()) return emptyList<IpoFaqItem>() to null
+    val parsed = mutableListOf<IpoFaqItem>()
+    for ((idx, line) in lines.withIndex()) {
+        val sep = line.indexOf('|')
+        if (sep <= 0 || sep >= line.lastIndex) {
+            return emptyList<IpoFaqItem>() to "FAQ line ${idx + 1} must use 'Question | Answer' format."
+        }
+        val q = line.substring(0, sep).trim()
+        val a = line.substring(sep + 1).trim()
+        if (q.isEmpty() || a.isEmpty()) {
+            return emptyList<IpoFaqItem>() to "FAQ line ${idx + 1} must include both a question and an answer."
+        }
+        parsed += IpoFaqItem(question = q, answer = a)
+    }
+    return parsed to null
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -251,6 +294,34 @@ fun AdminIpoEditorSheet(
     var hasEditedAdminNote by remember(editingRow) { mutableStateOf(false) }
     var hidden by remember(editingRow) { mutableStateOf(initialOverride?.hidden ?: false) }
 
+    var logoUrl by remember(editingRow) {
+        mutableStateOf(initialOverride?.logoUrl ?: initialIpo?.logoUrl.orEmpty())
+    }
+    var leadManagersText by remember(editingRow) {
+        mutableStateOf(
+            cleanLeadManagersForEditor(initialOverride?.leadManagers ?: initialIpo?.leadManagers)
+                .joinToString("\n"),
+        )
+    }
+    var strengthsText by remember(editingRow) {
+        mutableStateOf((initialOverride?.strengths ?: initialIpo?.strengths).orEmpty().joinToString("\n"))
+    }
+    var risksText by remember(editingRow) {
+        mutableStateOf((initialOverride?.risks ?: initialIpo?.risks).orEmpty().joinToString("\n"))
+    }
+    var rhpUrl by remember(editingRow) {
+        mutableStateOf(initialOverride?.rhpUrl ?: initialIpo?.rhpUrl.orEmpty())
+    }
+    var drhpUrl by remember(editingRow) {
+        mutableStateOf(initialOverride?.drhpUrl ?: initialIpo?.drhpUrl.orEmpty())
+    }
+    var prospectusUrl by remember(editingRow) {
+        mutableStateOf(initialOverride?.prospectusUrl ?: initialIpo?.prospectusUrl.orEmpty())
+    }
+    var faqsText by remember(editingRow) {
+        mutableStateOf(formatFaqsForEditor(initialOverride?.faqs ?: initialIpo?.faqs))
+    }
+
     LaunchedEffect(aiFundamentalsState) {
         when (aiFundamentalsState) {
             is AdminAiFundamentalsUiState.Preview -> {
@@ -315,6 +386,23 @@ fun AdminIpoEditorSheet(
     val isValuationMod = baseLive != null && valuationOverride != null && valuationOverride != baseLive.valuation
     val isFinancialsMod = baseLive != null && financialYearsOverride != null && financialYearsOverride != baseLive.financialYears
 
+    val baseLeadManagersClean = cleanLeadManagersForEditor(baseLive?.leadManagers)
+    val parsedLeadManagersNow = parseLeadManagersInput(leadManagersText)
+    val parsedStrengthsNow = parseLineList(strengthsText)
+    val parsedRisksNow = parseLineList(risksText)
+    val parsedFaqsPreview = remember(faqsText) { parseFaqsInput(faqsText) }
+
+    val isLogoUrlMod = baseLive != null && logoUrl.trim() != baseLive.logoUrl.trim()
+    val isLeadManagersMod = baseLive != null && parsedLeadManagersNow != baseLeadManagersClean
+    val isStrengthsMod = baseLive != null && parsedStrengthsNow != baseLive.strengths
+    val isRisksMod = baseLive != null && parsedRisksNow != baseLive.risks
+    val isRhpUrlMod = baseLive != null && rhpUrl.trim() != baseLive.rhpUrl.trim()
+    val isDrhpUrlMod = baseLive != null && drhpUrl.trim() != baseLive.drhpUrl.trim()
+    val isProspectusUrlMod = baseLive != null && prospectusUrl.trim() != baseLive.prospectusUrl.trim()
+    val isFaqsMod = baseLive != null && (
+        parsedFaqsPreview.second != null || parsedFaqsPreview.first != baseLive.faqs
+        )
+
     val identityModCount = listOf(
         isCompanyNameMod, isShortCodeMod, isSectorMod, isExchangeMod, isBoardMod, isStatusMod,
     ).count { it }
@@ -327,7 +415,11 @@ fun AdminIpoEditorSheet(
     ).count { it }
     val registrarModCount = listOf(isRegistrarNameMod, isRegistrarUrlMod).count { it }
     val overviewModCount = listOf(isOverviewMod, isObjectsMod, isValuationMod, isFinancialsMod).count { it }
-    val totalModFieldCount = identityModCount + pricingModCount + scheduleModCount + registrarModCount + overviewModCount
+    val highlightsModCount = listOf(
+        isLogoUrlMod, isLeadManagersMod, isStrengthsMod, isRisksMod,
+        isRhpUrlMod, isDrhpUrlMod, isProspectusUrlMod, isFaqsMod,
+    ).count { it }
+    val totalModFieldCount = identityModCount + pricingModCount + scheduleModCount + registrarModCount + overviewModCount + highlightsModCount
 
     fun parseIntField(raw: String, label: String): Pair<Int?, String?> {
         val trimmed = raw.trim()
@@ -365,6 +457,19 @@ fun AdminIpoEditorSheet(
             validationError = "Listing price must be between ₹0 and ₹10,00,000."
             return
         }
+
+        val (parsedFaqs, faqsErr) = parseFaqsInput(faqsText)
+        if (faqsErr != null) {
+            validationError = faqsErr
+            return
+        }
+        val parsedLeadManagers = parseLeadManagersInput(leadManagersText)
+        val parsedStrengths = parseLineList(strengthsText)
+        val parsedRisks = parseLineList(risksText)
+        val trimmedLogoUrl = logoUrl.trim()
+        val trimmedRhpUrl = rhpUrl.trim()
+        val trimmedDrhpUrl = drhpUrl.trim()
+        val trimmedProspectusUrl = prospectusUrl.trim()
 
         val cleanName = companyName.trim()
         val rawDocId = when {
@@ -420,6 +525,14 @@ fun AdminIpoEditorSheet(
                 registrarUrl = registrarUrl.trim().take(300).takeIf { it.isNotEmpty() && it != baseLive.registrarUrl.trim() },
                 overview = overview.trim().take(2000).takeIf { it.isNotEmpty() && it != baseLive.overview.trim() },
                 objectsOfIssue = objectsOfIssueOverride?.takeIf { it.isNotEmpty() && it != baseLive.objectsOfIssue },
+                logoUrl = trimmedLogoUrl.takeIf { it.isNotEmpty() && it != baseLive.logoUrl.trim() },
+                leadManagers = parsedLeadManagers.takeIf { it.isNotEmpty() && it != baseLeadManagersClean },
+                strengths = parsedStrengths.takeIf { it.isNotEmpty() && it != baseLive.strengths },
+                risks = parsedRisks.takeIf { it.isNotEmpty() && it != baseLive.risks },
+                rhpUrl = trimmedRhpUrl.takeIf { it.isNotEmpty() && it != baseLive.rhpUrl.trim() },
+                drhpUrl = trimmedDrhpUrl.takeIf { it.isNotEmpty() && it != baseLive.drhpUrl.trim() },
+                prospectusUrl = trimmedProspectusUrl.takeIf { it.isNotEmpty() && it != baseLive.prospectusUrl.trim() },
+                faqs = parsedFaqs.takeIf { it.isNotEmpty() && it != baseLive.faqs },
                 valuation = valuationOverride?.takeIf { it != baseLive.valuation },
                 financialYears = financialYearsOverride?.takeIf { it.isNotEmpty() && it != baseLive.financialYears },
                 adminNote = adminNote.trim().take(400).takeIf { it.isNotEmpty() },
@@ -461,6 +574,14 @@ fun AdminIpoEditorSheet(
                 registrarUrl = registrarUrl.trim().take(300).takeIf { it.isNotEmpty() },
                 overview = overview.trim().take(2000).takeIf { it.isNotEmpty() },
                 objectsOfIssue = objectsOfIssueOverride?.takeIf { it.isNotEmpty() },
+                logoUrl = trimmedLogoUrl.takeIf { it.isNotEmpty() },
+                leadManagers = parsedLeadManagers.takeIf { it.isNotEmpty() },
+                strengths = parsedStrengths.takeIf { it.isNotEmpty() },
+                risks = parsedRisks.takeIf { it.isNotEmpty() },
+                rhpUrl = trimmedRhpUrl.takeIf { it.isNotEmpty() },
+                drhpUrl = trimmedDrhpUrl.takeIf { it.isNotEmpty() },
+                prospectusUrl = trimmedProspectusUrl.takeIf { it.isNotEmpty() },
+                faqs = parsedFaqs.takeIf { it.isNotEmpty() },
                 valuation = valuationOverride,
                 financialYears = financialYearsOverride?.takeIf { it.isNotEmpty() },
                 adminNote = adminNote.trim().take(400).takeIf { it.isNotEmpty() },
@@ -1441,6 +1562,131 @@ fun AdminIpoEditorSheet(
                                 modifier = Modifier.testTag("admin_switch_hidden"),
                             )
                         }
+                    }
+
+                    // 7. Logo, Filings, Highlights & FAQs
+                    EditorSectionCard(
+                        title = "Logo, Filings, Highlights & FAQs",
+                        modifiedCount = if (baseLive != null) highlightsModCount else null,
+                        onResetSection = if (baseLive != null && highlightsModCount > 0) {
+                            {
+                                logoUrl = baseLive.logoUrl
+                                leadManagersText = cleanLeadManagersForEditor(baseLive.leadManagers).joinToString("\n")
+                                strengthsText = baseLive.strengths.joinToString("\n")
+                                risksText = baseLive.risks.joinToString("\n")
+                                rhpUrl = baseLive.rhpUrl
+                                drhpUrl = baseLive.drhpUrl
+                                prospectusUrl = baseLive.prospectusUrl
+                                faqsText = formatFaqsForEditor(baseLive.faqs)
+                            }
+                        } else {
+                            null
+                        },
+                    ) {
+                        OutlinedTextField(
+                            value = logoUrl,
+                            onValueChange = { logoUrl = it.take(500) },
+                            label = { Text("Company Logo URL (https:// only)") },
+                            placeholder = { Text("https://company.com/logo.png") },
+                            singleLine = true,
+                            trailingIcon = fieldResetIcon(isLogoUrlMod, "Logo URL") {
+                                if (baseLive != null) logoUrl = baseLive.logoUrl
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("admin_field_logo_url"),
+                        )
+                        OutlinedTextField(
+                            value = leadManagersText,
+                            onValueChange = { leadManagersText = it },
+                            label = { Text("Lead Managers / BRLMs (one per line or comma)") },
+                            minLines = 2,
+                            maxLines = 4,
+                            trailingIcon = fieldResetIcon(isLeadManagersMod, "Lead Managers") {
+                                if (baseLive != null) {
+                                    leadManagersText = cleanLeadManagersForEditor(baseLive.leadManagers).joinToString("\n")
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("admin_field_lead_managers"),
+                        )
+                        OutlinedTextField(
+                            value = strengthsText,
+                            onValueChange = { strengthsText = it },
+                            label = { Text("Key Strengths (one per line, max 15)") },
+                            minLines = 2,
+                            maxLines = 5,
+                            trailingIcon = fieldResetIcon(isStrengthsMod, "Key Strengths") {
+                                if (baseLive != null) strengthsText = baseLive.strengths.joinToString("\n")
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("admin_field_strengths"),
+                        )
+                        OutlinedTextField(
+                            value = risksText,
+                            onValueChange = { risksText = it },
+                            label = { Text("Key Risks (one per line, max 15)") },
+                            minLines = 2,
+                            maxLines = 5,
+                            trailingIcon = fieldResetIcon(isRisksMod, "Key Risks") {
+                                if (baseLive != null) risksText = baseLive.risks.joinToString("\n")
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("admin_field_risks"),
+                        )
+                        OutlinedTextField(
+                            value = rhpUrl,
+                            onValueChange = { rhpUrl = it.take(500) },
+                            label = { Text("Official RHP URL (https:// only)") },
+                            singleLine = true,
+                            trailingIcon = fieldResetIcon(isRhpUrlMod, "RHP URL") {
+                                if (baseLive != null) rhpUrl = baseLive.rhpUrl
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("admin_field_rhp_url"),
+                        )
+                        OutlinedTextField(
+                            value = drhpUrl,
+                            onValueChange = { drhpUrl = it.take(500) },
+                            label = { Text("Official DRHP URL (https:// only)") },
+                            singleLine = true,
+                            trailingIcon = fieldResetIcon(isDrhpUrlMod, "DRHP URL") {
+                                if (baseLive != null) drhpUrl = baseLive.drhpUrl
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("admin_field_drhp_url"),
+                        )
+                        OutlinedTextField(
+                            value = prospectusUrl,
+                            onValueChange = { prospectusUrl = it.take(500) },
+                            label = { Text("Official Final Prospectus URL (https:// only)") },
+                            singleLine = true,
+                            trailingIcon = fieldResetIcon(isProspectusUrlMod, "Prospectus URL") {
+                                if (baseLive != null) prospectusUrl = baseLive.prospectusUrl
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("admin_field_prospectus_url"),
+                        )
+                        OutlinedTextField(
+                            value = faqsText,
+                            onValueChange = { faqsText = it },
+                            label = { Text("FAQs (Question | Answer, one per line, max 15)") },
+                            placeholder = { Text("What is the lot size? | Each lot has 100 shares.") },
+                            minLines = 2,
+                            maxLines = 6,
+                            trailingIcon = fieldResetIcon(isFaqsMod, "FAQs") {
+                                if (baseLive != null) faqsText = formatFaqsForEditor(baseLive.faqs)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("admin_field_faqs"),
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))

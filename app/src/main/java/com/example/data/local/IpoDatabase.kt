@@ -22,7 +22,7 @@ import com.example.security.CryptoBox
         UsIpoEntity::class,
         CachedAdminOverrideEntity::class,
     ],
-    version = 14,
+    version = 15,
     exportSchema = false,
 )
 @TypeConverters(IpoTypeConverters::class)
@@ -459,6 +459,22 @@ abstract class IpoDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_14_15: Migration = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `ipos` ADD COLUMN `faqs` TEXT NOT NULL DEFAULT '[]'",
+                )
+                db.execSQL("ALTER TABLE `admin_ipo_overrides` ADD COLUMN `logoUrl` TEXT")
+                db.execSQL("ALTER TABLE `admin_ipo_overrides` ADD COLUMN `leadManagersJson` TEXT")
+                db.execSQL("ALTER TABLE `admin_ipo_overrides` ADD COLUMN `strengthsJson` TEXT")
+                db.execSQL("ALTER TABLE `admin_ipo_overrides` ADD COLUMN `risksJson` TEXT")
+                db.execSQL("ALTER TABLE `admin_ipo_overrides` ADD COLUMN `rhpUrl` TEXT")
+                db.execSQL("ALTER TABLE `admin_ipo_overrides` ADD COLUMN `drhpUrl` TEXT")
+                db.execSQL("ALTER TABLE `admin_ipo_overrides` ADD COLUMN `prospectusUrl` TEXT")
+                db.execSQL("ALTER TABLE `admin_ipo_overrides` ADD COLUMN `faqsJson` TEXT")
+            }
+        }
+
         fun getInstance(context: Context): IpoDatabase {
             return INSTANCE ?: synchronized(this) {
                 // private_user_profiles and allotment_watches hold user data and must never be dropped
@@ -479,6 +495,7 @@ abstract class IpoDatabase : RoomDatabase() {
                         MIGRATION_11_12,
                         MIGRATION_12_13,
                         MIGRATION_13_14,
+                        MIGRATION_14_15,
                     )
                     .fallbackToDestructiveMigrationFrom(true, 1, 2, 3)
                     .build()

@@ -31,7 +31,7 @@
         },
         "meta": {
           "type": "object",
-          "description": "Nested map containing shortCode, sector, boardType, exchange, status, overview, and optional objectsOfIssue string list (max 10 items)."
+          "description": "Nested map containing shortCode, sector, boardType, exchange, status, overview, optional objectsOfIssue (max 10 items), optional logoUrl (https:// only), leadManagers (max 15 strings), strengths (max 15 strings), risks (max 15 strings), rhpUrl/drhpUrl/prospectusUrl (https:// only), and faqs (max 15 {question, answer} maps)."
         },
         "schedule": {
           "type": "object",
