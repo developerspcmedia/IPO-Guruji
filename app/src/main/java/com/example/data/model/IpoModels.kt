@@ -46,6 +46,20 @@ fun isSafeLogoUrl(url: String?): Boolean {
     return host.isNotEmpty() && host.contains(".")
 }
 
+fun isSafeHttpsUrl(url: String?): Boolean {
+    if (url.isNullOrBlank()) return false
+    val cleaned = url.trim()
+    if (cleaned.length > 500) return false
+    if (!cleaned.lowercase(Locale.US).startsWith("https://")) return false
+    val uri = runCatching { java.net.URI(cleaned) }.getOrNull() ?: return false
+    if (!uri.scheme.equals("https", ignoreCase = true)) return false
+    if (!uri.rawUserInfo.isNullOrEmpty()) return false
+    val port = uri.port
+    if (port != -1 && port != 443) return false
+    val host = uri.host?.trim().orEmpty()
+    return host.isNotEmpty() && host.contains(".")
+}
+
 @Serializable
 data class IpoFaqItem(
     val question: String,
@@ -176,6 +190,22 @@ data class IpoEntity(
     val anchorCount: Int = 0,
     val anchorTotalCr: Double = 0.0,
     val faqs: List<IpoFaqItem> = emptyList(),
+    val employeeDiscount: String = "",
+    val marketMakerName: String = "",
+    val marketMakerShares: String = "",
+    val anchorBidDate: String = "",
+    val anchorPortionCr: Double = 0.0,
+    val anchorShares: String = "",
+    val anchorLockIn30Date: String = "",
+    val anchorLockIn90Date: String = "",
+    val anchorPdfUrl: String = "",
+    val companyAddress: String = "",
+    val companyEmail: String = "",
+    val companyPhone: String = "",
+    val companyWebsite: String = "",
+    val reviewVerdict: String = "",
+    val registrarEmail: String = "",
+    val registrarPhone: String = "",
 ) {
     val minInvestment: Int
         get() = priceHigh * lotSize

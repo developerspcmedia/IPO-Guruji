@@ -29,7 +29,7 @@ service cloud.firestore {
     }
 
     function isValidHttpsUrl(url) {
-      return url is string && url.size() <= 500 && (url == '' || url.matches('^https://.*'));
+      return url.matches('^($|https://.{0,492})$');
     }
 
     function isValidStringList(arr, maxItems, maxLen) {
@@ -46,23 +46,42 @@ service cloud.firestore {
 
     function isValidMeta(m) {
       return m is map &&
-        m.keys().hasOnly([
+        m.keys().toSet().difference([
           'shortCode', 'sector', 'boardType', 'exchange', 'status', 'overview',
           'objectsOfIssue', 'logoUrl', 'leadManagers', 'strengths', 'risks',
-          'rhpUrl', 'drhpUrl', 'prospectusUrl', 'faqs', 'adminNote'
-        ]) &&
+          'rhpUrl', 'drhpUrl', 'prospectusUrl', 'faqs', 'adminNote',
+          'employeeDiscount', 'marketMakerName', 'marketMakerShares',
+          'anchorBidDate', 'anchorPortionCr', 'anchorShares',
+          'anchorLockIn30Date', 'anchorLockIn90Date', 'anchorPdfUrl',
+          'companyAddress', 'companyEmail', 'companyPhone', 'companyWebsite',
+          'reviewVerdict'
+        ].toSet()).size() == 0 &&
         m.get('boardType', 'MAINBOARD') in ['MAINBOARD', 'SME'] &&
         m.get('status', 'UPCOMING') in ['LIVE', 'PRE_APPLY', 'UPCOMING', 'CLOSED'] &&
         m.get('overview', '').size() <= 2000 &&
         (!('objectsOfIssue' in m) || isValidObjectsList(m.objectsOfIssue)) &&
-        (!('logoUrl' in m) || isValidHttpsUrl(m.logoUrl)) &&
+        m.get('logoUrl', '').matches('^($|https://.{0,492})$') &&
         (!('leadManagers' in m) || isValidStringList(m.leadManagers, 15, 120)) &&
         (!('strengths' in m) || isValidStringList(m.strengths, 15, 300)) &&
         (!('risks' in m) || isValidStringList(m.risks, 15, 300)) &&
-        (!('rhpUrl' in m) || isValidHttpsUrl(m.rhpUrl)) &&
-        (!('drhpUrl' in m) || isValidHttpsUrl(m.drhpUrl)) &&
-        (!('prospectusUrl' in m) || isValidHttpsUrl(m.prospectusUrl)) &&
-        (!('faqs' in m) || (m.faqs is list && m.faqs.size() <= 15 && (m.faqs.size() == 0 || isValidFaqMap(m.faqs[0]))));
+        m.get('rhpUrl', '').matches('^($|https://.{0,492})$') &&
+        m.get('drhpUrl', '').matches('^($|https://.{0,492})$') &&
+        m.get('prospectusUrl', '').matches('^($|https://.{0,492})$') &&
+        (!('faqs' in m) || (m.faqs is list && m.faqs.size() <= 15 && (m.faqs.size() == 0 || isValidFaqMap(m.faqs[0])))) &&
+        m.get('employeeDiscount', '').size() <= 60 &&
+        m.get('marketMakerName', '').size() <= 140 &&
+        m.get('marketMakerShares', '').size() <= 120 &&
+        m.get('anchorBidDate', '').size() <= 20 &&
+        m.get('anchorPortionCr', 0) >= 0 &&
+        m.get('anchorShares', '').size() <= 60 &&
+        m.get('anchorLockIn30Date', '').size() <= 20 &&
+        m.get('anchorLockIn90Date', '').size() <= 20 &&
+        m.get('anchorPdfUrl', '').matches('^($|https://.{0,492})$') &&
+        m.get('companyAddress', '').size() <= 300 &&
+        m.get('companyEmail', '').size() <= 140 &&
+        m.get('companyPhone', '').size() <= 40 &&
+        m.get('companyWebsite', '').matches('^($|https://.{0,492})$') &&
+        m.get('reviewVerdict', '').size() <= 1200;
     }
 
     function isValidSchedule(s) {
@@ -89,10 +108,11 @@ service cloud.firestore {
     }
 
     function isValidRegistrar(r) {
-      let url = r.get('registrarUrl', '');
       return r is map &&
-        r.keys().hasOnly(['registrarName', 'registrarUrl']) &&
-        url is string && url.size() <= 300 && (url == '' || url.matches('^https?://.*'));
+        r.keys().hasOnly(['registrarName', 'registrarUrl', 'registrarEmail', 'registrarPhone']) &&
+        r.get('registrarUrl', '').matches('^($|https?://.{0,292})$') &&
+        r.get('registrarEmail', '').size() <= 140 &&
+        r.get('registrarPhone', '').size() <= 60;
     }
 
     function isValidValuation(v) {

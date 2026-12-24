@@ -63,6 +63,22 @@ data class IpoOverrideDocument(
     val faqs: List<IpoFaqItem>? = null,
     val valuation: ValuationMetrics? = null,
     val financialYears: List<FinancialYearReport>? = null,
+    val employeeDiscount: String? = null,
+    val marketMakerName: String? = null,
+    val marketMakerShares: String? = null,
+    val anchorBidDate: String? = null,
+    val anchorPortionCr: Double? = null,
+    val anchorShares: String? = null,
+    val anchorLockIn30Date: String? = null,
+    val anchorLockIn90Date: String? = null,
+    val anchorPdfUrl: String? = null,
+    val companyAddress: String? = null,
+    val companyEmail: String? = null,
+    val companyPhone: String? = null,
+    val companyWebsite: String? = null,
+    val reviewVerdict: String? = null,
+    val registrarEmail: String? = null,
+    val registrarPhone: String? = null,
     val adminNote: String? = null,
     @com.google.firebase.firestore.ServerTimestamp val createdAt: Timestamp? = null,
     @com.google.firebase.firestore.ServerTimestamp val updatedAt: Timestamp? = null,
@@ -116,6 +132,22 @@ data class IpoOverrideDocument(
             faqs,
             valuation,
             financialYears,
+            employeeDiscount,
+            marketMakerName,
+            marketMakerShares,
+            anchorBidDate,
+            anchorPortionCr,
+            anchorShares,
+            anchorLockIn30Date,
+            anchorLockIn90Date,
+            anchorPdfUrl,
+            companyAddress,
+            companyEmail,
+            companyPhone,
+            companyWebsite,
+            reviewVerdict,
+            registrarEmail,
+            registrarPhone,
         )
         count += optionalFields.count { it != null }
         return count
@@ -141,7 +173,7 @@ data class IpoOverrideDocument(
     private fun sanitizedHttpsUrl(raw: String?): String? {
         val cleaned = raw?.trim().orEmpty().take(500)
         if (cleaned.isEmpty()) return null
-        return if (cleaned.startsWith("https://", ignoreCase = true)) cleaned else null
+        return if (isSafeHttpsUrl(cleaned)) cleaned else null
     }
 
     private fun buildFaqsList(): List<Map<String, Any>>? {
@@ -213,6 +245,20 @@ data class IpoOverrideDocument(
             "drhpUrl" to sanitizedHttpsUrl(drhpUrl),
             "prospectusUrl" to sanitizedHttpsUrl(prospectusUrl),
             "faqs" to buildFaqsList(),
+            "employeeDiscount" to employeeDiscount?.trim()?.take(60)?.takeIf { it.isNotEmpty() },
+            "marketMakerName" to marketMakerName?.trim()?.take(140)?.takeIf { it.isNotEmpty() },
+            "marketMakerShares" to marketMakerShares?.trim()?.take(120)?.takeIf { it.isNotEmpty() },
+            "anchorBidDate" to anchorBidDate?.trim()?.take(20)?.takeIf { it.isNotEmpty() },
+            "anchorPortionCr" to anchorPortionCr?.takeIf { it.isFinite() && it >= 0.0 },
+            "anchorShares" to anchorShares?.trim()?.take(60)?.takeIf { it.isNotEmpty() },
+            "anchorLockIn30Date" to anchorLockIn30Date?.trim()?.take(20)?.takeIf { it.isNotEmpty() },
+            "anchorLockIn90Date" to anchorLockIn90Date?.trim()?.take(20)?.takeIf { it.isNotEmpty() },
+            "anchorPdfUrl" to sanitizedHttpsUrl(anchorPdfUrl),
+            "companyAddress" to companyAddress?.trim()?.take(300)?.takeIf { it.isNotEmpty() },
+            "companyEmail" to companyEmail?.trim()?.take(140)?.takeIf { it.isNotEmpty() },
+            "companyPhone" to companyPhone?.trim()?.take(40)?.takeIf { it.isNotEmpty() },
+            "companyWebsite" to sanitizedHttpsUrl(companyWebsite),
+            "reviewVerdict" to reviewVerdict?.trim()?.take(1200)?.takeIf { it.isNotEmpty() },
         ).entries.mapNotNull { (k, v) -> if (v != null) k to v else null }.toMap()
 
         val schedule = mapOf(
@@ -236,6 +282,8 @@ data class IpoOverrideDocument(
         val registrar = mapOf(
             "registrarName" to registrarName,
             "registrarUrl" to registrarUrl,
+            "registrarEmail" to registrarEmail?.trim()?.take(140)?.takeIf { it.isNotEmpty() },
+            "registrarPhone" to registrarPhone?.trim()?.take(60)?.takeIf { it.isNotEmpty() },
         ).entries.mapNotNull { (k, v) -> if (v != null) k to v else null }.toMap()
 
         // Subscription metrics are intentionally excluded: subscription always stays in live sync mode.
@@ -315,7 +363,7 @@ data class IpoOverrideDocument(
             fun mapHttpsUrl(primary: Map<String, Any?>, key: String): String? {
                 val raw = mapStrFallback(primary, key)?.trim().orEmpty().take(500)
                 if (raw.isEmpty()) return null
-                return if (raw.startsWith("https://", ignoreCase = true)) raw else null
+                return if (isSafeHttpsUrl(raw)) raw else null
             }
 
             fun parseStringList(raw: Any?, maxItems: Int, maxLen: Int): List<String>? {
@@ -425,6 +473,21 @@ data class IpoOverrideDocument(
                 faqs = parsedFaqs,
                 valuation = parsedValuation,
                 financialYears = parsedFinancialYears,
+                employeeDiscount = mapStrFallback(meta, "employeeDiscount")?.trim()?.take(60)?.takeIf { it.isNotEmpty() },
+                marketMakerName = mapStrFallback(meta, "marketMakerName")?.trim()?.take(140)?.takeIf { it.isNotEmpty() },
+                marketMakerShares = mapStrFallback(meta, "marketMakerShares")?.trim()?.take(120)?.takeIf { it.isNotEmpty() },
+                anchorBidDate = mapStrFallback(meta, "anchorBidDate")?.trim()?.take(20)?.takeIf { it.isNotEmpty() },
+                anchorPortionCr = (mapDouble(meta, "anchorPortionCr") ?: (data["anchorPortionCr"] as? Number)?.toDouble())
+                    ?.takeIf { it.isFinite() && it >= 0.0 },
+                anchorShares = mapStrFallback(meta, "anchorShares")?.trim()?.take(60)?.takeIf { it.isNotEmpty() },
+                anchorLockIn30Date = mapStrFallback(meta, "anchorLockIn30Date")?.trim()?.take(20)?.takeIf { it.isNotEmpty() },
+                anchorLockIn90Date = mapStrFallback(meta, "anchorLockIn90Date")?.trim()?.take(20)?.takeIf { it.isNotEmpty() },
+                anchorPdfUrl = mapHttpsUrl(meta, "anchorPdfUrl"),
+                companyAddress = mapStrFallback(meta, "companyAddress")?.trim()?.take(300)?.takeIf { it.isNotEmpty() },
+                companyEmail = mapStrFallback(meta, "companyEmail")?.trim()?.take(140)?.takeIf { it.isNotEmpty() },
+                companyPhone = mapStrFallback(meta, "companyPhone")?.trim()?.take(40)?.takeIf { it.isNotEmpty() },
+                companyWebsite = mapHttpsUrl(meta, "companyWebsite"),
+                reviewVerdict = mapStrFallback(meta, "reviewVerdict")?.trim()?.take(1200)?.takeIf { it.isNotEmpty() },
                 adminNote = null,
                 openDate = mapStr(schedule, "openDate"),
                 closeDate = mapStr(schedule, "closeDate"),
@@ -446,6 +509,8 @@ data class IpoOverrideDocument(
                 totalSubX = mapDouble(subscription, "totalSubX"),
                 registrarName = mapStr(registrar, "registrarName"),
                 registrarUrl = mapStr(registrar, "registrarUrl"),
+                registrarEmail = mapStrFallback(registrar, "registrarEmail")?.trim()?.take(140)?.takeIf { it.isNotEmpty() },
+                registrarPhone = mapStrFallback(registrar, "registrarPhone")?.trim()?.take(60)?.takeIf { it.isNotEmpty() },
                 createdAt = doc.getTimestamp("createdAt", com.google.firebase.firestore.DocumentSnapshot.ServerTimestampBehavior.ESTIMATE),
                 updatedAt = doc.getTimestamp("updatedAt", com.google.firebase.firestore.DocumentSnapshot.ServerTimestampBehavior.ESTIMATE),
             )
@@ -515,6 +580,22 @@ data class CachedAdminOverrideEntity(
     val drhpUrl: String? = null,
     val prospectusUrl: String? = null,
     val faqsJson: String? = null,
+    val employeeDiscount: String? = null,
+    val marketMakerName: String? = null,
+    val marketMakerShares: String? = null,
+    val anchorBidDate: String? = null,
+    val anchorPortionCr: Double? = null,
+    val anchorShares: String? = null,
+    val anchorLockIn30Date: String? = null,
+    val anchorLockIn90Date: String? = null,
+    val anchorPdfUrl: String? = null,
+    val companyAddress: String? = null,
+    val companyEmail: String? = null,
+    val companyPhone: String? = null,
+    val companyWebsite: String? = null,
+    val reviewVerdict: String? = null,
+    val registrarEmail: String? = null,
+    val registrarPhone: String? = null,
 ) {
     fun toDocument(): IpoOverrideDocument = IpoOverrideDocument(
         id = overrideId,
@@ -575,6 +656,22 @@ data class CachedAdminOverrideEntity(
         financialYears = financialYearsJson?.let { raw ->
             runCatching { adminOverrideJson.decodeFromString<List<FinancialYearReport>>(raw) }.getOrNull()
         }?.takeIf { it.isNotEmpty() },
+        employeeDiscount = employeeDiscount,
+        marketMakerName = marketMakerName,
+        marketMakerShares = marketMakerShares,
+        anchorBidDate = anchorBidDate,
+        anchorPortionCr = anchorPortionCr,
+        anchorShares = anchorShares,
+        anchorLockIn30Date = anchorLockIn30Date,
+        anchorLockIn90Date = anchorLockIn90Date,
+        anchorPdfUrl = anchorPdfUrl?.trim()?.takeIf { isSafeHttpsUrl(it) },
+        companyAddress = companyAddress,
+        companyEmail = companyEmail,
+        companyPhone = companyPhone,
+        companyWebsite = companyWebsite?.trim()?.takeIf { isSafeHttpsUrl(it) },
+        reviewVerdict = reviewVerdict,
+        registrarEmail = registrarEmail,
+        registrarPhone = registrarPhone,
         adminNote = null,
     )
 
@@ -640,6 +737,22 @@ data class CachedAdminOverrideEntity(
             faqsJson = doc.faqs?.takeIf { it.isNotEmpty() }?.let {
                 adminOverrideJson.encodeToString(it)
             },
+            employeeDiscount = doc.employeeDiscount,
+            marketMakerName = doc.marketMakerName,
+            marketMakerShares = doc.marketMakerShares,
+            anchorBidDate = doc.anchorBidDate,
+            anchorPortionCr = doc.anchorPortionCr?.takeIf { it.isFinite() && it >= 0.0 },
+            anchorShares = doc.anchorShares,
+            anchorLockIn30Date = doc.anchorLockIn30Date,
+            anchorLockIn90Date = doc.anchorLockIn90Date,
+            anchorPdfUrl = doc.anchorPdfUrl?.trim()?.takeIf { isSafeHttpsUrl(it) },
+            companyAddress = doc.companyAddress,
+            companyEmail = doc.companyEmail,
+            companyPhone = doc.companyPhone,
+            companyWebsite = doc.companyWebsite?.trim()?.takeIf { isSafeHttpsUrl(it) },
+            reviewVerdict = doc.reviewVerdict,
+            registrarEmail = doc.registrarEmail,
+            registrarPhone = doc.registrarPhone,
         )
     }
 }
@@ -784,6 +897,22 @@ object IpoOverrideMerger {
             faqs = override.faqs?.takeIf { it.isNotEmpty() } ?: base.faqs,
             valuation = override.valuation ?: base.valuation,
             financialYears = override.financialYears?.takeIf { it.isNotEmpty() } ?: base.financialYears,
+            employeeDiscount = override.employeeDiscount?.takeIf { it.isNotBlank() }?.trim() ?: base.employeeDiscount,
+            marketMakerName = override.marketMakerName?.takeIf { it.isNotBlank() }?.trim() ?: base.marketMakerName,
+            marketMakerShares = override.marketMakerShares?.takeIf { it.isNotBlank() }?.trim() ?: base.marketMakerShares,
+            anchorBidDate = override.anchorBidDate?.takeIf { it.isNotBlank() }?.trim() ?: base.anchorBidDate,
+            anchorPortionCr = override.anchorPortionCr?.takeIf { it.isFinite() && it > 0.0 } ?: base.anchorPortionCr,
+            anchorShares = override.anchorShares?.takeIf { it.isNotBlank() }?.trim() ?: base.anchorShares,
+            anchorLockIn30Date = override.anchorLockIn30Date?.takeIf { it.isNotBlank() }?.trim() ?: base.anchorLockIn30Date,
+            anchorLockIn90Date = override.anchorLockIn90Date?.takeIf { it.isNotBlank() }?.trim() ?: base.anchorLockIn90Date,
+            anchorPdfUrl = override.anchorPdfUrl?.takeIf { isSafeHttpsUrl(it) }?.trim() ?: base.anchorPdfUrl,
+            companyAddress = override.companyAddress?.takeIf { it.isNotBlank() }?.trim() ?: base.companyAddress,
+            companyEmail = override.companyEmail?.takeIf { it.isNotBlank() }?.trim() ?: base.companyEmail,
+            companyPhone = override.companyPhone?.takeIf { it.isNotBlank() }?.trim() ?: base.companyPhone,
+            companyWebsite = override.companyWebsite?.takeIf { isSafeHttpsUrl(it) }?.trim() ?: base.companyWebsite,
+            reviewVerdict = override.reviewVerdict?.takeIf { it.isNotBlank() }?.trim() ?: base.reviewVerdict,
+            registrarEmail = override.registrarEmail?.takeIf { it.isNotBlank() }?.trim() ?: base.registrarEmail,
+            registrarPhone = override.registrarPhone?.takeIf { it.isNotBlank() }?.trim() ?: base.registrarPhone,
             updatedAgoLabel = resolvedUpdatedLabel,
             dataSourceLabel = resolvedDataSource,
         )
@@ -853,6 +982,22 @@ object IpoOverrideMerger {
             financialYears = override.financialYears?.takeIf { it.isNotEmpty() } ?: emptyList(),
             dailySubscriptions = emptyList(),
             valuation = override.valuation ?: ValuationMetrics(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            employeeDiscount = override.employeeDiscount?.takeIf { it.isNotBlank() }?.trim().orEmpty(),
+            marketMakerName = override.marketMakerName?.takeIf { it.isNotBlank() }?.trim().orEmpty(),
+            marketMakerShares = override.marketMakerShares?.takeIf { it.isNotBlank() }?.trim().orEmpty(),
+            anchorBidDate = override.anchorBidDate?.takeIf { it.isNotBlank() }?.trim().orEmpty(),
+            anchorPortionCr = override.anchorPortionCr?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0,
+            anchorShares = override.anchorShares?.takeIf { it.isNotBlank() }?.trim().orEmpty(),
+            anchorLockIn30Date = override.anchorLockIn30Date?.takeIf { it.isNotBlank() }?.trim().orEmpty(),
+            anchorLockIn90Date = override.anchorLockIn90Date?.takeIf { it.isNotBlank() }?.trim().orEmpty(),
+            anchorPdfUrl = override.anchorPdfUrl?.takeIf { isSafeHttpsUrl(it) }?.trim().orEmpty(),
+            companyAddress = override.companyAddress?.takeIf { it.isNotBlank() }?.trim().orEmpty(),
+            companyEmail = override.companyEmail?.takeIf { it.isNotBlank() }?.trim().orEmpty(),
+            companyPhone = override.companyPhone?.takeIf { it.isNotBlank() }?.trim().orEmpty(),
+            companyWebsite = override.companyWebsite?.takeIf { isSafeHttpsUrl(it) }?.trim().orEmpty(),
+            reviewVerdict = override.reviewVerdict?.takeIf { it.isNotBlank() }?.trim().orEmpty(),
+            registrarEmail = override.registrarEmail?.takeIf { it.isNotBlank() }?.trim().orEmpty(),
+            registrarPhone = override.registrarPhone?.takeIf { it.isNotBlank() }?.trim().orEmpty(),
             isWatchlisted = false,
             userLots = 1,
             updatedAgoLabel = "Admin Updated",

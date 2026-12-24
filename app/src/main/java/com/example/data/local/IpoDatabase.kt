@@ -22,7 +22,7 @@ import com.example.security.CryptoBox
         UsIpoEntity::class,
         CachedAdminOverrideEntity::class,
     ],
-    version = 15,
+    version = 16,
     exportSchema = false,
 )
 @TypeConverters(IpoTypeConverters::class)
@@ -475,6 +475,44 @@ abstract class IpoDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_15_16: Migration = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `ipos` ADD COLUMN `employeeDiscount` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `ipos` ADD COLUMN `marketMakerName` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `ipos` ADD COLUMN `marketMakerShares` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `ipos` ADD COLUMN `anchorBidDate` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `ipos` ADD COLUMN `anchorPortionCr` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `ipos` ADD COLUMN `anchorShares` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `ipos` ADD COLUMN `anchorLockIn30Date` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `ipos` ADD COLUMN `anchorLockIn90Date` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `ipos` ADD COLUMN `anchorPdfUrl` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `ipos` ADD COLUMN `companyAddress` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `ipos` ADD COLUMN `companyEmail` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `ipos` ADD COLUMN `companyPhone` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `ipos` ADD COLUMN `companyWebsite` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `ipos` ADD COLUMN `reviewVerdict` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `ipos` ADD COLUMN `registrarEmail` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `ipos` ADD COLUMN `registrarPhone` TEXT NOT NULL DEFAULT ''")
+
+                db.execSQL("ALTER TABLE `admin_ipo_overrides` ADD COLUMN `employeeDiscount` TEXT")
+                db.execSQL("ALTER TABLE `admin_ipo_overrides` ADD COLUMN `marketMakerName` TEXT")
+                db.execSQL("ALTER TABLE `admin_ipo_overrides` ADD COLUMN `marketMakerShares` TEXT")
+                db.execSQL("ALTER TABLE `admin_ipo_overrides` ADD COLUMN `anchorBidDate` TEXT")
+                db.execSQL("ALTER TABLE `admin_ipo_overrides` ADD COLUMN `anchorPortionCr` REAL")
+                db.execSQL("ALTER TABLE `admin_ipo_overrides` ADD COLUMN `anchorShares` TEXT")
+                db.execSQL("ALTER TABLE `admin_ipo_overrides` ADD COLUMN `anchorLockIn30Date` TEXT")
+                db.execSQL("ALTER TABLE `admin_ipo_overrides` ADD COLUMN `anchorLockIn90Date` TEXT")
+                db.execSQL("ALTER TABLE `admin_ipo_overrides` ADD COLUMN `anchorPdfUrl` TEXT")
+                db.execSQL("ALTER TABLE `admin_ipo_overrides` ADD COLUMN `companyAddress` TEXT")
+                db.execSQL("ALTER TABLE `admin_ipo_overrides` ADD COLUMN `companyEmail` TEXT")
+                db.execSQL("ALTER TABLE `admin_ipo_overrides` ADD COLUMN `companyPhone` TEXT")
+                db.execSQL("ALTER TABLE `admin_ipo_overrides` ADD COLUMN `companyWebsite` TEXT")
+                db.execSQL("ALTER TABLE `admin_ipo_overrides` ADD COLUMN `reviewVerdict` TEXT")
+                db.execSQL("ALTER TABLE `admin_ipo_overrides` ADD COLUMN `registrarEmail` TEXT")
+                db.execSQL("ALTER TABLE `admin_ipo_overrides` ADD COLUMN `registrarPhone` TEXT")
+            }
+        }
+
         fun getInstance(context: Context): IpoDatabase {
             return INSTANCE ?: synchronized(this) {
                 // private_user_profiles and allotment_watches hold user data and must never be dropped
@@ -496,6 +534,7 @@ abstract class IpoDatabase : RoomDatabase() {
                         MIGRATION_12_13,
                         MIGRATION_13_14,
                         MIGRATION_14_15,
+                        MIGRATION_15_16,
                     )
                     .fallbackToDestructiveMigrationFrom(true, 1, 2, 3)
                     .build()

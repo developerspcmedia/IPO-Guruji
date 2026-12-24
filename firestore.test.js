@@ -972,6 +972,135 @@ test("Verified admin can create and update extended meta fields (logoUrl, leadMa
   );
 });
 
+test("Verified admin can create and update WordPress-enriched meta and registrar fields, while invalid values and non-admin writes fail", async () => {
+  const adminDb = testEnv
+    .authenticatedContext(ADMIN_UID, {
+      email: ADMIN_EMAIL,
+      email_verified: true,
+    })
+    .firestore();
+  const viewerDb = testEnv
+    .authenticatedContext(OTHER_UID, {
+      email: OTHER_EMAIL,
+      email_verified: true,
+    })
+    .firestore();
+
+  const fullEnrichedMeta = {
+    shortCode: "WPTEST",
+    sector: "Industrial Tech",
+    boardType: "SME",
+    exchange: "NSE SME",
+    status: "LIVE",
+    overview: "Manufacturer of precision industrial components.",
+    objectsOfIssue: ["Working capital", "Capex expansion"],
+    logoUrl: "https://example.com/logo.png",
+    leadManagers: ["Hem Securities Limited"],
+    strengths: ["Experienced promoters"],
+    risks: ["Customer concentration"],
+    rhpUrl: "https://nsearchives.nseindia.com/content/ipo/RHP_WPTEST.pdf",
+    drhpUrl: "https://www.sebi.gov.in/filings/public-issues/wptest-drhp.pdf",
+    prospectusUrl: "https://www.sebi.gov.in/filings/public-issues/wptest-prospectus.pdf",
+    faqs: [{ question: "What is the lot size?", answer: "1200 shares per lot." }],
+    employeeDiscount: "₹10 per share",
+    marketMakerName: "Hem Finlease Private Limited",
+    marketMakerShares: "1,50,000 Equity Shares",
+    anchorBidDate: "18 Nov 2026",
+    anchorPortionCr: 42.5,
+    anchorShares: "35,41,666 shares",
+    anchorLockIn30Date: "24 Dec 2026",
+    anchorLockIn90Date: "22 Feb 2027",
+    anchorPdfUrl: "https://cdn.example.com/anchor-allocation.pdf",
+    companyAddress: "Plot 42, MIDC Phase II, Pune, Maharashtra 411018",
+    companyEmail: "investors@example.com",
+    companyPhone: "+91 20 5555 0101",
+    companyWebsite: "https://example.com",
+    reviewVerdict: "Balanced educational summary highlighting steady margin profile and working-capital needs.",
+  };
+
+  const fullEnrichedRegistrar = {
+    registrarName: "KFin Technologies Limited",
+    registrarUrl: "https://ipostatus.kfintech.com/",
+    registrarEmail: "einward.ris@kfintech.com",
+    registrarPhone: "+91 40 6716 2222",
+  };
+
+  const ref = adminDb.collection("ipo_overrides").doc("wp-enriched-ipo");
+  await assertSucceeds(
+    ref.set(
+      validOverridePayload({
+        targetIpoId: "wp-enriched-ipo",
+        normalizedKey: "wpenrichedipo",
+        companyName: "WP Enriched Tech Ltd",
+        meta: fullEnrichedMeta,
+        registrar: fullEnrichedRegistrar,
+      })
+    )
+  );
+
+  // Public/viewer read succeeds
+  await assertSucceeds(
+    viewerDb.collection("ipo_overrides").where("published", "==", true).get()
+  );
+
+  // Admin partial update succeeds
+  await assertSucceeds(
+    ref.update({
+      meta: { ...fullEnrichedMeta, employeeDiscount: "₹12 per share" },
+      registrar: { ...fullEnrichedRegistrar, registrarPhone: "1800-309-4001" },
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+
+  // Non-admin write fails
+  await assertFails(
+    viewerDb.collection("ipo_overrides").doc("wp-enriched-ipo").update({
+      meta: fullEnrichedMeta,
+      updatedAt: new Date(Date.now() - 300),
+    })
+  );
+
+  // Reject http:// anchorPdfUrl and companyWebsite
+  for (const field of ["anchorPdfUrl", "companyWebsite"]) {
+    await assertFails(
+      adminDb.collection("ipo_overrides").doc(`http-${field}`).set(
+        validOverridePayload({
+          targetIpoId: `http-${field}`,
+          meta: { [field]: "http://insecure.example.com/file" },
+        })
+      )
+    );
+  }
+
+  // Reject negative anchorPortionCr
+  await assertFails(
+    adminDb.collection("ipo_overrides").doc("neg-anchor-portion").set(
+      validOverridePayload({
+        targetIpoId: "neg-anchor-portion",
+        meta: { anchorPortionCr: -1.5 },
+      })
+    )
+  );
+
+  // Reject oversized reviewVerdict and registrarEmail
+  await assertFails(
+    adminDb.collection("ipo_overrides").doc("long-verdict").set(
+      validOverridePayload({
+        targetIpoId: "long-verdict",
+        meta: { reviewVerdict: "A".repeat(1201) },
+      })
+    )
+  );
+  await assertFails(
+    adminDb.collection("ipo_overrides").doc("long-reg-email").set(
+      validOverridePayload({
+        targetIpoId: "long-reg-email",
+        registrar: { registrarEmail: "a".repeat(141) },
+      })
+    )
+  );
+});
+
 
 
 

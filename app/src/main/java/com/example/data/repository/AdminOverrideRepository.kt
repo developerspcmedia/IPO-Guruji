@@ -12,6 +12,7 @@ import com.example.data.model.CachedAdminOverrideEntity
 import com.example.data.model.IpoEntity
 import com.example.data.model.IpoOverrideDocument
 import com.example.data.model.IpoOverrideMerger
+import com.example.data.model.isSafeHttpsUrl
 import com.example.data.model.isSafeLogoUrl
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -482,6 +483,56 @@ class AdminOverrideRepository(
                         return "Financial values for $fy must be valid numbers within ±100,000,000 Cr."
                     }
                 }
+            }
+            if ((override.employeeDiscount?.length ?: 0) > 60) {
+                return "Employee discount cannot exceed 60 characters."
+            }
+            if ((override.marketMakerName?.length ?: 0) > 140) {
+                return "Market maker name cannot exceed 140 characters."
+            }
+            if ((override.marketMakerShares?.length ?: 0) > 120) {
+                return "Market maker shares cannot exceed 120 characters."
+            }
+            if ((override.anchorBidDate?.length ?: 0) > 20 ||
+                (override.anchorLockIn30Date?.length ?: 0) > 20 ||
+                (override.anchorLockIn90Date?.length ?: 0) > 20
+            ) {
+                return "Anchor dates cannot exceed 20 characters."
+            }
+            if ((override.anchorShares?.length ?: 0) > 60) {
+                return "Anchor shares cannot exceed 60 characters."
+            }
+            override.anchorPortionCr?.let { portion ->
+                if (!portion.isFinite() || portion < 0.0) {
+                    return "Anchor portion (Cr) must be 0 or greater."
+                }
+            }
+            listOf(
+                "Anchor PDF URL" to override.anchorPdfUrl,
+                "Company website URL" to override.companyWebsite,
+            ).forEach { (label, rawUrl) ->
+                val cleaned = rawUrl?.trim().orEmpty()
+                if (cleaned.isNotEmpty() && !isSafeHttpsUrl(cleaned)) {
+                    return "$label must be a valid https:// URL (max 500 chars)."
+                }
+            }
+            if ((override.companyAddress?.length ?: 0) > 300) {
+                return "Company address cannot exceed 300 characters."
+            }
+            if ((override.companyEmail?.length ?: 0) > 140) {
+                return "Company email cannot exceed 140 characters."
+            }
+            if ((override.companyPhone?.length ?: 0) > 40) {
+                return "Company phone cannot exceed 40 characters."
+            }
+            if ((override.reviewVerdict?.length ?: 0) > 1200) {
+                return "Editorial summary cannot exceed 1200 characters."
+            }
+            if ((override.registrarEmail?.length ?: 0) > 140) {
+                return "Registrar email cannot exceed 140 characters."
+            }
+            if ((override.registrarPhone?.length ?: 0) > 60) {
+                return "Registrar phone cannot exceed 60 characters."
             }
             if ((override.adminNote?.length ?: 0) > 400) {
                 return "Admin note cannot exceed 400 characters."

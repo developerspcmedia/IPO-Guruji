@@ -76,10 +76,59 @@ import com.example.ui.components.formatRupees
 import com.example.ui.components.formatLongCount
 import com.example.ui.components.formatSubX
 import com.example.ui.components.glassBorderStroke
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.material.icons.outlined.Email
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.Phone
+import androidx.compose.material.icons.outlined.RateReview
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
+import com.example.data.model.isSafeHttpsUrl
 import com.example.ui.theme.InterSans
 import com.example.ui.theme.LocalGlassStyle
 import com.example.ui.theme.LocalMarketColors
 import java.util.Locale
+
+private val SIMPLE_EMAIL_REGEX = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
+
+internal fun isSafeContactEmail(raw: String?): Boolean {
+    val cleaned = raw?.trim().orEmpty()
+    return cleaned.isNotEmpty() && cleaned.length <= 140 && SIMPLE_EMAIL_REGEX.matches(cleaned)
+}
+
+internal fun sanitizeDialPhone(raw: String?): String? {
+    val cleaned = raw?.trim().orEmpty()
+    if (cleaned.isEmpty() || cleaned.length > 60) return null
+    val filtered = cleaned.filter { it.isDigit() || it in "+()- " }.trim()
+    return filtered.takeIf { f -> f.any { it.isDigit() } }
+}
+
+private fun launchSafeEmailIntent(context: Context, email: String) {
+    if (!isSafeContactEmail(email)) return
+    runCatching {
+        context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${email.trim()}")))
+    }
+}
+
+private fun launchSafeDialIntent(context: Context, phone: String) {
+    val dial = sanitizeDialPhone(phone) ?: return
+    runCatching {
+        context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$dial")))
+    }
+}
+
+private fun launchSafeHttpsIntent(context: Context, url: String) {
+    val cleaned = url.trim()
+    if (!isSafeHttpsUrl(cleaned)) return
+    runCatching {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(cleaned)))
+    }
+}
 
 @Composable
 internal fun DetailSectionCardContainer(
@@ -201,6 +250,7 @@ private data class TimelineStageInfo(
     val calendarHour: Int,
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun IpoScheduleTimelineCard(
     ipo: IpoEntity,
@@ -559,6 +609,73 @@ internal fun IpoScheduleTimelineCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
+                }
+            }
+
+            val safeRegistrarEmail = ipo.registrarEmail.trim().takeIf { isSafeContactEmail(it) }
+            val safeRegistrarPhone = sanitizeDialPhone(ipo.registrarPhone)
+            if (safeRegistrarEmail != null || safeRegistrarPhone != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (safeRegistrarEmail != null) {
+                        AssistChip(
+                            onClick = { launchSafeEmailIntent(context, safeRegistrarEmail) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.Email,
+                                    contentDescription = "Email registrar",
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = safeRegistrarEmail,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            colors = AssistChipDefaults.assistChipColors(
+                                containerColor = glass.cardFill,
+                            ),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("registrar_email_chip"),
+                        )
+                    }
+                    if (safeRegistrarPhone != null) {
+                        AssistChip(
+                            onClick = { launchSafeDialIntent(context, safeRegistrarPhone) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.Phone,
+                                    contentDescription = "Call registrar",
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = safeRegistrarPhone,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = InterSans,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            colors = AssistChipDefaults.assistChipColors(
+                                containerColor = glass.cardFill,
+                            ),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("registrar_phone_chip"),
+                        )
+                    }
                 }
             }
 
@@ -1082,6 +1199,86 @@ internal fun IpoDetailsBreakdownCard(ipo: IpoEntity) {
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
+
+            val employeeDiscountText = ipo.employeeDiscount.trim().takeIf { it.isNotEmpty() }
+            val marketMakerNameText = ipo.marketMakerName.trim().takeIf { it.isNotEmpty() }
+            val marketMakerSharesText = ipo.marketMakerShares.trim().takeIf { it.isNotEmpty() }
+            val impliedMarketCapCr = ipo.valuation.marketCapCr.takeIf { it.isFinite() && it > 0.0 }
+
+            if (employeeDiscountText != null || impliedMarketCapCr != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = glass.hairline, thickness = 0.6.dp)
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    if (employeeDiscountText != null) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("detail_employee_discount"),
+                        ) {
+                            Text(
+                                text = "Employee Discount",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = employeeDiscountText,
+                                style = valueStyle,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                    if (impliedMarketCapCr != null) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("detail_implied_market_cap"),
+                        ) {
+                            Text(
+                                text = "Implied Market Cap",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = formatCrores(impliedMarketCapCr),
+                                style = valueStyle,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                    if (employeeDiscountText == null || impliedMarketCapCr == null) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+
+            if (marketMakerNameText != null || marketMakerSharesText != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = glass.hairline, thickness = 0.6.dp)
+                Spacer(modifier = Modifier.height(10.dp))
+                Column(modifier = Modifier.fillMaxWidth().testTag("detail_market_maker")) {
+                    Text(
+                        text = "SME Market Maker",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = listOfNotNull(marketMakerNameText, marketMakerSharesText).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
         }
     }
 }
@@ -1447,6 +1644,207 @@ internal fun IpoFaqsCard(
                     if (idx < faqs.lastIndex) {
                         HorizontalDivider(color = glass.hairline, thickness = 0.5.dp)
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun EditorialSummaryCard(
+    ipo: IpoEntity,
+    modifier: Modifier = Modifier,
+) {
+    val summary = ipo.reviewVerdict.trim()
+    if (summary.isEmpty()) return
+
+    DetailSectionCardContainer(
+        modifier = modifier.testTag("editorial_summary_card"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.RateReview,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = "IPO Guruji Editorial Summary",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = summary,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.testTag("editorial_summary_text"),
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Educational overview only based on public disclosures. Not investment advice.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun CompanyOfficeContactCard(
+    ipo: IpoEntity,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val address = ipo.companyAddress.trim().takeIf { it.isNotEmpty() }
+    val email = ipo.companyEmail.trim().takeIf { isSafeContactEmail(it) }
+    val phone = sanitizeDialPhone(ipo.companyPhone)
+    val website = ipo.companyWebsite.trim().takeIf { isSafeHttpsUrl(it) }
+    if (address == null && email == null && phone == null && website == null) return
+
+    DetailSectionCardContainer(
+        modifier = modifier.testTag("company_office_contact_card"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "Company Registered Office & Investor Desk",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+
+            if (address != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("company_address_row"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.LocationOn,
+                        contentDescription = "Registered office address",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .padding(top = 2.dp)
+                            .size(18.dp),
+                    )
+                    Text(
+                        text = address,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
+            if (email != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { launchSafeEmailIntent(context, email) }
+                        .padding(vertical = 4.dp)
+                        .testTag("company_email_row"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Email,
+                        contentDescription = "Company email",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = email,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
+            if (phone != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { launchSafeDialIntent(context, phone) }
+                        .padding(vertical = 4.dp)
+                        .testTag("company_phone_row"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Phone,
+                        contentDescription = "Company phone",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = phone,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = InterSans,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
+            if (website != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { launchSafeHttpsIntent(context, website) }
+                        .padding(vertical = 4.dp)
+                        .testTag("company_website_row"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Language,
+                        contentDescription = "Company website",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = website.removePrefix("https://").removePrefix("http://").trimEnd('/'),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = "Open company website",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(14.dp),
+                    )
                 }
             }
         }

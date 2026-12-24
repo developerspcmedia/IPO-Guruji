@@ -78,6 +78,8 @@ import com.example.ads.BannerAdPlacement
 import com.example.data.model.BoardType
 import com.example.data.model.IpoDateUtils
 import com.example.data.model.IpoEntity
+import com.example.data.model.isSafeDocumentUrl
+import com.example.data.model.isSafeHttpsUrl
 import com.example.ui.components.FinancialBarChart
 import com.example.ui.components.GlassCircleIconButton
 import com.example.ui.components.ShareIpoBottomSheet
@@ -371,7 +373,7 @@ fun IpoDetailScreen(
                         item(key = "allotment_odds") {
                             AllotmentProbabilityCard(ipo = ipo)
                         }
-                        if (!isListingDateArrived) {
+                        if (!isListingDateArrived || hasEnrichedAnchorDetails(ipo)) {
                             item(key = "anchor_investors") {
                                 AnchorInvestorsCard(ipo = ipo)
                             }
@@ -382,12 +384,17 @@ fun IpoDetailScreen(
                         item(key = "company_overview") {
                             CompanyOverviewCard(ipo = ipo)
                         }
+                        if (hasCompanyOfficeContact(ipo)) {
+                            item(key = "company_office_contact") {
+                                CompanyOfficeContactCard(ipo = ipo)
+                            }
+                        }
                         if (ipo.strengths.isNotEmpty() || ipo.risks.isNotEmpty()) {
                             item(key = "know_before_investing") {
                                 KnowBeforeInvestingCard(ipo = ipo)
                             }
                         }
-                        if (!isListingDateArrived) {
+                        if (!isListingDateArrived || hasAnySafeOfferDocumentUrl(ipo)) {
                             item(key = "offer_documents") {
                                 OfferDocumentsCard(
                                     ipo = ipo,
@@ -416,6 +423,11 @@ fun IpoDetailScreen(
                                 onCompareIpo = { onCompareIpo(ipo.id) },
                             )
                         }
+                        if (ipo.reviewVerdict.isNotBlank()) {
+                            item(key = "editorial_summary") {
+                                EditorialSummaryCard(ipo = ipo)
+                            }
+                        }
                         item(key = "ipo_faqs") {
                             IpoFaqsCard(ipo = ipo)
                         }
@@ -441,7 +453,12 @@ fun IpoDetailScreen(
                         item(key = "company_overview") {
                             CompanyOverviewCard(ipo = ipo)
                         }
-                        if (!isListingDateArrived) {
+                        if (hasCompanyOfficeContact(ipo)) {
+                            item(key = "company_office_contact") {
+                                CompanyOfficeContactCard(ipo = ipo)
+                            }
+                        }
+                        if (!isListingDateArrived || hasAnySafeOfferDocumentUrl(ipo)) {
                             item(key = "offer_documents") {
                                 OfferDocumentsCard(
                                     ipo = ipo,
@@ -449,6 +466,11 @@ fun IpoDetailScreen(
                                         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                                     },
                                 )
+                            }
+                        }
+                        if (ipo.reviewVerdict.isNotBlank()) {
+                            item(key = "editorial_summary") {
+                                EditorialSummaryCard(ipo = ipo)
                             }
                         }
                         item(key = "ipo_faqs") {
@@ -491,7 +513,7 @@ fun IpoDetailScreen(
                         item(key = "allotment_odds") {
                             AllotmentProbabilityCard(ipo = ipo)
                         }
-                        if (!isListingDateArrived) {
+                        if (!isListingDateArrived || hasEnrichedAnchorDetails(ipo)) {
                             item(key = "anchor_investors") {
                                 AnchorInvestorsCard(ipo = ipo)
                             }
@@ -1154,6 +1176,18 @@ internal fun ApplicationBreakupSection(ipo: IpoEntity) {
     }
 }
 
+private fun hasCompanyOfficeContact(ipo: IpoEntity): Boolean =
+    ipo.companyAddress.isNotBlank() ||
+        isSafeContactEmail(ipo.companyEmail) ||
+        sanitizeDialPhone(ipo.companyPhone) != null ||
+        isSafeHttpsUrl(ipo.companyWebsite)
+
+private fun hasAnySafeOfferDocumentUrl(ipo: IpoEntity): Boolean =
+    isSafeDocumentUrl(ipo.rhpUrl) ||
+        isSafeDocumentUrl(ipo.drhpUrl) ||
+        isSafeDocumentUrl(ipo.prospectusUrl) ||
+        isSafeHttpsUrl(ipo.anchorPdfUrl)
+
 @Composable
 private fun OfferDocumentsCard(
     ipo: IpoEntity,
@@ -1162,12 +1196,15 @@ private fun OfferDocumentsCard(
     val glass = LocalGlassStyle.current
     val isSme = ipo.boardType == BoardType.SME
 
-    val rows = remember(ipo.rhpUrl, ipo.drhpUrl, ipo.prospectusUrl) {
-        mutableListOf<Pair<String, String>>().apply {
-            add("RHP" to ipo.rhpUrl)
-            add("DRHP" to ipo.drhpUrl)
+    val rows = remember(ipo.rhpUrl, ipo.drhpUrl, ipo.prospectusUrl, ipo.anchorPdfUrl) {
+        mutableListOf<Triple<String, String, Boolean>>().apply {
+            add(Triple("RHP", ipo.rhpUrl, false))
+            add(Triple("DRHP", ipo.drhpUrl, false))
             if (ipo.prospectusUrl.isNotBlank()) {
-                add("Final Prospectus" to ipo.prospectusUrl)
+                add(Triple("Final Prospectus", ipo.prospectusUrl, false))
+            }
+            if (isSafeHttpsUrl(ipo.anchorPdfUrl)) {
+                add(Triple("Anchor List PDF", ipo.anchorPdfUrl.trim(), true))
             }
         }
     }
@@ -1177,16 +1214,22 @@ private fun OfferDocumentsCard(
         title = "Offer Documents",
         modifier = Modifier.testTag("offer_documents_card"),
     ) {
-        rows.forEachIndexed { idx, (title, url) ->
-            val safe = com.example.data.model.isSafeDocumentUrl(url)
+        rows.forEachIndexed { idx, (title, url, allowAnyHttps) ->
+            val safe = if (allowAnyHttps) {
+                isSafeHttpsUrl(url)
+            } else {
+                isSafeDocumentUrl(url)
+            }
             val rowTag = when (title) {
                 "RHP" -> "doc_row_rhp"
                 "DRHP" -> "doc_row_drhp"
+                "Anchor List PDF" -> "doc_row_anchor_pdf"
                 else -> "doc_row_prospectus"
             }
             val actionTag = when (title) {
                 "RHP" -> "doc_open_rhp"
                 "DRHP" -> "doc_open_drhp"
+                "Anchor List PDF" -> "doc_open_anchor_pdf"
                 else -> "doc_open_prospectus"
             }
 
