@@ -68,6 +68,7 @@ class MainActivity : FragmentActivity() {
         val ipoRepository = container.ipoRepository
         val allotmentRepository = container.allotmentRepository
         val usIpoRepository = container.usIpoRepository
+        val marketWrapRepository = container.marketWrapRepository
         val userProfileRepository = container.userProfileRepository
         val newsRepository = container.newsRepository
         val preferencesRepository = container.preferencesRepository
@@ -133,6 +134,7 @@ class MainActivity : FragmentActivity() {
                             userProfileRepository = userProfileRepository,
                             allotmentRepository = allotmentRepository,
                             usIpoRepository = usIpoRepository,
+                            marketWrapRepository = marketWrapRepository,
                             pendingNotificationIpoId = pendingNotificationIpoId,
                             onConsumeNotificationIpoId = { pendingNotificationIpoId = null },
                             pendingOpenAllotmentAlerts = pendingOpenAllotmentAlerts,

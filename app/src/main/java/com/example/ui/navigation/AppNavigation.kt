@@ -94,6 +94,7 @@ import com.example.data.preferences.ThemePreference
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.AllotmentRepository
 import com.example.data.repository.IpoRepository
+import com.example.data.repository.MarketWrapRepository
 import com.example.data.repository.UsIpoRepository
 import com.example.notifications.IpoNotificationManager
 import com.example.ui.components.AppNavigationDrawerSheet
@@ -116,12 +117,14 @@ import com.example.ui.screens.IpoEventCalendarScreen
 import com.example.ui.screens.IpoFaqsScreen
 import com.example.ui.screens.IpoNewsScreen
 import com.example.ui.screens.MarketRadarScreen
+import com.example.ui.screens.MarketWrapScreen
 import com.example.ui.screens.NewsArticleReaderScreen
 import com.example.ui.screens.PrivacyPolicyScreen
 import com.example.ui.screens.SettingsBottomSheet
 import com.example.ui.screens.TermsConditionsScreen
 import com.example.ui.screens.UsIpoBoardScreen
 import com.example.ui.screens.UsIpoDetailScreen
+import com.example.ui.screens.UsMarketWrapScreen
 import com.example.ui.screens.YearWiseIpoListScreen
 import com.example.ui.screens.YearWiseSubscriptionScreen
 import com.example.ui.viewmodel.AllotmentAlertsViewModel
@@ -130,8 +133,10 @@ import com.example.ui.viewmodel.BoardTimelineTab
 import com.example.ui.viewmodel.IpoBoardUiState
 import com.example.ui.viewmodel.IpoBoardViewModel
 import com.example.ui.viewmodel.IpoDetailViewModel
+import com.example.ui.viewmodel.MarketWrapViewModel
 import com.example.ui.viewmodel.StatusFilter
 import com.example.ui.viewmodel.UsIpoViewModel
+import com.example.ui.viewmodel.UsMarketWrapViewModel
 import androidx.credentials.CredentialManager
 import androidx.compose.runtime.key
 import com.example.data.firebase.AdminAuthManager
@@ -169,6 +174,9 @@ data class NewsArticleReaderRoute(val articleId: String)
 
 @Serializable
 object MarketRadarRoute
+
+@Serializable
+object MarketWrapRoute
 
 @Serializable
 data class CompareIposRoute(val initialIpoId: String? = null)
@@ -230,6 +238,7 @@ fun AppNavigation(
     userProfileRepository: UserProfileRepository? = null,
     allotmentRepository: AllotmentRepository? = null,
     usIpoRepository: UsIpoRepository? = null,
+    marketWrapRepository: MarketWrapRepository? = null,
     pendingNotificationIpoId: String? = null,
     onConsumeNotificationIpoId: () -> Unit = {},
     pendingOpenAllotmentAlerts: Boolean = false,
@@ -372,6 +381,9 @@ fun AppNavigation(
             IpoDatabase.getInstance(context.applicationContext).usIpoDao(),
         )
     }
+    val resolvedMarketWrapRepository = remember(marketWrapRepository, context) {
+        marketWrapRepository ?: MarketWrapRepository(context = context.applicationContext)
+    }
     val allotmentViewModel: AllotmentAlertsViewModel = viewModel(
         factory = AllotmentAlertsViewModel.Factory(
             allotmentRepository = resolvedAllotmentRepository,
@@ -380,10 +392,19 @@ fun AppNavigation(
         ),
     )
     val usIpoViewModel: UsIpoViewModel = viewModel(
-        factory = UsIpoViewModel.Factory(repository = resolvedUsIpoRepository),
+        factory = UsIpoViewModel.Factory(
+            repository = resolvedUsIpoRepository,
+            marketWrapRepository = resolvedMarketWrapRepository,
+        ),
+    )
+    val usMarketWrapViewModel: UsMarketWrapViewModel = viewModel(
+        factory = UsMarketWrapViewModel.Factory(
+            repository = resolvedMarketWrapRepository,
+        ),
     )
     val allotmentUiState by allotmentViewModel.uiState.collectAsStateWithLifecycle()
     val usIpoUiState by usIpoViewModel.uiState.collectAsStateWithLifecycle()
+    val usMarketWrapUiState by usMarketWrapViewModel.uiState.collectAsStateWithLifecycle()
     val secLookupInProgressIds by usIpoViewModel.secLookupInProgressIds.collectAsStateWithLifecycle()
     val canRequestAds by ConsentManager.canRequestAds.collectAsStateWithLifecycle()
     val isPrivacyOptionsRequired by ConsentManager.isPrivacyOptionsRequired.collectAsStateWithLifecycle()
@@ -500,6 +521,7 @@ fun AppNavigation(
     val isNewsScreen = currentDestination?.hasRoute<IpoNewsRoute>() == true
     val isNewsReaderScreen = currentDestination?.hasRoute<NewsArticleReaderRoute>() == true
     val isMarketRadarScreen = currentDestination?.hasRoute<MarketRadarRoute>() == true
+    val isMarketWrapScreen = currentDestination?.hasRoute<MarketWrapRoute>() == true
     val isCompareIposScreen = currentDestination?.hasRoute<CompareIposRoute>() == true
     val isYearWiseListScreen = currentDestination?.hasRoute<YearWiseIpoListRoute>() == true
     val isYearWiseSubScreen = currentDestination?.hasRoute<YearWiseSubscriptionRoute>() == true
@@ -511,12 +533,12 @@ fun AppNavigation(
     val isTermsScreen = currentDestination?.hasRoute<TermsRoute>() == true
     val isUserProfileScreen = currentDestination?.hasRoute<UserProfileRoute>() == true
     val isAdminDashboardScreen = currentDestination?.hasRoute<AdminDashboardRoute>() == true
-    val isDrawerSubScreen = isMarketRadarScreen || isCompareIposScreen || isYearWiseListScreen || isYearWiseSubScreen ||
+    val isDrawerSubScreen = isMarketRadarScreen || isMarketWrapScreen || isCompareIposScreen || isYearWiseListScreen || isYearWiseSubScreen ||
         isCalendarScreen || isAllotmentHubScreen || isFaqsScreen || isPrivacyScreen || isTermsScreen ||
         isUserProfileScreen || isAdminDashboardScreen
     val isBoardScreen = currentDestination?.hasRoute<IpoBoardRoute>() != false &&
         !isNewsScreen && !isNewsReaderScreen && !isUsBoardScreen && !isUsDetailScreen && !isMarketRadarScreen &&
-        !isAllotmentAlertsScreen && !isDrawerSubScreen && !isDetailScreen
+        !isMarketWrapScreen && !isAllotmentAlertsScreen && !isDrawerSubScreen && !isDetailScreen
 
     LaunchedEffect(isNewsScreen, uiState.unreadNewsCount) {
         if (isNewsScreen && uiState.unreadNewsCount > 0) {
@@ -562,6 +584,7 @@ fun AppNavigation(
         showContactDialog -> DrawerMenuItemId.CONTACT_US
         isUsBoardScreen || isUsDetailScreen -> DrawerMenuItemId.USA_IPOS
         isNewsScreen || isNewsReaderScreen -> DrawerMenuItemId.IPO_NEWS
+        isMarketWrapScreen -> DrawerMenuItemId.MARKET_WRAP
         isCompareIposScreen -> DrawerMenuItemId.COMPARE_IPOS
         isYearWiseListScreen -> DrawerMenuItemId.IPO_LIST_YEARWISE
         isYearWiseSubScreen -> DrawerMenuItemId.SUBSCRIPTION_YEARWISE
@@ -765,6 +788,10 @@ fun AppNavigation(
                 handleBottomBarClick(BottomBarAction.News)
             }
 
+            DrawerMenuItemId.MARKET_WRAP -> {
+                navController.navigate(MarketWrapRoute) { launchSingleTop = true }
+            }
+
             DrawerMenuItemId.COMPARE_IPOS -> {
                 navController.navigate(CompareIposRoute()) { launchSingleTop = true }
             }
@@ -832,7 +859,7 @@ fun AppNavigation(
         val useNavigationRail = maxWidth >= 600.dp
         val drawerWidth = minOf(304.dp, maxWidth * 0.82f)
         val hideChromeBars = isDetailScreen || isUsDetailScreen || isNewsReaderScreen || isDrawerSubScreen
-        val showSecondaryPageBanner = (isDrawerSubScreen && !isPrivacyScreen && !isTermsScreen && !isAdminDashboardScreen && !isUserProfileScreen) || isUsDetailScreen
+        val showSecondaryPageBanner = (isDrawerSubScreen && !isMarketWrapScreen && !isPrivacyScreen && !isTermsScreen && !isAdminDashboardScreen && !isUserProfileScreen) || isUsDetailScreen
 
         val glass = LocalGlassStyle.current
 
@@ -1089,6 +1116,13 @@ fun AppNavigation(
                                 LaunchedEffect(uiState.isLoading) {
                                     if (!uiState.isLoading) {
                                         AdMobManager.markFirstBoardShown()
+                                        try {
+                                            resolvedMarketWrapRepository.prefetchAll()
+                                        } catch (ce: CancellationException) {
+                                            throw ce
+                                        } catch (_: Throwable) {
+                                            // Background prefetch is best-effort.
+                                        }
                                     }
                                 }
 
@@ -1111,6 +1145,11 @@ fun AppNavigation(
                                     },
                                     onOpenCompare = { initialIpoId ->
                                         navController.navigate(CompareIposRoute(initialIpoId)) {
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                    onOpenMarketWrap = {
+                                        navController.navigate(MarketWrapRoute) {
                                             launchSingleTop = true
                                         }
                                     },
@@ -1161,31 +1200,15 @@ fun AppNavigation(
                             }
 
                             composable<UsIpoBoardRoute> {
-                                val usaNewsAlertsActive = uiState.notifyNewsAlertsEnabled &&
-                                    NewsCategory.USA_IPOS in uiState.newsAlertCategories
-                                UsIpoBoardScreen(
-                                    uiState = usIpoUiState,
-                                    onEnsureLoaded = usIpoViewModel::ensureLoaded,
-                                    onSelectStatus = usIpoViewModel::selectStatus,
-                                    onSearchQueryChange = usIpoViewModel::setSearchQuery,
-                                    onToggleSearch = usIpoViewModel::setSearchActive,
-                                    onRefresh = { usIpoViewModel.refresh(force = true) },
+                                LaunchedEffect(Unit) {
+                                    usMarketWrapViewModel.ensureLoaded()
+                                }
+                                UsMarketWrapScreen(
+                                    uiState = usMarketWrapUiState,
                                     onOpenMenu = { scope.launch { drawerState.open() } },
-                                    onUsIpoClick = { dealId ->
-                                        navController.navigate(UsIpoDetailRoute(dealId))
-                                    },
-                                    usaNewsAlertsEnabled = usaNewsAlertsActive,
-                                    onToggleUsaNewsAlerts = { enabled ->
-                                        boardViewModel.setUsaNewsAlertsEnabled(enabled)
-                                        if (enabled) requestNotificationsIfNeeded()
-                                    },
-                                    onSendTestUsaNewsAlert = {
-                                        if (hasNotificationPermission) {
-                                            boardViewModel.sendSampleUsaNewsNotification()
-                                        } else {
-                                            requestNotificationsIfNeeded()
-                                        }
-                                    },
+                                    onRefresh = usMarketWrapViewModel::refresh,
+                                    onSelectMoverTab = usMarketWrapViewModel::selectMoverTab,
+                                    onSelectIpoTab = usMarketWrapViewModel::selectIpoTab,
                                     onAdImpression = { boardViewModel.recordAdImpression() },
                                 )
                             }
@@ -1290,6 +1313,25 @@ fun AppNavigation(
                                     onIpoClick = ::openIpoDetail,
                                     onBack = { navController.popBackStack() },
                                     onRefreshCatalog = boardViewModel::refreshCatalogNow,
+                                )
+                            }
+
+                            composable<MarketWrapRoute> {
+                                val marketWrapViewModel: MarketWrapViewModel = viewModel(
+                                    factory = MarketWrapViewModel.Factory(
+                                        repository = resolvedMarketWrapRepository,
+                                    ),
+                                )
+                                val marketWrapUiState by marketWrapViewModel.uiState.collectAsStateWithLifecycle()
+                                MarketWrapScreen(
+                                    uiState = marketWrapUiState,
+                                    onBack = { navController.popBackStack() },
+                                    onRefresh = marketWrapViewModel::refresh,
+                                    onSelectMoverTab = marketWrapViewModel::selectMoverTab,
+                                    onSelectUniverse = marketWrapViewModel::selectUniverse,
+                                    onSelectSector = marketWrapViewModel::selectSector,
+                                    onSearchQueryChange = marketWrapViewModel::onSearchQueryChange,
+                                    onAdImpression = { boardViewModel.recordAdImpression() },
                                 )
                             }
 

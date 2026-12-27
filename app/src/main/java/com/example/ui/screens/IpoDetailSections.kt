@@ -1373,7 +1373,7 @@ internal fun KnowBeforeInvestingCard(ipo: IpoEntity) {
                                     .padding(top = 2.dp),
                             )
                             Text(
-                                text = point,
+                                text = IpoDateUtils.decodeHtmlEntities(point),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )

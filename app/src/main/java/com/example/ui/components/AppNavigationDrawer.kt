@@ -115,6 +115,7 @@ enum class DrawerMenuItemId {
     ALLOTMENT_ALERTS,
     ALLOTMENT_HUB,
     IPO_NEWS,
+    MARKET_WRAP,
     COMPARE_IPOS,
     IPO_LIST_YEARWISE,
     SUBSCRIPTION_YEARWISE,
@@ -265,6 +266,15 @@ fun AppNavigationDrawerSheet(
                 selected = activeItem == DrawerMenuItemId.IPO_NEWS,
                 testTag = "drawer_item_news",
                 onClick = { onSelectItem(DrawerMenuItemId.IPO_NEWS) },
+            )
+            DrawerMenuRow(
+                icon = Icons.AutoMirrored.Outlined.ShowChart,
+                label = "Market Wrap",
+                selected = activeItem == DrawerMenuItemId.MARKET_WRAP,
+                badgeText = "LIVE",
+                badgeColor = marketColors.bullish,
+                testTag = "drawer_item_market_wrap",
+                onClick = { onSelectItem(DrawerMenuItemId.MARKET_WRAP) },
             )
 
             // REPORTS Section

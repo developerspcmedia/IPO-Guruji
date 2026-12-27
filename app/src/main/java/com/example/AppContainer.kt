@@ -8,6 +8,7 @@ import com.example.data.repository.AllotmentRepository
 import com.example.data.repository.IpoNewsRepository
 import com.example.data.repository.IpoRepository
 import com.example.data.repository.LiveIpoCloudRepository
+import com.example.data.repository.MarketWrapRepository
 import com.example.data.repository.UsIpoRepository
 import com.example.data.repository.UserProfileRepository
 
@@ -60,5 +61,9 @@ class AppContainer(context: Context) {
 
     val newsRepository: IpoNewsRepository by lazy {
         IpoNewsRepository()
+    }
+
+    val marketWrapRepository: MarketWrapRepository by lazy {
+        MarketWrapRepository(context = appContext)
     }
 }

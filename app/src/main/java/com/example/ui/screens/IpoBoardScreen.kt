@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Balance
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -116,6 +117,7 @@ fun IpoBoardScreen(
     onOpenMenu: () -> Unit = {},
     onOpenCalendar: () -> Unit = {},
     onOpenCompare: (String?) -> Unit = {},
+    onOpenMarketWrap: () -> Unit = {},
     onSelectBoardSortMode: (BoardSortMode) -> Unit = {},
     onToggleSavedOnly: (Boolean) -> Unit = {},
     onToggleBookmarkIpo: (String) -> Unit = {},
@@ -390,6 +392,7 @@ fun IpoBoardScreen(
                                 onRefreshCatalog = onRefreshCatalog,
                                 onOpenCompare = { onOpenCompare(null) },
                                 onOpenRadar = onOpenRadar,
+                                onOpenMarketWrap = onOpenMarketWrap,
                             )
                         }
 
@@ -650,6 +653,7 @@ private fun MarketPulseBanner(
     onRefreshCatalog: () -> Unit,
     onOpenCompare: () -> Unit,
     onOpenRadar: () -> Unit,
+    onOpenMarketWrap: () -> Unit = {},
 ) {
     val marketColors = LocalMarketColors.current
     val glass = LocalGlassStyle.current
@@ -747,6 +751,77 @@ private fun MarketPulseBanner(
                         modifier = Modifier.size(15.dp),
                     )
                 }
+            }
+        }
+
+        // Quick-access Market Wrap pill (full width for zero clipping on 360dp phones)
+        Surface(
+            onClick = onOpenMarketWrap,
+            shape = RoundedCornerShape(11.dp),
+            color = glass.cardFill,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            border = BorderStroke(0.8.dp, marketColors.bullish.copy(alpha = 0.45f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .minimumInteractiveComponentSize()
+                .testTag("board_market_wrap_button"),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.ShowChart,
+                        contentDescription = "Open Market Wrap",
+                        tint = marketColors.bullish,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = "Market Wrap",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(marketColors.bullishContainer)
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = "LIVE",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.4.sp,
+                            ),
+                            color = marketColors.bullish,
+                            maxLines = 1,
+                        )
+                    }
+                    Text(
+                        text = "• Indices & FII/DII",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = marketColors.mutedText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = "Open Market Wrap",
+                    tint = marketColors.mutedText,
+                    modifier = Modifier.size(18.dp),
+                )
             }
         }
 

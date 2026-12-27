@@ -353,12 +353,13 @@ data class IpoOverrideDocument(
             val valuationMap = data["valuation"] as? Map<String, Any?>
             val financialYearsRaw = data["financialYears"] as? List<*>
 
-            fun mapStr(m: Map<String, Any?>, key: String): String? = m[key] as? String
+            fun mapStr(m: Map<String, Any?>, key: String): String? =
+                (m[key] as? String)?.let(IpoDateUtils::decodeHtmlEntities)
             fun mapInt(m: Map<String, Any?>, key: String): Int? = (m[key] as? Number)?.toInt()
             fun mapDouble(m: Map<String, Any?>, key: String): Double? = (m[key] as? Number)?.toDouble()
 
             fun mapStrFallback(primary: Map<String, Any?>, key: String): String? =
-                (primary[key] as? String) ?: (data[key] as? String)
+                ((primary[key] as? String) ?: (data[key] as? String))?.let(IpoDateUtils::decodeHtmlEntities)
 
             fun mapHttpsUrl(primary: Map<String, Any?>, key: String): String? {
                 val raw = mapStrFallback(primary, key)?.trim().orEmpty().take(500)
@@ -369,12 +370,23 @@ data class IpoOverrideDocument(
             fun parseStringList(raw: Any?, maxItems: Int, maxLen: Int): List<String>? {
                 return when (raw) {
                     is List<*> -> raw
-                        .mapNotNull { (it as? String)?.trim()?.takeIf { s -> s.isNotEmpty() }?.take(maxLen) }
+                        .mapNotNull {
+                            (it as? String)
+                                ?.let(IpoDateUtils::decodeHtmlEntities)
+                                ?.trim()
+                                ?.takeIf { s -> s.isNotEmpty() }
+                                ?.take(maxLen)
+                        }
                         .take(maxItems)
                         .takeIf { it.isNotEmpty() }
                     is String -> raw
                         .split(Regex("[,\\n]+"))
-                        .map { it.trim().trim('"', '\'', '“', '”').take(maxLen) }
+                        .map {
+                            IpoDateUtils.decodeHtmlEntities(it)
+                                .trim()
+                                .trim('"', '\'', '“', '”')
+                                .take(maxLen)
+                        }
                         .filter { it.isNotEmpty() }
                         .take(maxItems)
                         .takeIf { it.isNotEmpty() }
@@ -405,8 +417,8 @@ data class IpoOverrideDocument(
             val parsedFaqs: List<IpoFaqItem>? = ((meta["faqs"] ?: data["faqs"]) as? List<*>)
                 ?.mapNotNull { entry ->
                     val m = entry as? Map<*, *> ?: return@mapNotNull null
-                    val q = (m["question"] as? String)?.trim()?.take(300).orEmpty()
-                    val a = (m["answer"] as? String)?.trim()?.take(1200).orEmpty()
+                    val q = (m["question"] as? String)?.let(IpoDateUtils::decodeHtmlEntities)?.trim()?.take(300).orEmpty()
+                    val a = (m["answer"] as? String)?.let(IpoDateUtils::decodeHtmlEntities)?.trim()?.take(1200).orEmpty()
                     if (q.isEmpty() || a.isEmpty()) null else IpoFaqItem(question = q, answer = a)
                 }
                 ?.take(15)

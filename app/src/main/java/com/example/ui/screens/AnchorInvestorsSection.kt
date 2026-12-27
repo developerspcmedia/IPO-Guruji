@@ -315,14 +315,6 @@ internal fun AnchorInvestorsCard(
                     }
                 }
             }
-
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = stringResource(R.string.anchor_investors_footer),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.testTag("anchor_investors_footer"),
-            )
         }
     }
 }

@@ -48,30 +48,13 @@ class UsIpoRemoteDataSource(
                 )
             }
 
-            val targetMonths = buildTargetYearMonths(nowMs)
             val sources = mutableListOf<String>()
             val errors = mutableListOf<String>()
 
+            // Direct api.nasdaq.com calls removed; USA IPOs & market data are served from the cached
+            // ipoguruji.org/wp-json/ipo-guruji/v1/us-market-wrap backend endpoint.
             coroutineScope {
-                val nasdaqDeferreds = targetMonths.map { ym ->
-                    async { fetchNasdaqMonth(yearMonth = ym, syncedAtMs = nowMs) }
-                }
-                val secDeferred = async { fetchRecentSecFilings(nowMs = nowMs) }
-
-                val nasdaqResults = nasdaqDeferreds.awaitAll()
-                val nasdaqCombined = mutableListOf<UsIpoEntity>()
-                nasdaqResults.forEach { result ->
-                    result.onSuccess { list ->
-                        if (list.isNotEmpty() && "Nasdaq IPO Calendar" !in sources) {
-                            sources += "Nasdaq IPO Calendar"
-                        }
-                        nasdaqCombined += list
-                    }.onFailure { err ->
-                        errors += (err.message ?: "Nasdaq fetch error")
-                    }
-                }
-
-                val secResult = secDeferred.await()
+                val secResult = async { fetchRecentSecFilings(nowMs = nowMs) }.await()
                 val secItems = secResult.getOrElse { err ->
                     errors += (err.message ?: "SEC EDGAR fetch error")
                     emptyList()
@@ -81,11 +64,11 @@ class UsIpoRemoteDataSource(
                 }
 
                 UsIpoRemoteSnapshot(
-                    nasdaqItems = nasdaqCombined,
+                    nasdaqItems = emptyList(),
                     secItems = secItems,
                     activeSources = sources,
-                    errorSummary = if (nasdaqCombined.isEmpty() && secItems.isEmpty()) {
-                        errors.firstOrNull() ?: "Unable to reach Nasdaq or SEC EDGAR right now."
+                    errorSummary = if (secItems.isEmpty()) {
+                        errors.firstOrNull()
                     } else {
                         null
                     },
@@ -105,13 +88,6 @@ class UsIpoRemoteDataSource(
         val url = "https://efts.sec.gov/LATEST/search-index?q=$encodedQuery&forms=S-1,F-1,S-1/A,F-1/A"
         val rawJson = executeGet(url = url, headers = secHeaders()).getOrNull() ?: return@withContext null
         return@withContext parseFirstSecFilingMatch(rawJson)
-    }
-
-    private fun fetchNasdaqMonth(yearMonth: String, syncedAtMs: Long): Result<List<UsIpoEntity>> {
-        val url = "https://api.nasdaq.com/api/ipo/calendar?date=$yearMonth"
-        return executeGet(url = url, headers = nasdaqHeaders()).map { body ->
-            parseNasdaqCalendarJson(rawJson = body, syncedAtMs = syncedAtMs)
-        }
     }
 
     private fun fetchRecentSecFilings(nowMs: Long): Result<List<UsIpoEntity>> {

@@ -167,7 +167,7 @@ fun IpoDetailScreen(
                         )
                         if (ipo != null && ipo.sector.isNotBlank()) {
                             Text(
-                                text = ipo.sector,
+                                text = IpoDateUtils.decodeHtmlEntities(ipo.sector),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,

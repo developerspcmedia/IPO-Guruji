@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -80,7 +81,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ads.NativeAdPlacement
 import com.example.ads.NativeAdSlot
+import com.example.data.model.MarketQuoteItem
 import com.example.data.model.UsIpoEntity
+import com.example.data.model.UsIpoFormatters
 import com.example.data.model.UsIpoStatus
 import com.example.ui.components.GlassCircleIconButton
 import com.example.ui.components.glassPanel
@@ -308,6 +311,16 @@ fun UsIpoBoardScreen(
                 )
             }
 
+            // Horizontal Swipeable US Market Pulse Strip (Nasdaq, S&P 500, Dow Jones, Gold, USD/INR)
+            if (uiState.usMarketPulse.isNotEmpty()) {
+                item(key = "us_macro_pulse_strip") {
+                    UsMacroPulseStrip(
+                        quotes = uiState.usMarketPulse,
+                        isUsdInrLive = uiState.isUsdInrLive,
+                    )
+                }
+            }
+
             // 3-Segment Status Pill Bar (Upcoming / Priced / Filings) or Cross-Tab Search Strip
             item(key = "us_status_tabs") {
                 if (uiState.isCrossTabSearchActive) {
@@ -324,7 +337,47 @@ fun UsIpoBoardScreen(
                 }
             }
 
-            // Non-blocking error recovery banner
+            // Subtle non-blocking retry chip when Nasdaq/SEC fail but pulse/cache remain visible
+            if (!uiState.feedWarningMessage.isNullOrBlank()) {
+                item(key = "us_feed_warning_chip") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .glassPanel(
+                                glass = glass,
+                                shape = RoundedCornerShape(14.dp),
+                                fillColor = glass.pillFill,
+                            )
+                            .clickable(onClick = onRefresh)
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .testTag("us_board_warning_chip"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WarningAmber,
+                            contentDescription = "Feed sync warning",
+                            tint = marketColors.smeBadge,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = "IPO feed paused • showing cached / pulse data",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = marketColors.mutedText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = "Retry",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
+
+            // Blocking error recovery banner only when no IPOs and no Market Pulse data exist
             if (!uiState.errorMessage.isNullOrBlank()) {
                 item(key = "us_error_banner") {
                     Row(
@@ -415,6 +468,7 @@ fun UsIpoBoardScreen(
                     Column(modifier = Modifier.fillMaxWidth()) {
                         UsIpoCard(
                             ipo = item,
+                            usdInrRate = uiState.usdInrRate,
                             onClick = { onUsIpoClick(item.dealId) },
                         )
                         if (index == nativeInsertIndex) {
@@ -770,8 +824,112 @@ private fun UsStatusSegmentedBar(
 }
 
 @Composable
+private fun UsMacroPulseStrip(
+    quotes: List<MarketQuoteItem>,
+    isUsdInrLive: Boolean,
+) {
+    val marketColors = LocalMarketColors.current
+    val glass = LocalGlassStyle.current
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("us_macro_pulse_section"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "US Market Pulse",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            Text(
+                text = if (isUsdInrLive) "Live Global & FX" else "Global Indices",
+                style = MaterialTheme.typography.labelSmall,
+                color = marketColors.mutedText,
+            )
+        }
+
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("us_macro_pulse_row"),
+        ) {
+            items(
+                items = quotes,
+                key = { "us_pulse_${it.stableKey}" },
+            ) { item ->
+                val isPositive = item.dayChangePct >= 0.0
+                val accent = if (isPositive) marketColors.bullish else marketColors.bearish
+                val container = if (isPositive) marketColors.bullishContainer else marketColors.bearishContainer
+
+                Column(
+                    modifier = Modifier
+                        .width(172.dp)
+                        .glassPanel(
+                            glass = glass,
+                            shape = RoundedCornerShape(16.dp),
+                            fillColor = glass.cardFill,
+                            borderWidth = 0.85.dp,
+                        )
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .testTag("us_pulse_card_${item.ticker.ifBlank { item.name }}"),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text(
+                        text = item.name.ifBlank { item.ticker },
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = formatMarketNumber(item.close, unit = item.unit),
+                            style = MonoNumericStyle.copy(
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        ChangePctPill(
+                            pct = item.dayChangePct,
+                            textColor = accent,
+                            bgColor = container,
+                        )
+                    }
+                    if (item.sparkline.size >= 2) {
+                        MiniSparklineCanvas(
+                            values = item.sparkline,
+                            lineColor = accent,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(20.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun UsIpoCard(
     ipo: UsIpoEntity,
+    usdInrRate: Double = 92.5,
     onClick: () -> Unit,
 ) {
     val glass = LocalGlassStyle.current
@@ -909,7 +1067,13 @@ private fun UsIpoCard(
 
         HorizontalDivider(color = glass.hairline, thickness = 0.8.dp)
 
-        // 3-Column USD Financial Metric Strip
+        // 3-Column USD Financial Metric Strip (+ subtle INR hint under USD price)
+        val approxInrHint = remember(ipo.displayPrice, usdInrRate) {
+            UsIpoFormatters.formatApproxInrPriceRange(
+                usdPriceRange = ipo.displayPrice,
+                usdInrRate = usdInrRate,
+            )
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -918,19 +1082,20 @@ private fun UsIpoCard(
                 label = "Price (USD)",
                 value = ipo.displayPrice,
                 valueColor = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
+                secondaryHint = approxInrHint,
+                modifier = Modifier.weight(1.15f),
             )
             UsMetricColumn(
                 label = "Deal Size",
                 value = ipo.compactDealSize,
                 valueColor = if (ipo.dealSizeNumericUsd > 0.0) marketColors.bullish else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(0.95f),
             )
             UsMetricColumn(
                 label = ipo.shortDateLabel,
                 value = ipo.displayEventDate,
                 valueColor = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(0.9f),
             )
         }
 
@@ -973,6 +1138,7 @@ private fun UsMetricColumn(
     label: String,
     value: String,
     valueColor: Color,
+    secondaryHint: String? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -996,6 +1162,16 @@ private fun UsMetricColumn(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (!secondaryHint.isNullOrBlank()) {
+            Text(
+                text = secondaryHint,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                color = LocalMarketColors.current.mutedText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("us_price_inr_hint"),
+            )
+        }
     }
 }
 

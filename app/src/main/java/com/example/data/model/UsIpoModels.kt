@@ -198,6 +198,37 @@ object UsIpoFormatters {
         return (numericPart.toDoubleOrNull() ?: 0.0) * multiplier
     }
 
+    /**
+     * Converts a USD offer price string such as "$18.00-$20.00" or "$24.00" into a compact
+     * approximate INR hint (e.g., "Approx. ₹1,665–₹1,850") for Indian retail investors.
+     */
+    fun formatApproxInrPriceRange(
+        usdPriceRange: String,
+        usdInrRate: Double,
+    ): String? {
+        if (usdInrRate <= 0.0 || usdPriceRange.isBlank()) return null
+        val cleaned = usdPriceRange.trim().uppercase(Locale.US)
+        if (cleaned == "TBD" || cleaned == "TBA" || cleaned == "N/A" || cleaned == "-") return null
+
+        val numberRegex = Regex("""\d+(?:,\d{3})*(?:\.\d+)?""")
+        val values = numberRegex.findAll(cleaned)
+            .mapNotNull { it.value.replace(",", "").toDoubleOrNull() }
+            .filter { it > 0.0 }
+            .toList()
+        if (values.isEmpty()) return null
+
+        fun formatInr(usd: Double): String {
+            val inr = Math.round(usd * usdInrRate)
+            return "₹${String.format(Locale.US, "%,d", inr)}"
+        }
+
+        return if (values.size >= 2) {
+            "Approx. ${formatInr(values[0])}–${formatInr(values[1])}"
+        } else {
+            "Approx. ${formatInr(values[0])}"
+        }
+    }
+
     fun formatCompactUsd(amount: Double, fallbackRaw: String = ""): String {
         if (amount <= 0.0) {
             val clean = fallbackRaw.trim()

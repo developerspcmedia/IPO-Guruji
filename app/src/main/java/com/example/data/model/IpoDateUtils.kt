@@ -15,6 +15,39 @@ enum class IpoTimelineBucket {
 }
 
 object IpoDateUtils {
+    private val NUMERIC_ENTITY_REGEX = Regex("&#(x?[0-9a-fA-F]+);")
+
+    /** Decodes common HTML entities (e.g. &amp;, &quot;, &#39;) safely in pure Kotlin. */
+    fun decodeHtmlEntities(input: String): String {
+        if (!input.contains('&')) return input
+        var text = input
+            .replace("&nbsp;", " ", ignoreCase = true)
+            .replace("&quot;", "\"", ignoreCase = true)
+            .replace("&apos;", "'", ignoreCase = true)
+            .replace("&lt;", "<", ignoreCase = true)
+            .replace("&gt;", ">", ignoreCase = true)
+            .replace("&ndash;", "–", ignoreCase = true)
+            .replace("&mdash;", "—", ignoreCase = true)
+            .replace("&lsquo;", "‘", ignoreCase = true)
+            .replace("&rsquo;", "’", ignoreCase = true)
+            .replace("&ldquo;", "“", ignoreCase = true)
+            .replace("&rdquo;", "”", ignoreCase = true)
+        text = NUMERIC_ENTITY_REGEX.replace(text) { match ->
+            val raw = match.groupValues[1]
+            val code = if (raw.startsWith("x", ignoreCase = true)) {
+                raw.substring(1).toIntOrNull(16)
+            } else {
+                raw.toIntOrNull(10)
+            }
+            if (code != null && code in 32..0x10FFFF) {
+                String(Character.toChars(code))
+            } else {
+                match.value
+            }
+        }
+        return text.replace("&amp;", "&", ignoreCase = true)
+    }
+
     private val IST_TIME_ZONE: TimeZone = TimeZone.getTimeZone("Asia/Kolkata")
     private const val ONE_DAY_MS: Long = 86_400_000L
     private const val MAX_VALID_BIDDING_SPAN_DAYS: Long = 45L
