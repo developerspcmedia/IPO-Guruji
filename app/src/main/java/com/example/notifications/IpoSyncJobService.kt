@@ -37,7 +37,7 @@ class IpoSyncJobService : JobService() {
                     liveIpoCloudRepository = liveIpoCloudRepository,
                     preferencesRepository = prefs,
                 )
-                val newsRepository = IpoNewsRepository()
+                val newsRepository = IpoNewsRepository(context = applicationContext)
                 val summary = repository.syncLiveCatalog(forceManual = false)
                 val cachedOverrides = adminOverrideRepository.getCachedOverridesSnapshot()
                 val effectivePreviousIpos = IpoOverrideMerger.applyOverridesToCatalog(

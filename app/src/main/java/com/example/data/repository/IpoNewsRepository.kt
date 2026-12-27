@@ -1,22 +1,31 @@
 package com.example.data.repository
 
+import android.content.Context
+import android.content.SharedPreferences
 import android.text.Html
 import android.util.Base64
 import android.util.Xml
 import com.example.data.local.IpoSeedData
 import com.example.data.model.BoardType
+import com.example.data.model.IpoDateUtils
 import com.example.data.model.IpoEntity
 import com.example.data.model.IpoNewsArticle
 import com.example.data.model.IpoNewsCatalog
 import com.example.data.model.IpoNewsOrdering
 import com.example.data.model.NewsCategory
 import com.example.data.model.NewsSourceLogoResolver
+import com.example.data.model.isOfficialIpoGuruji
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -33,18 +42,28 @@ data class NewsRefreshResult(
     val liveSourceCount: Int,
     val activeSourceNames: List<String>,
     val syncedAtLabel: String,
+    val fromCache: Boolean = false,
 )
 
 class IpoNewsRepository(
     private val enableNetworkFetch: Boolean = true,
+    context: Context? = null,
+    private val httpClient: OkHttpClient = defaultHttpClient(),
+    private val officialNewsUrl: String = OFFICIAL_NEWS_ENDPOINT,
+    private val cacheTtlMs: Long = DEFAULT_CACHE_TTL_MS,
+    private val clockMs: () -> Long = System::currentTimeMillis,
 ) {
-    private val httpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(6, TimeUnit.SECONDS)
-            .callTimeout(8, TimeUnit.SECONDS)
-            .build()
-    }
+    private val prefs: SharedPreferences? = context?.applicationContext
+        ?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private val refreshMutex = Mutex()
+
+    @Volatile private var cachedOfficialArticles: List<IpoNewsArticle> = emptyList()
+    @Volatile private var cachedOfficialAtMs: Long = 0L
+    @Volatile private var cachedMergedArticles: List<IpoNewsArticle> = emptyList()
+    @Volatile private var cachedMergedSources: List<String> = emptyList()
+    @Volatile private var cachedMergedAtMs: Long = 0L
+    @Volatile private var hydratedFromDisk: Boolean = false
 
     private val feedSources = listOf(
         FeedSource(
@@ -97,37 +116,147 @@ class IpoNewsRepository(
         ),
     )
 
-    suspend fun fetchLatestNews(catalog: List<IpoEntity> = IpoSeedData.createInitialCatalog()): NewsRefreshResult =
-        withContext(Dispatchers.IO) {
-            val syncTime = SimpleDateFormat("hh:mm a", Locale.US).format(Date())
+    fun getCachedOfficialArticles(): List<IpoNewsArticle> {
+        ensureHydratedFromDisk()
+        return cachedOfficialArticles
+    }
+
+    fun getCachedMergedArticles(): List<IpoNewsArticle> {
+        ensureHydratedFromDisk()
+        return when {
+            cachedMergedArticles.isNotEmpty() -> cachedMergedArticles
+            cachedOfficialArticles.isNotEmpty() -> mergeAndSortFeedArticles(
+                liveArticles = emptyList(),
+                curatedFallback = IpoNewsCatalog.getLatestNews(),
+                nowEpochMs = clockMs(),
+                officialArticles = cachedOfficialArticles,
+            )
+            else -> emptyList()
+        }
+    }
+
+    fun getCachedSourcesSummary(): List<String> {
+        ensureHydratedFromDisk()
+        return cachedMergedSources
+    }
+
+    fun isOfficialCacheFresh(nowMs: Long = clockMs()): Boolean {
+        ensureHydratedFromDisk()
+        return cachedOfficialArticles.isNotEmpty() && (nowMs - cachedOfficialAtMs) in 0 until cacheTtlMs
+    }
+
+    fun isFeedCacheFresh(nowMs: Long = clockMs()): Boolean {
+        ensureHydratedFromDisk()
+        return cachedMergedArticles.isNotEmpty() && (nowMs - cachedMergedAtMs) in 0 until cacheTtlMs
+    }
+
+    suspend fun prefetchOfficialAndFeed(
+        catalog: List<IpoEntity> = IpoSeedData.createInitialCatalog(),
+    ) = withContext(Dispatchers.IO) {
+        if (!enableNetworkFetch || isFeedCacheFresh()) return@withContext
+        try {
+            fetchLatestNews(catalog = catalog, forceRefresh = false)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            // Background prefetch is best-effort.
+        }
+    }
+
+    suspend fun fetchLatestNews(
+        catalog: List<IpoEntity> = IpoSeedData.createInitialCatalog(),
+        forceRefresh: Boolean = false,
+    ): NewsRefreshResult = withContext(Dispatchers.IO) {
+        refreshMutex.withLock {
+            ensureHydratedFromDisk()
+            val now = clockMs()
+            val syncTime = SimpleDateFormat("hh:mm a", Locale.US).format(Date(now))
             val curated = IpoNewsCatalog.getLatestNews()
 
             if (!enableNetworkFetch) {
+                val official = cachedOfficialArticles
                 val sortedCurated = mergeAndSortFeedArticles(
                     liveArticles = emptyList(),
                     curatedFallback = curated,
+                    nowEpochMs = now,
+                    officialArticles = official,
                 )
+                val sources = if (official.isNotEmpty()) {
+                    listOf("IPO Guruji", "ET IPO", "LiveMint", "Nasdaq", "SEC EDGAR")
+                } else {
+                    listOf("ET IPO", "LiveMint", "Nasdaq", "SEC EDGAR")
+                }
                 return@withContext NewsRefreshResult(
                     articles = deduplicateArticleThumbnails(sortedCurated),
-                    liveSourceCount = 0,
-                    activeSourceNames = listOf("ET IPO", "LiveMint", "Nasdaq", "SEC EDGAR"),
+                    liveSourceCount = official.size,
+                    activeSourceNames = sources,
                     syncedAtLabel = "Synced $syncTime",
+                    fromCache = official.isNotEmpty(),
                 )
             }
 
-            val liveResults = withTimeoutOrNull(8_000L) {
+            if (!forceRefresh && isFeedCacheFresh(now)) {
+                val refreshedLabel = cachedMergedArticles.map { item ->
+                    if (item.publishedAtEpochMs > 0L) {
+                        item.copy(publishedAgo = formatRelativePubDate(item.publishedAtEpochMs, now))
+                    } else {
+                        item
+                    }
+                }
+                return@withContext NewsRefreshResult(
+                    articles = refreshedLabel,
+                    liveSourceCount = cachedOfficialArticles.size + refreshedLabel.count { !it.isOfficialIpoGuruji },
+                    activeSourceNames = cachedMergedSources.ifEmpty {
+                        listOf("IPO Guruji", "ET IPO", "LiveMint", "Nasdaq")
+                    },
+                    syncedAtLabel = "Cached $syncTime",
+                    fromCache = true,
+                )
+            }
+
+            val needOfficialFetch = forceRefresh || !isOfficialCacheFresh(now)
+            val (fetchedOfficial, liveResults) = withTimeoutOrNull(9_000L) {
                 coroutineScope {
-                    feedSources.map { feed ->
+                    val officialDeferred = async {
+                        if (needOfficialFetch) {
+                            runCatching { fetchOfficialNews(now) }.getOrNull()
+                        } else {
+                            null
+                        }
+                    }
+                    val rssDeferreds = feedSources.map { feed ->
                         async {
                             runCatching {
                                 fetchAndParseFeed(feed, catalog)
                             }.getOrDefault(emptyList())
                         }
-                    }.awaitAll()
+                    }
+                    val officialOutcome = officialDeferred.await()
+                    val rssOutcome = rssDeferreds.awaitAll()
+                    officialOutcome to rssOutcome
                 }
-            }.orEmpty()
+            } ?: (null to emptyList())
+
+            val officialArticles = if (fetchedOfficial != null && fetchedOfficial.first.isNotEmpty()) {
+                val savedAt = clockMs()
+                cachedOfficialArticles = fetchedOfficial.first
+                cachedOfficialAtMs = savedAt
+                persistOfficialJson(fetchedOfficial.second, savedAt)
+                fetchedOfficial.first
+            } else {
+                cachedOfficialArticles.map { item ->
+                    if (item.publishedAtEpochMs > 0L) {
+                        item.copy(publishedAgo = formatRelativePubDate(item.publishedAtEpochMs, now))
+                    } else {
+                        item
+                    }
+                }
+            }
 
             val activeSources = mutableListOf<String>()
+            if (officialArticles.isNotEmpty()) {
+                activeSources.add("IPO Guruji")
+            }
             val allLiveArticles = mutableListOf<IpoNewsArticle>()
             liveResults.forEachIndexed { idx, items ->
                 if (items.isNotEmpty()) {
@@ -139,6 +268,8 @@ class IpoNewsRepository(
             val merged = mergeAndSortFeedArticles(
                 liveArticles = allLiveArticles,
                 curatedFallback = curated,
+                nowEpochMs = now,
+                officialArticles = officialArticles,
             )
             val initialDeduped = deduplicateArticleThumbnails(merged)
             val enriched = if (allLiveArticles.isNotEmpty()) {
@@ -152,43 +283,152 @@ class IpoNewsRepository(
                 listOf("ET IPO", "LiveMint", "Nasdaq", "SEC EDGAR")
             }
 
+            if (officialArticles.isNotEmpty() || allLiveArticles.isNotEmpty()) {
+                val savedAt = clockMs()
+                cachedMergedArticles = enriched
+                cachedMergedSources = sourceNames
+                cachedMergedAtMs = savedAt
+                persistMergedCache(enriched, sourceNames, savedAt)
+            }
+
             NewsRefreshResult(
                 articles = enriched,
-                liveSourceCount = allLiveArticles.size,
+                liveSourceCount = officialArticles.size + allLiveArticles.size,
                 activeSourceNames = sourceNames,
                 syncedAtLabel = "Synced $syncTime",
+                fromCache = false,
             )
         }
+    }
+
+    private fun fetchOfficialNews(nowEpochMs: Long): Pair<List<IpoNewsArticle>, String>? {
+        val request = Request.Builder()
+            .url(officialNewsUrl)
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) IPOGuruji/1.0")
+            .header("Accept", "application/json")
+            .build()
+
+        val rawJson = httpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return null
+            response.body?.string()?.trim().orEmpty()
+        }
+        if (rawJson.isBlank()) return null
+        val parsed = parseOfficialNewsJson(rawJson = rawJson, nowEpochMs = nowEpochMs)
+        return if (parsed.isNotEmpty()) parsed to rawJson else null
+    }
+
+    internal fun parseOfficialNewsJson(
+        rawJson: String,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): List<IpoNewsArticle> {
+        val payload = runCatching {
+            officialJson.decodeFromString(OfficialNewsResponseDto.serializer(), rawJson)
+        }.getOrNull() ?: return emptyList()
+
+        return payload.articles.mapNotNull { dto ->
+            val title = IpoDateUtils.decodeHtmlEntities(dto.title).trim()
+            if (title.isBlank()) return@mapNotNull null
+
+            val summary = IpoDateUtils.decodeHtmlEntities(dto.summary)
+                .ifBlank { dto.fullBody.firstOrNull().orEmpty() }
+                .trim()
+
+            // Policy guard: never surface GMP/grey-market headlines
+            val guardText = "${title.lowercase(Locale.US)} ${summary.lowercase(Locale.US)}"
+            if (containsDisallowedGmpTerms(guardText)) return@mapNotNull null
+
+            val body = dto.fullBody
+                .map { IpoDateUtils.decodeHtmlEntities(it).trim() }
+                .filter { it.isNotBlank() }
+                .ifEmpty { listOfNotNull(summary.takeIf { it.isNotBlank() }) }
+
+            val category = runCatching {
+                NewsCategory.valueOf(dto.category.trim().uppercase(Locale.US))
+            }.getOrDefault(NewsCategory.UPCOMING)
+
+            val boardType = when (dto.linkedBoardType.trim().uppercase(Locale.US)) {
+                "SME" -> BoardType.SME
+                else -> BoardType.MAINBOARD
+            }
+
+            val epochMs = dto.publishedAtEpochMs.takeIf { it > 0L }
+                ?: parsePubDateEpochMs(dto.publishedAt, nowEpochMs)
+
+            val source = IpoDateUtils.decodeHtmlEntities(dto.source).ifBlank { "IPO Guruji" }
+            val resolvedSourceLogo = dto.sourceLogoUrl.trim().ifBlank {
+                "https://ipoguruji.org/wp-content/themes/ipo-guruji/assets/ipo-guruji-app-icon-128.webp"
+            }
+
+            IpoNewsArticle(
+                id = dto.id.ifBlank { "wp-${dto.wpPostId.takeIf { it > 0 } ?: title.hashCode()}" },
+                title = title,
+                summary = summary,
+                fullBody = body,
+                category = category,
+                source = source,
+                publishedAgo = formatRelativePubDate(epochMs, nowEpochMs),
+                readTimeMinutes = dto.readTimeMinutes.coerceAtLeast(1),
+                linkedIpoId = dto.linkedIpoId?.trim()?.takeIf { it.isNotBlank() },
+                linkedIpoName = dto.linkedIpoName?.let { IpoDateUtils.decodeHtmlEntities(it).trim() }
+                    ?.takeIf { it.isNotBlank() },
+                linkedShortCode = dto.linkedShortCode.trim().ifBlank { "IPO" },
+                linkedBoardType = boardType,
+                logoUrl = dto.logoUrl.trim(),
+                imageUrl = sanitizeThumbnailUrl(dto.imageUrl, dto.articleUrl),
+                articleUrl = dto.articleUrl.trim(),
+                isFeatured = dto.isFeatured,
+                publishedAtEpochMs = epochMs,
+                sourceLogoUrl = resolvedSourceLogo,
+            )
+        }
+    }
 
     internal fun mergeAndSortFeedArticles(
         liveArticles: List<IpoNewsArticle>,
         curatedFallback: List<IpoNewsArticle>,
         nowEpochMs: Long = System.currentTimeMillis(),
+        officialArticles: List<IpoNewsArticle> = emptyList(),
     ): List<IpoNewsArticle> {
         val seenTitles = HashSet<String>()
+
+        fun normalizeKey(title: String): String =
+            title.lowercase(Locale.US)
+                .replace(Regex("[^a-z0-9]"), "")
+                .take(48)
+
+        if (officialArticles.isNotEmpty()) {
+            val sortedOfficial = officialArticles
+                .sortedWith(
+                    compareByDescending<IpoNewsArticle> { it.isFeatured }
+                        .thenByDescending { IpoNewsOrdering.effectiveEpochMs(it, nowEpochMs) },
+                )
+                .filter { seenTitles.add(normalizeKey(it.title)) }
+                .take(20)
+                .mapIndexed { idx, item -> item.copy(isFeatured = idx == 0) }
+
+            val secondaryPool = if (liveArticles.isNotEmpty()) liveArticles else curatedFallback
+            val sortedSecondary = IpoNewsOrdering.sortNewestFirst(secondaryPool, nowEpochMs)
+                .filter { seenTitles.add(normalizeKey(it.title)) }
+                .take(25)
+                .map { it.copy(isFeatured = false) }
+
+            return IpoNewsOrdering.interleaveOfficialAndExternal(
+                articles = sortedOfficial + sortedSecondary,
+                nowEpochMs = nowEpochMs,
+            )
+        }
+
         if (liveArticles.isNotEmpty()) {
             val sortedLive = IpoNewsOrdering.sortNewestFirst(liveArticles, nowEpochMs)
             return sortedLive
-                .filter { item ->
-                    val normalizedKey = item.title
-                        .lowercase(Locale.US)
-                        .replace(Regex("[^a-z0-9]"), "")
-                        .take(48)
-                    seenTitles.add(normalizedKey)
-                }
+                .filter { seenTitles.add(normalizeKey(it.title)) }
                 .take(30)
                 .mapIndexed { idx, item -> item.copy(isFeatured = idx == 0) }
         }
 
         val sortedCurated = IpoNewsOrdering.sortNewestFirst(curatedFallback, nowEpochMs)
         return sortedCurated
-            .filter { fallback ->
-                val normalizedKey = fallback.title
-                    .lowercase(Locale.US)
-                    .replace(Regex("[^a-z0-9]"), "")
-                    .take(48)
-                seenTitles.add(normalizedKey)
-            }
+            .filter { seenTitles.add(normalizeKey(it.title)) }
             .mapIndexed { idx, item -> item.copy(isFeatured = idx == 0) }
     }
 
@@ -522,7 +762,8 @@ class IpoNewsRepository(
         val candidateIndices = articles.mapIndexedNotNull { idx, article ->
             val url = article.articleUrl.trim()
             val isDirectPublisherUrl = url.startsWith("https://", ignoreCase = true) &&
-                !url.contains("news.google.com", ignoreCase = true)
+                !url.contains("news.google.com", ignoreCase = true) &&
+                !article.isOfficialIpoGuruji
             if (article.imageUrl.isBlank() && isDirectPublisherUrl) idx else null
         }.take(16)
 
@@ -804,6 +1045,168 @@ class IpoNewsRepository(
         return DISALLOWED_NEWS_PATTERNS.any { it.containsMatchIn(textLower) }
     }
 
+    private fun ensureHydratedFromDisk() {
+        if (hydratedFromDisk) return
+        hydratedFromDisk = true
+        val sp = prefs ?: return
+        val now = clockMs()
+        val rawOfficial = sp.getString(KEY_OFFICIAL_JSON, null)?.takeIf { it.isNotBlank() }
+        if (rawOfficial != null) {
+            val parsed = parseOfficialNewsJson(rawOfficial, now)
+            if (parsed.isNotEmpty()) {
+                cachedOfficialArticles = parsed
+                cachedOfficialAtMs = sp.getLong(KEY_OFFICIAL_TS, 0L)
+            }
+        }
+        val rawMerged = sp.getString(KEY_MERGED_JSON, null)?.takeIf { it.isNotBlank() }
+        if (rawMerged != null) {
+            runCatching {
+                officialJson.decodeFromString(CachedFeedPayloadDto.serializer(), rawMerged)
+            }.onSuccess { payload ->
+                cachedMergedArticles = payload.articles.map { dto ->
+                    val boardType = if (dto.linkedBoardType.equals("SME", ignoreCase = true)) {
+                        BoardType.SME
+                    } else {
+                        BoardType.MAINBOARD
+                    }
+                    val category = runCatching {
+                        NewsCategory.valueOf(dto.category)
+                    }.getOrDefault(NewsCategory.UPCOMING)
+                    val epochMs = dto.publishedAtEpochMs
+                    IpoNewsArticle(
+                        id = dto.id,
+                        title = dto.title,
+                        summary = dto.summary,
+                        fullBody = dto.fullBody,
+                        category = category,
+                        source = dto.source,
+                        publishedAgo = if (epochMs > 0L) formatRelativePubDate(epochMs, now) else dto.publishedAgo,
+                        readTimeMinutes = dto.readTimeMinutes,
+                        linkedIpoId = dto.linkedIpoId,
+                        linkedIpoName = dto.linkedIpoName,
+                        linkedShortCode = dto.linkedShortCode,
+                        linkedBoardType = boardType,
+                        logoUrl = dto.logoUrl,
+                        imageUrl = dto.imageUrl,
+                        articleUrl = dto.articleUrl,
+                        isFeatured = dto.isFeatured,
+                        publishedAtEpochMs = epochMs,
+                        sourceLogoUrl = dto.sourceLogoUrl,
+                    )
+                }
+                cachedMergedSources = payload.activeSourceNames
+                cachedMergedAtMs = sp.getLong(KEY_MERGED_TS, 0L)
+            }
+        }
+    }
+
+    private fun persistOfficialJson(rawJson: String, timestampMs: Long) {
+        prefs?.edit()
+            ?.putString(KEY_OFFICIAL_JSON, rawJson)
+            ?.putLong(KEY_OFFICIAL_TS, timestampMs)
+            ?.apply()
+    }
+
+    private fun persistMergedCache(
+        articles: List<IpoNewsArticle>,
+        sourceNames: List<String>,
+        timestampMs: Long,
+    ) {
+        val sp = prefs ?: return
+        val payload = CachedFeedPayloadDto(
+            activeSourceNames = sourceNames,
+            articles = articles.map { a ->
+                CachedArticleDto(
+                    id = a.id,
+                    title = a.title,
+                    summary = a.summary,
+                    fullBody = a.fullBody,
+                    category = a.category.name,
+                    source = a.source,
+                    publishedAgo = a.publishedAgo,
+                    readTimeMinutes = a.readTimeMinutes,
+                    linkedIpoId = a.linkedIpoId,
+                    linkedIpoName = a.linkedIpoName,
+                    linkedShortCode = a.linkedShortCode,
+                    linkedBoardType = a.linkedBoardType.name,
+                    logoUrl = a.logoUrl,
+                    imageUrl = a.imageUrl,
+                    articleUrl = a.articleUrl,
+                    isFeatured = a.isFeatured,
+                    publishedAtEpochMs = a.publishedAtEpochMs,
+                    sourceLogoUrl = a.sourceLogoUrl,
+                )
+            },
+        )
+        runCatching {
+            officialJson.encodeToString(CachedFeedPayloadDto.serializer(), payload)
+        }.onSuccess { serialized ->
+            sp.edit()
+                .putString(KEY_MERGED_JSON, serialized)
+                .putLong(KEY_MERGED_TS, timestampMs)
+                .apply()
+        }
+    }
+
+    @Serializable
+    private data class OfficialNewsResponseDto(
+        val builtAt: Long = 0L,
+        val syncedAt: String = "",
+        val count: Int = 0,
+        val articles: List<OfficialNewsArticleDto> = emptyList(),
+    )
+
+    @Serializable
+    private data class OfficialNewsArticleDto(
+        val id: String = "",
+        val wpPostId: Int = 0,
+        val title: String = "",
+        val summary: String = "",
+        val fullBody: List<String> = emptyList(),
+        val category: String = "UPCOMING",
+        val source: String = "IPO Guruji",
+        val sourceLogoUrl: String = "",
+        val readTimeMinutes: Int = 2,
+        val linkedIpoId: String? = null,
+        val linkedIpoName: String? = null,
+        val linkedShortCode: String = "IPO",
+        val linkedBoardType: String = "MAINBOARD",
+        val logoUrl: String = "",
+        val imageUrl: String = "",
+        val articleUrl: String = "",
+        val isFeatured: Boolean = false,
+        val publishedAt: String = "",
+        val publishedAtEpochMs: Long = 0L,
+    )
+
+    @Serializable
+    private data class CachedFeedPayloadDto(
+        val activeSourceNames: List<String> = emptyList(),
+        val articles: List<CachedArticleDto> = emptyList(),
+    )
+
+    @Serializable
+    private data class CachedArticleDto(
+        val id: String = "",
+        val title: String = "",
+        val summary: String = "",
+        val fullBody: List<String> = emptyList(),
+        val category: String = "UPCOMING",
+        val source: String = "",
+        val publishedAgo: String = "",
+        val readTimeMinutes: Int = 2,
+        val linkedIpoId: String? = null,
+        val linkedIpoName: String? = null,
+        val linkedShortCode: String = "IPO",
+        val linkedBoardType: String = "MAINBOARD",
+        val logoUrl: String = "",
+        val imageUrl: String = "",
+        val articleUrl: String = "",
+        val isFeatured: Boolean = false,
+        val publishedAtEpochMs: Long = 0L,
+        val sourceLogoUrl: String = "",
+    )
+
     private data class FeedSource(
         val name: String,
         val url: String,
@@ -812,6 +1215,28 @@ class IpoNewsRepository(
     )
 
     companion object {
+        const val OFFICIAL_NEWS_ENDPOINT = "https://ipoguruji.org/wp-json/ipo-guruji/v1/news"
+        const val DEFAULT_CACHE_TTL_MS = 15 * 60 * 1000L
+
+        private const val PREFS_NAME = "ipo_guruji_news_cache"
+        private const val KEY_OFFICIAL_JSON = "official_news_json"
+        private const val KEY_OFFICIAL_TS = "official_news_ts"
+        private const val KEY_MERGED_JSON = "merged_news_json"
+        private const val KEY_MERGED_TS = "merged_news_ts"
+
+        val officialJson: Json = Json {
+            ignoreUnknownKeys = true
+            coerceInputValues = true
+            isLenient = true
+        }
+
+        private fun defaultHttpClient(): OkHttpClient =
+            OkHttpClient.Builder()
+                .connectTimeout(5, TimeUnit.SECONDS)
+                .readTimeout(7, TimeUnit.SECONDS)
+                .callTimeout(10, TimeUnit.SECONDS)
+                .build()
+
         private val DISALLOWED_NEWS_PATTERNS = listOf(
             Regex("\\bgmp\\b", RegexOption.IGNORE_CASE),
             Regex("\\bsmp\\b", RegexOption.IGNORE_CASE),

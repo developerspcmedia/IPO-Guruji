@@ -14,6 +14,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -88,8 +89,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import com.example.ads.AdBannerSlot
+import com.example.ads.BannerAdPlacement
+import com.example.ads.ConsentManager
+import com.example.ads.NativeAdPlacement
+import com.example.ads.NativeAdSlot
 import com.example.data.model.IpoNewsArticle
+import com.example.data.model.isOfficialIpoGuruji
 import com.example.data.preferences.NewsReaderFontScale
 import com.example.ui.components.NewsPublisherMiniBadge
 import com.example.ui.components.glassBorderStroke
@@ -126,16 +134,22 @@ fun NewsArticleReaderScreen(
     onOpenIpoDetail: (String) -> Unit,
     modifier: Modifier = Modifier,
     enableWebView: Boolean = true,
+    onAdImpression: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val glass = LocalGlassStyle.current
     val marketColors = LocalMarketColors.current
+    val canRequestAds by ConsentManager.canRequestAds.collectAsStateWithLifecycle()
 
+    val isOfficialArticle = remember(article.id, article.source, article.articleUrl) {
+        article.isOfficialIpoGuruji
+    }
     val initialUrl = remember(article.articleUrl) {
         val trimmed = article.articleUrl.trim()
         if (isAllowedWebScheme(trimmed)) trimmed else ""
     }
-    val hasWebUrl = initialUrl.isNotBlank() && enableWebView
+    // Policy compliance: never render ipoguruji.org inside an embedded raw WebView
+    val hasWebUrl = initialUrl.isNotBlank() && enableWebView && !isOfficialArticle
 
     var viewMode by remember(article.id, hasWebUrl) {
         mutableStateOf(if (hasWebUrl) ReaderViewMode.WEB else ReaderViewMode.READER)
@@ -240,8 +254,7 @@ fun NewsArticleReaderScreen(
 
     val openInExternalBrowser: () -> Unit = {
         if (effectiveShareUrl.isNotBlank() && isAllowedWebScheme(effectiveShareUrl)) {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(effectiveShareUrl))
-            runCatching { context.startActivity(intent) }
+            openInChromeCustomTab(context = context, url = effectiveShareUrl)
         }
     }
 
@@ -619,7 +632,10 @@ fun NewsArticleReaderScreen(
                             article = article,
                             content = content,
                             fontScale = fontScale,
+                            isOfficialArticle = isOfficialArticle,
                             hasWebPage = hasWebUrl,
+                            canRequestAds = canRequestAds,
+                            onAdImpression = onAdImpression,
                             onSwitchToWeb = { switchToMode(ReaderViewMode.WEB) },
                             onOpenInBrowser = openInExternalBrowser,
                             onReload = reloadArticle,
@@ -771,7 +787,10 @@ private fun ReaderArticleView(
     article: IpoNewsArticle,
     content: ReaderArticleContent,
     fontScale: NewsReaderFontScale,
+    isOfficialArticle: Boolean,
     hasWebPage: Boolean,
+    canRequestAds: Boolean,
+    onAdImpression: () -> Unit,
     onSwitchToWeb: () -> Unit,
     onOpenInBrowser: () -> Unit,
     onReload: () -> Unit,
@@ -802,6 +821,23 @@ private fun ReaderArticleView(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (isOfficialArticle) {
+                    Surface(
+                        shape = RoundedCornerShape(99.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                    ) {
+                        Text(
+                            text = "IPO GURUJI DESK",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = InterSans,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.5.sp,
+                            ),
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
                 Surface(
                     shape = RoundedCornerShape(99.dp),
                     color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
@@ -941,51 +977,96 @@ private fun ReaderArticleView(
                         MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f)
                     },
                 )
+                if (canRequestAds && idx == 1 && content.paragraphs.size >= 3) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    NativeAdSlot(
+                        placement = NativeAdPlacement.PRIMARY,
+                        onAdImpression = onAdImpression,
+                        slotTag = "news_reader_native_ad",
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
+            }
+
+            if (canRequestAds && content.paragraphs.size < 3) {
+                NativeAdSlot(
+                    placement = NativeAdPlacement.PRIMARY,
+                    onAdImpression = onAdImpression,
+                    slotTag = "news_reader_native_ad",
+                )
+            }
+
+            if (canRequestAds) {
+                AdBannerSlot(
+                    placement = BannerAdPlacement.SECONDARY,
+                    onAdImpression = onAdImpression,
+                    topPaddingWhenLoadedDp = 6,
+                    roundedCardStyle = true,
+                    slotTag = "news_reader_banner_ad",
+                    containerTag = "news_reader_banner_ad_container",
+                )
             }
 
             Spacer(modifier = Modifier.height(6.dp))
             HorizontalDivider(color = glass.hairline, thickness = 0.6.dp)
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (hasWebPage) {
-                    OutlinedButton(
-                        onClick = onSwitchToWeb,
-                        modifier = Modifier
-                            .weight(1f)
-                            .minimumInteractiveComponentSize(),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Language,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Original", maxLines = 1)
-                    }
+            if (isOfficialArticle && article.articleUrl.isNotBlank()) {
+                Button(
+                    onClick = onOpenInBrowser,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("news_open_source_button"),
+                ) {
+                    Text(
+                        text = "Read Full Guide on ipoguruji.org ↗",
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                if (article.articleUrl.isNotBlank()) {
-                    OutlinedButton(
-                        onClick = onOpenInBrowser,
-                        modifier = Modifier
-                            .weight(1f)
-                            .minimumInteractiveComponentSize()
-                            .testTag("news_open_source_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Browser", maxLines = 1)
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (hasWebPage) {
+                        OutlinedButton(
+                            onClick = onSwitchToWeb,
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize(),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Language,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Original", maxLines = 1)
+                        }
                     }
-                }
-                if (!hasWebPage && article.articleUrl.isBlank()) {
-                    TextButton(onClick = onReload) {
-                        Text("Refresh")
+                    if (article.articleUrl.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = onOpenInBrowser,
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("news_open_source_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Browser", maxLines = 1)
+                        }
+                    }
+                    if (!hasWebPage && article.articleUrl.isBlank()) {
+                        TextButton(onClick = onReload) {
+                            Text("Refresh")
+                        }
                     }
                 }
             }
@@ -1098,6 +1179,21 @@ internal fun extractCleanDomain(rawUrl: String, fallbackSource: String): String 
     return fallbackSource
 }
 
+internal fun openInChromeCustomTab(context: Context, url: String) {
+    if (!isAllowedWebScheme(url)) return
+    val uri = Uri.parse(url)
+    runCatching {
+        CustomTabsIntent.Builder()
+            .setShowTitle(true)
+            .build()
+            .launchUrl(context, uri)
+    }.onFailure {
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+        }
+    }
+}
+
 internal fun buildFallbackReaderContent(article: IpoNewsArticle): ReaderArticleContent {
     val body = article.fullBody
         .map { it.trim() }
@@ -1109,7 +1205,7 @@ internal fun buildFallbackReaderContent(article: IpoNewsArticle): ReaderArticleC
         title = article.title,
         imageUrl = article.imageUrl,
         paragraphs = body,
-        isFallbackSummary = true,
+        isFallbackSummary = !article.isOfficialIpoGuruji,
     )
 }
 

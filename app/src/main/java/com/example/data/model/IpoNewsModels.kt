@@ -30,6 +30,11 @@ data class IpoNewsArticle(
     val sourceLogoUrl: String = "",
 )
 
+val IpoNewsArticle.isOfficialIpoGuruji: Boolean
+    get() = source.equals("IPO Guruji", ignoreCase = true) ||
+        articleUrl.contains("ipoguruji.org", ignoreCase = true) ||
+        id.startsWith("wp-")
+
 object NewsSourceLogoResolver {
     private val KNOWN_PUBLISHER_DOMAINS: List<Pair<String, String>> = listOf(
         "economic times" to "economictimes.indiatimes.com",
@@ -176,6 +181,61 @@ object IpoNewsOrdering {
     ): List<IpoNewsArticle> {
         if (articles.size <= 1) return articles
         return articles.sortedByDescending { effectiveEpochMs(it, nowEpochMs) }
+    }
+
+    fun sortOfficialFirst(
+        articles: List<IpoNewsArticle>,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): List<IpoNewsArticle> {
+        if (articles.size <= 1) return articles
+        return articles.sortedWith(
+            compareByDescending<IpoNewsArticle> { it.isOfficialIpoGuruji }
+                .thenByDescending { it.isOfficialIpoGuruji && it.isFeatured }
+                .thenByDescending { effectiveEpochMs(it, nowEpochMs) },
+        )
+    }
+
+    /**
+     * Interleaves official IPO Guruji articles with external news feed articles using a natural
+     * editorial cadence (2 official -> 1 external -> 3 official -> 2 external, repeating) so the
+     * All News feed leads with original analysis while keeping fresh market headlines visible early.
+     */
+    fun interleaveOfficialAndExternal(
+        articles: List<IpoNewsArticle>,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): List<IpoNewsArticle> {
+        if (articles.size <= 1) return articles
+        val (officialRaw, externalRaw) = articles.partition { it.isOfficialIpoGuruji }
+        if (officialRaw.isEmpty()) return sortNewestFirst(externalRaw, nowEpochMs)
+        if (externalRaw.isEmpty()) {
+            return officialRaw.sortedWith(
+                compareByDescending<IpoNewsArticle> { it.isFeatured }
+                    .thenByDescending { effectiveEpochMs(it, nowEpochMs) },
+            )
+        }
+
+        val officialQueue = ArrayDeque(
+            officialRaw.sortedWith(
+                compareByDescending<IpoNewsArticle> { it.isFeatured }
+                    .thenByDescending { effectiveEpochMs(it, nowEpochMs) },
+            ),
+        )
+        val externalQueue = ArrayDeque(sortNewestFirst(externalRaw, nowEpochMs))
+
+        val pattern = listOf(2 to 1, 3 to 2)
+        val result = ArrayList<IpoNewsArticle>(articles.size)
+        var step = 0
+        while (officialQueue.isNotEmpty() || externalQueue.isNotEmpty()) {
+            val (officialCount, externalCount) = pattern[step % pattern.size]
+            repeat(officialCount) {
+                if (officialQueue.isNotEmpty()) result.add(officialQueue.removeFirst())
+            }
+            repeat(externalCount) {
+                if (externalQueue.isNotEmpty()) result.add(externalQueue.removeFirst())
+            }
+            step++
+        }
+        return result
     }
 }
 

@@ -51,6 +51,7 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -380,6 +381,10 @@ fun AppNavigationDrawerSheet(
                     .padding(top = 6.dp, bottom = 10.dp)
                     .testTag("drawer_fixed_footer"),
             ) {
+                DrawerVisitWebsiteButton(
+                    onClick = { openExternalUrl(context, OFFICIAL_WEBSITE_URL) },
+                )
+                Spacer(modifier = Modifier.height(8.dp))
                 DrawerSocialRow(
                     onSocialClick = { socialLink ->
                         openDrawerSocialLink(context = context, link = socialLink)
@@ -421,6 +426,58 @@ internal enum class DrawerSocialLink(
 }
 
 private const val PLAY_STORE_PACKAGE_NAME = "com.android.vending"
+private const val OFFICIAL_WEBSITE_URL = "https://ipoguruji.org/"
+
+@Composable
+private fun DrawerVisitWebsiteButton(
+    onClick: () -> Unit,
+) {
+    val marketColors = LocalMarketColors.current
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(0.8.dp, marketColors.border.copy(alpha = 0.85f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp)
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .testTag("drawer_visit_website_button"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Public,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "Visit Website",
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                contentDescription = null,
+                tint = marketColors.mutedText,
+                modifier = Modifier.size(15.dp),
+            )
+        }
+    }
+}
 
 internal fun openDrawerSocialLink(
     context: Context,
@@ -460,7 +517,7 @@ private fun DrawerSocialRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(horizontal = 10.dp, vertical = 5.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -511,15 +568,15 @@ private fun DrawerSocialIconButton(
     ) {
         Box(
             modifier = Modifier
-                .size(44.dp)
+                .size(36.dp)
                 .clip(CircleShape)
-                .border(width = 2.dp, color = ringColor, shape = CircleShape)
-                .padding(3.dp)
+                .border(width = 1.5.dp, color = ringColor, shape = CircleShape)
+                .padding(2.5.dp)
                 .clip(CircleShape)
                 .background(badgeBrush),
             contentAlignment = Alignment.Center,
         ) {
-            Canvas(modifier = Modifier.size(22.dp)) {
+            Canvas(modifier = Modifier.size(18.dp)) {
                 when (link) {
                     DrawerSocialLink.FACEBOOK -> drawFacebookGlyph()
                     DrawerSocialLink.INSTAGRAM -> drawInstagramGlyph()

@@ -60,7 +60,7 @@ class AppContainer(context: Context) {
     }
 
     val newsRepository: IpoNewsRepository by lazy {
-        IpoNewsRepository()
+        IpoNewsRepository(context = appContext)
     }
 
     val marketWrapRepository: MarketWrapRepository by lazy {

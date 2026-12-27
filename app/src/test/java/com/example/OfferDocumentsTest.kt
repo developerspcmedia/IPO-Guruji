@@ -1,5 +1,7 @@
 package com.example
 
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -118,10 +120,10 @@ class OfferDocumentsTest {
             .performScrollToNode(hasTestTag("offer_documents_card"))
         composeRule.onNodeWithTag("offer_documents_card").assertIsDisplayed()
 
-        // RHP has safe URL -> shows Open button
-        composeRule.onNodeWithTag("doc_open_rhp").assertIsDisplayed()
-        // DRHP has unsafe URL -> shows Not found yet text instead of button
-        composeRule.onNodeWithText("Not found yet").assertIsDisplayed()
+        // RHP has safe URL -> clickable link pill
+        composeRule.onNodeWithTag("doc_open_rhp").assertIsDisplayed().assertHasClickAction()
+        // DRHP has unsafe URL -> muted non-clickable pill
+        composeRule.onNodeWithTag("doc_open_drhp").assertIsDisplayed().assertHasNoClickAction()
 
         // Mainboard fallback button
         composeRule.onNodeWithText("Search on SEBI").assertIsDisplayed()

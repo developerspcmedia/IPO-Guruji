@@ -131,14 +131,21 @@ class IpoBoardViewModel(
     private val isSearchActive = MutableStateFlow(false)
     private val isRefreshing = MutableStateFlow(false)
     private val isRefreshingCatalog = MutableStateFlow(false)
-    private val newsArticles = MutableStateFlow(IpoNewsCatalog.getLatestNews())
+    private val newsArticles = MutableStateFlow(
+        newsRepository.getCachedMergedArticles().ifEmpty { IpoNewsCatalog.getLatestNews() },
+    )
     private val lastSyncedLabel = MutableStateFlow("Syncing...")
     private val dataUpdatedAtMs = MutableStateFlow(0L)
     private val isDataDelayed = MutableStateFlow(false)
     private val liveSourcesLabel = MutableStateFlow("Firestore Cloud • NSE • BSE • Chittorgarh • IPOWatch")
     private val syncStatusMessage = MutableStateFlow<String?>(null)
     private val subscriptionSourcesStatusLine = MutableStateFlow<String?>(null)
-    private val liveNewsSourcesLabel = MutableStateFlow("ET IPO • LiveMint • Google News")
+    private val liveNewsSourcesLabel = MutableStateFlow(
+        newsRepository.getCachedSourcesSummary()
+            .takeIf { it.isNotEmpty() }
+            ?.joinToString(" • ")
+            ?: "IPO Guruji • ET IPO • LiveMint • Google News",
+    )
     private var lastSyncEpochMs: Long = 0L
     private var lastSuccessfulSyncLabel: String? = null
     private var isBoardVisible: Boolean = false
@@ -536,7 +543,10 @@ class IpoBoardViewModel(
                 val (syncSummary, newsResult) = coroutineScope {
                     val catalogDeferred = async { ipoRepository.syncLiveCatalog(forceManual = isManual) }
                     val newsDeferred = async {
-                        newsRepository.fetchLatestNews(IpoSeedData.createInitialCatalog())
+                        newsRepository.fetchLatestNews(
+                            catalog = IpoSeedData.createInitialCatalog(),
+                            forceRefresh = isManual,
+                        )
                     }
                     catalogDeferred.await() to newsDeferred.await()
                 }

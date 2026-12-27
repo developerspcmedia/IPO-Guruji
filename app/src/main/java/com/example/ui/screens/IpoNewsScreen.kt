@@ -85,6 +85,7 @@ import com.example.data.model.IpoNewsArticle
 import com.example.data.model.IpoNewsCatalog
 import com.example.data.model.IpoNewsOrdering
 import com.example.data.model.NewsCategory
+import com.example.data.model.isOfficialIpoGuruji
 import com.example.data.preferences.NewsNotificationPreferencesSnapshot
 import com.example.ui.components.GlassCircleIconButton
 import com.example.ui.components.NewsCompactThumbnail
@@ -129,6 +130,7 @@ fun IpoNewsScreen(
     val marketColors = LocalMarketColors.current
     val canRequestAds by ConsentManager.canRequestAds.collectAsStateWithLifecycle()
     var selectedCategory by remember { mutableStateOf(NewsCategory.ALL) }
+    var deskOnlySelected by remember { mutableStateOf(false) }
     var activeArticle by remember { mutableStateOf<IpoNewsArticle?>(null) }
     var inlineFontScale by remember { mutableStateOf(com.example.data.preferences.NewsReaderFontScale.MEDIUM) }
     var showNewsAlertsSheet by remember { mutableStateOf(false) }
@@ -152,13 +154,21 @@ fun IpoNewsScreen(
         }
     }
 
-    val filteredArticles = remember(selectedCategory, articles) {
-        val matching = if (selectedCategory == NewsCategory.ALL) {
-            articles
-        } else {
-            articles.filter { it.category == selectedCategory }
+    val officialDeskCount = remember(articles) {
+        articles.count { it.isOfficialIpoGuruji }
+    }
+
+    val filteredArticles = remember(selectedCategory, deskOnlySelected, articles) {
+        val matching = when {
+            deskOnlySelected -> articles.filter { it.isOfficialIpoGuruji }
+            selectedCategory == NewsCategory.ALL -> articles
+            else -> articles.filter { it.category == selectedCategory }
         }
-        IpoNewsOrdering.sortNewestFirst(matching)
+        if (deskOnlySelected) {
+            IpoNewsOrdering.sortOfficialFirst(matching)
+        } else {
+            IpoNewsOrdering.interleaveOfficialAndExternal(matching)
+        }
     }
 
     val featuredArticle = filteredArticles.firstOrNull()
@@ -272,6 +282,7 @@ fun IpoNewsScreen(
                         IconButton(
                             onClick = {
                                 selectedCategory = NewsCategory.ALL
+                                deskOnlySelected = false
                                 onRefresh()
                             },
                             modifier = Modifier
@@ -287,6 +298,7 @@ fun IpoNewsScreen(
                         GlassCircleIconButton(
                             onClick = {
                                 selectedCategory = NewsCategory.ALL
+                                deskOnlySelected = false
                                 onRefresh()
                             },
                             icon = Icons.Rounded.Refresh,
@@ -320,10 +332,13 @@ fun IpoNewsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(NewsCategory.entries) { category ->
-                    val selected = selectedCategory == category
+                    val selected = !deskOnlySelected && selectedCategory == category
                     FilterChip(
                         selected = selected,
-                        onClick = { selectedCategory = category },
+                        onClick = {
+                            deskOnlySelected = false
+                            selectedCategory = category
+                        },
                         modifier = Modifier.testTag("news_filter_${category.name.lowercase()}"),
                         shape = RoundedCornerShape(99.dp),
                         label = {
@@ -345,6 +360,43 @@ fun IpoNewsScreen(
                             selectedBorderColor = MaterialTheme.colorScheme.onBackground,
                         ),
                     )
+                    if (category == NewsCategory.ALL) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        FilterChip(
+                            selected = deskOnlySelected,
+                            onClick = {
+                                deskOnlySelected = !deskOnlySelected
+                                if (deskOnlySelected) {
+                                    selectedCategory = NewsCategory.ALL
+                                }
+                            },
+                            modifier = Modifier.testTag("news_filter_ipo_guruji_desk"),
+                            shape = RoundedCornerShape(99.dp),
+                            label = {
+                                Text(
+                                    text = if (officialDeskCount > 0) {
+                                        "IPO Guruji Desk ($officialDeskCount)"
+                                    } else {
+                                        "IPO Guruji Desk"
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (deskOnlySelected) FontWeight.Bold else FontWeight.SemiBold,
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                                labelColor = MaterialTheme.colorScheme.primary,
+                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = deskOnlySelected,
+                                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                                selectedBorderColor = MaterialTheme.colorScheme.primary,
+                            ),
+                        )
+                    }
                 }
             }
 
@@ -394,7 +446,11 @@ fun IpoNewsScreen(
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Text(
-                                        text = "No recent ${selectedCategory.label} headlines",
+                                        text = if (deskOnlySelected) {
+                                            "No IPO Guruji Desk guides cached yet"
+                                        } else {
+                                            "No recent ${selectedCategory.label} headlines"
+                                        },
                                         style = MaterialTheme.typography.titleMedium,
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
@@ -421,10 +477,10 @@ fun IpoNewsScreen(
                     if (listArticles.isNotEmpty()) {
                         item(key = "news_dispatch_header") {
                             EditorialSectionHeader(
-                                title = if (selectedCategory == NewsCategory.ALL) {
-                                    "THE DISPATCH"
-                                } else {
-                                    selectedCategory.label.uppercase(Locale.US)
+                                title = when {
+                                    deskOnlySelected -> "IPO GURUJI DESK"
+                                    selectedCategory == NewsCategory.ALL -> "THE DISPATCH"
+                                    else -> selectedCategory.label.uppercase(Locale.US)
                                 },
                                 countLabel = "${listArticles.size} STORIES",
                             )
@@ -491,6 +547,7 @@ fun IpoNewsScreen(
                 onOpenIpoDetail(targetId)
             },
             enableWebView = false,
+            onAdImpression = onAdImpression,
         )
     }
 
@@ -956,7 +1013,7 @@ private fun FeaturedNewsCard(
                                 .padding(horizontal = 10.dp, vertical = 4.dp),
                         ) {
                             Text(
-                                text = "COVER STORY",
+                                text = if (article.isOfficialIpoGuruji) "IPO GURUJI DESK" else "COVER STORY",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.9.sp,
@@ -1085,7 +1142,11 @@ private fun MagazineSpotlightCard(
             containerColor = glass.cardFill,
             contentColor = MaterialTheme.colorScheme.onSurface,
         ),
-        border = glassBorderStroke(glass = glass, width = 1.dp),
+        border = glassBorderStroke(
+            glass = glass,
+            width = 1.dp,
+            accentTint = if (article.isOfficialIpoGuruji) MaterialTheme.colorScheme.primary else null,
+        ),
         elevation = CardDefaults.cardElevation(
             defaultElevation = if (glass.isDark || glass.isGlass) 0.dp else 1.5.dp,
         ),
@@ -1106,20 +1167,24 @@ private fun MagazineSpotlightCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(99.dp))
-                            .background(Color.Black.copy(alpha = 0.65f))
-                            .padding(horizontal = 9.dp, vertical = 3.dp),
-                    ) {
-                        Text(
-                            text = "IN FOCUS",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.8.sp,
-                            ),
-                            color = Color.White,
-                        )
+                    if (article.isOfficialIpoGuruji) {
+                        OfficialDeskBadge()
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(Color.Black.copy(alpha = 0.65f))
+                                .padding(horizontal = 9.dp, vertical = 3.dp),
+                        ) {
+                            Text(
+                                text = "IN FOCUS",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.8.sp,
+                                ),
+                                color = Color.White,
+                            )
+                        }
                     }
                     NewsCategoryBadge(category = article.category)
                 }
@@ -1181,7 +1246,11 @@ private fun NewsArticleCard(
             containerColor = glass.cardFill,
             contentColor = MaterialTheme.colorScheme.onSurface,
         ),
-        border = glassBorderStroke(glass = glass, width = 1.dp),
+        border = glassBorderStroke(
+            glass = glass,
+            width = 1.dp,
+            accentTint = if (article.isOfficialIpoGuruji) MaterialTheme.colorScheme.primary else null,
+        ),
         elevation = CardDefaults.cardElevation(
             defaultElevation = if (glass.isDark || glass.isGlass) 0.dp else 1.5.dp,
         ),
@@ -1195,7 +1264,15 @@ private fun NewsArticleCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                NewsCategoryBadge(category = article.category)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (article.isOfficialIpoGuruji) {
+                        OfficialDeskBadge()
+                    }
+                    NewsCategoryBadge(category = article.category)
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1307,6 +1384,26 @@ private fun ArticleBylineFooter(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun OfficialDeskBadge() {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(99.dp))
+            .background(MaterialTheme.colorScheme.primary)
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .testTag("official_desk_badge"),
+    ) {
+        Text(
+            text = "IPO GURUJI",
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.5.sp,
+            ),
+            color = MaterialTheme.colorScheme.onPrimary,
+        )
     }
 }
 

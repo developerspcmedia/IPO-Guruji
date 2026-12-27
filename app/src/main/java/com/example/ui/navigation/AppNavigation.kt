@@ -1299,6 +1299,7 @@ fun AppNavigation(
                                             navController.popBackStack()
                                             openIpoDetail(ipoId)
                                         },
+                                        onAdImpression = { boardViewModel.recordAdImpression() },
                                     )
                                 } else {
                                     LaunchedEffect(route.articleId) {

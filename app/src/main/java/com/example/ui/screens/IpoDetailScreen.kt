@@ -3,11 +3,14 @@ package com.example.ui.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -1188,6 +1191,7 @@ private fun hasAnySafeOfferDocumentUrl(ipo: IpoEntity): Boolean =
         isSafeDocumentUrl(ipo.prospectusUrl) ||
         isSafeHttpsUrl(ipo.anchorPdfUrl)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OfferDocumentsCard(
     ipo: IpoEntity,
@@ -1196,7 +1200,7 @@ private fun OfferDocumentsCard(
     val glass = LocalGlassStyle.current
     val isSme = ipo.boardType == BoardType.SME
 
-    val rows = remember(ipo.rhpUrl, ipo.drhpUrl, ipo.prospectusUrl, ipo.anchorPdfUrl) {
+    val items = remember(ipo.rhpUrl, ipo.drhpUrl, ipo.prospectusUrl, ipo.anchorPdfUrl) {
         mutableListOf<Triple<String, String, Boolean>>().apply {
             add(Triple("RHP", ipo.rhpUrl, false))
             add(Triple("DRHP", ipo.drhpUrl, false))
@@ -1208,127 +1212,148 @@ private fun OfferDocumentsCard(
             }
         }
     }
-    val sourceLabel = ipo.documentsSource.ifBlank { "SEBI" }
 
-    SectionCard(
-        title = "Offer Documents",
-        modifier = Modifier.testTag("offer_documents_card"),
+    val fallbackText = if (isSme) "Open NSE IPO page" else "Search on SEBI"
+    val fallbackUrl = if (isSme) {
+        "https://www.nseindia.in/market-data/all-upcoming-issues-ipo"
+    } else {
+        "https://www.sebi.gov.in/filings/public-issues.html"
+    }
+    val fallbackSafe = isSafeDocumentUrl(fallbackUrl)
+
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = glass.cardFill,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = glassBorderStroke(glass = glass, width = 1.dp),
+        tonalElevation = 0.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("offer_documents_card"),
     ) {
-        rows.forEachIndexed { idx, (title, url, allowAnyHttps) ->
-            val safe = if (allowAnyHttps) {
-                isSafeHttpsUrl(url)
-            } else {
-                isSafeDocumentUrl(url)
-            }
-            val rowTag = when (title) {
-                "RHP" -> "doc_row_rhp"
-                "DRHP" -> "doc_row_drhp"
-                "Anchor List PDF" -> "doc_row_anchor_pdf"
-                else -> "doc_row_prospectus"
-            }
-            val actionTag = when (title) {
-                "RHP" -> "doc_open_rhp"
-                "DRHP" -> "doc_open_drhp"
-                "Anchor List PDF" -> "doc_open_anchor_pdf"
-                else -> "doc_open_prospectus"
-            }
-
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag(rowTag)
-                    .padding(vertical = 6.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(
+                Text(
+                    text = "Offer Documents",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 8.dp),
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(enabled = fallbackSafe) { onOpenUrl(fallbackUrl) }
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                        .testTag("doc_fallback_btn"),
                 ) {
                     Text(
-                        text = title,
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = fallbackText,
+                        style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = MaterialTheme.colorScheme.primary,
                     )
-                    Text(
-                        text = if (safe) sourceLabel else "Pending",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                if (safe) {
-                    TextButton(
-                        onClick = { onOpenUrl(url) },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag(actionTag),
-                    ) {
-                        Text(
-                            text = "Open",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                            contentDescription = "Open $title",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(14.dp),
-                        )
-                    }
-                } else {
-                    Text(
-                        text = "Not found yet",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.testTag(actionTag),
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = fallbackText,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(13.dp),
                     )
                 }
             }
 
-            if (idx < rows.lastIndex) {
-                HorizontalDivider(color = glass.hairline, thickness = 0.5.dp)
-            }
-        }
-
-        val fallbackText = if (isSme) "Open NSE IPO page" else "Search on SEBI"
-        val fallbackUrl = if (isSme) {
-            "https://www.nseindia.in/market-data/all-upcoming-issues-ipo"
-        } else {
-            "https://www.sebi.gov.in/filings/public-issues.html"
-        }
-        val fallbackSafe = com.example.data.model.isSafeDocumentUrl(fallbackUrl)
-
-        Spacer(modifier = Modifier.height(4.dp))
-        HorizontalDivider(color = glass.hairline, thickness = 0.5.dp)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Start,
-        ) {
-            TextButton(
-                onClick = { if (fallbackSafe) onOpenUrl(fallbackUrl) },
-                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 6.dp),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("doc_fallback_btn"),
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    text = fallbackText,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                    contentDescription = fallbackText,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(14.dp),
-                )
+                items.forEach { (title, url, allowAnyHttps) ->
+                    val safe = if (allowAnyHttps) {
+                        isSafeHttpsUrl(url)
+                    } else {
+                        isSafeDocumentUrl(url)
+                    }
+                    val rowTag = when (title) {
+                        "RHP" -> "doc_row_rhp"
+                        "DRHP" -> "doc_row_drhp"
+                        "Anchor List PDF" -> "doc_row_anchor_pdf"
+                        else -> "doc_row_prospectus"
+                    }
+                    val actionTag = when (title) {
+                        "RHP" -> "doc_open_rhp"
+                        "DRHP" -> "doc_open_drhp"
+                        "Anchor List PDF" -> "doc_open_anchor_pdf"
+                        else -> "doc_open_prospectus"
+                    }
+
+                    Box(modifier = Modifier.testTag(rowTag)) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (safe) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                            } else {
+                                glass.pillFill.copy(alpha = 0.45f)
+                            },
+                            border = BorderStroke(
+                                width = 0.8.dp,
+                                color = if (safe) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                                } else {
+                                    glass.hairline
+                                },
+                            ),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .then(
+                                    if (safe) {
+                                        Modifier.clickable { onOpenUrl(url) }
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .testTag(actionTag),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (safe) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (safe) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (safe) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                        contentDescription = "Open $title",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
