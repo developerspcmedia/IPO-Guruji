@@ -258,6 +258,7 @@ class LiveIpoCloudRepository(
             val qibSubX = asSafeDouble(item["qibSubX"]).coerceAtLeast(0.0)
             val bNiiSubX = asSafeDouble(item["bNiiSubX"]).coerceAtLeast(0.0)
             val sNiiSubX = asSafeDouble(item["sNiiSubX"]).coerceAtLeast(0.0)
+            val niiSubX = asSafeDouble(item["niiSubX"]).coerceAtLeast(0.0)
             val retailSubX = asSafeDouble(item["retailSubX"]).coerceAtLeast(0.0)
             val employeeSubX = asSafeDouble(item["employeeSubX"]).coerceAtLeast(0.0)
             val totalSubX = asSafeDouble(item["totalSubX"]).coerceAtLeast(0.0)
@@ -274,14 +275,20 @@ class LiveIpoCloudRepository(
             val itemSources = asStringList(item["sources"]).ifEmpty { fallbackSources }
             val formattedSources = formatCatalogSourceSummary(itemSources)
 
-            val shortCode = companyName
-                .replace(Regex("[^A-Za-z0-9]"), "")
+            val shortCode = asCleanString(item["shortCode"])
+                .ifBlank { asCleanString(item["nseSymbol"]) }
                 .uppercase(Locale.US)
-                .take(10)
-                .ifBlank { "IPO" }
+                .take(16)
+                .ifBlank {
+                    companyName
+                        .replace(Regex("[^A-Za-z0-9]"), "")
+                        .uppercase(Locale.US)
+                        .take(10)
+                        .ifBlank { "IPO" }
+                }
 
             val hasSub = totalSubX > 0.0 || qibSubX > 0.0 || bNiiSubX > 0.0 ||
-                sNiiSubX > 0.0 || retailSubX > 0.0 || employeeSubX > 0.0
+                sNiiSubX > 0.0 || niiSubX > 0.0 || retailSubX > 0.0 || employeeSubX > 0.0
 
             val subscriptionSourceLabel = if (hasSub) {
                 formatSubscriptionSourceLabel(
@@ -358,7 +365,31 @@ class LiveIpoCloudRepository(
                 strengths = strengths,
                 risks = risks,
                 financialYears = financialYears,
-                dailySubscriptions = parseDailySubscriptions(item["dailySubscriptions"]),
+                dailySubscriptions = run {
+                    val parsedDaily = parseDailySubscriptions(item["dailySubscriptions"])
+                    if (bNiiSubX == 0.0 && sNiiSubX == 0.0 && niiSubX > 0.0) {
+                        if (parsedDaily.isEmpty()) {
+                            listOf(
+                                DaySubscription(
+                                    dayLabel = "Current",
+                                    qibX = qibSubX,
+                                    niiX = niiSubX,
+                                    retailX = retailSubX,
+                                    totalX = totalSubX,
+                                ),
+                            )
+                        } else {
+                            val last = parsedDaily.last()
+                            if (last.niiX != niiSubX) {
+                                parsedDaily.dropLast(1) + last.copy(niiX = niiSubX)
+                            } else {
+                                parsedDaily
+                            }
+                        }
+                    } else {
+                        parsedDaily
+                    }
+                },
                 valuation = valuation,
                 isWatchlisted = false,
                 userLots = 1,
@@ -665,14 +696,14 @@ class LiveIpoCloudRepository(
             return if (parsed.isFinite()) parsed else 0.0
         }
 
-        private val NSE_WORD_REGEX = Regex("""\bNSE\b""", RegexOption.IGNORE_CASE)
+        private val GMP_TERM_REGEX = Regex("""\bgmp\b|grey\s+market|gray\s+market""", RegexOption.IGNORE_CASE)
 
         internal fun isDisallowedOverviewText(text: String): Boolean {
             val trimmed = text.trim()
             if (trimmed.isBlank()) return true
             if (trimmed.contains("tracked via", ignoreCase = true)) return true
             if (trimmed.contains("investorgain", ignoreCase = true)) return true
-            if (NSE_WORD_REGEX.containsMatchIn(trimmed)) return true
+            if (GMP_TERM_REGEX.containsMatchIn(trimmed)) return true
             return false
         }
 

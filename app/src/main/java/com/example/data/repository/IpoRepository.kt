@@ -7,8 +7,6 @@ import com.example.data.model.IpoOverrideMerger
 import com.example.data.model.IpoStatus
 import com.example.data.preferences.UserPreferencesRepository
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -158,11 +156,18 @@ class IpoRepository(
             return@withContext applyCloudBundleToDatabase(snapshot = null, nowMs = nowMs)
         }
 
-        val cloudSnapshot = coroutineScope {
-            val bundleDeferred = async { cloudRepo.fetchLiveBundleOnce() }
-            val overridesDeferred = async { adminOverrideRepository?.fetchPublishedCloudOverridesOnce() }
-            overridesDeferred.await()
-            bundleDeferred.await()
+        val previousBundleSuccessAtMs = lastBundleSuccessAtMs
+        val cloudSnapshot = cloudRepo.fetchLiveBundleOnce()
+
+        val overrideRepo = adminOverrideRepository
+        if (overrideRepo != null) {
+            val cachedOverrides = overrideRepo.getCachedOverridesSnapshot()
+            val bundleTimestampAdvanced = cloudSnapshot != null &&
+                cloudSnapshot.lastSuccessAtMs > 0L &&
+                cloudSnapshot.lastSuccessAtMs > previousBundleSuccessAtMs
+            if (cachedOverrides.isEmpty() || bundleTimestampAdvanced || forceManual) {
+                overrideRepo.fetchPublishedCloudOverridesOnce()
+            }
         }
 
         applyCloudBundleToDatabase(snapshot = cloudSnapshot, nowMs = nowMs)
@@ -248,8 +253,9 @@ class IpoRepository(
             incoming.copy(
                 isWatchlisted = saved?.isWatchlisted ?: incoming.isWatchlisted,
                 userLots = saved?.userLots ?: incoming.userLots,
-                dailySubscriptions = saved?.dailySubscriptions?.takeIf { it.isNotEmpty() }
-                    ?: incoming.dailySubscriptions,
+                dailySubscriptions = incoming.dailySubscriptions.ifEmpty {
+                    saved?.dailySubscriptions.orEmpty()
+                },
                 liveApplicationCounts = saved?.liveApplicationCounts?.takeIf { it.isNotEmpty() }
                     ?: incoming.liveApplicationCounts,
                 anchorInvestors = incoming.anchorInvestors.ifEmpty { saved?.anchorInvestors.orEmpty() },
@@ -387,7 +393,7 @@ class IpoRepository(
 
         val message = when {
             summary.skippedByRefreshGuard && summary.syncedAtTime.isNotBlank() -> summary.syncedAtTime
-            summary.skippedByRefreshGuard -> "Recently synced • Please wait a minute before refreshing again"
+            summary.skippedByRefreshGuard -> "Recently synced • Try again in a moment"
             hasCloudData && target != null -> summary.syncedAtTime.ifBlank { "Live data synced" }
             target != null && target.status == IpoStatus.UPCOMING ->
                 "Bidding opens on ${target.openDate} • Live updates start at 10:00 AM IST"
@@ -489,6 +495,6 @@ class IpoRepository(
 
     companion object {
         const val APP_OPEN_REFRESH_INTERVAL_MS = 10L * 60L * 1000L
-        const val MANUAL_REFRESH_INTERVAL_MS = 60L * 1000L
+        const val MANUAL_REFRESH_INTERVAL_MS = 15L * 1000L
     }
 }

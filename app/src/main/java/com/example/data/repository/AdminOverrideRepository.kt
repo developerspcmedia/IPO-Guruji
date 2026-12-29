@@ -33,6 +33,7 @@ class AdminOverrideRepository(
     private val db: FirebaseFirestore?,
     private val overrideDao: AdminOverrideDao,
     private val auth: FirebaseAuth? = runCatching { Firebase.auth }.getOrNull(),
+    private val fetchCloudOverride: (suspend () -> List<IpoOverrideDocument>)? = null,
 ) {
     // CRITICAL: Always resolve named database via R.string.firestore_database_id (never default)
     constructor(context: Context, overrideDao: AdminOverrideDao) : this(
@@ -105,6 +106,16 @@ class AdminOverrideRepository(
      * One-shot fetch of published overrides used during manual/background live sync.
      */
     suspend fun fetchPublishedCloudOverridesOnce(): List<IpoOverrideDocument> {
+        fetchCloudOverride?.let { overrideFn ->
+            return try {
+                val docs = overrideFn()
+                applyCloudSnapshotToCache(isFromCache = false, docs = docs)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                getCachedOverridesSnapshot()
+            }
+        }
         val firestore = db ?: return getCachedOverridesSnapshot()
         val path = COLLECTION_IPO_OVERRIDES
         return try {

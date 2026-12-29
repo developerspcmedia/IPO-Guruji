@@ -12,6 +12,7 @@ import com.example.data.model.IpoOverrideDocument
 import com.example.data.model.IpoOverrideMerger
 import com.example.data.model.IpoStatus
 import com.example.data.preferences.UserPreferencesRepository
+import com.example.data.repository.AdminOverrideRepository
 import com.example.data.repository.CatalogSyncSummary
 import com.example.data.repository.CloudIpoBundleSnapshot
 import com.example.data.repository.IpoRepository
@@ -247,7 +248,7 @@ class LiveIpoCloudSyncTest {
     }
 
     @Test
-    fun `10-minute app-open refresh guard and 1-minute manual throttle limit Firestore reads`() = runBlocking {
+    fun `10-minute app-open refresh guard and 15-second manual throttle limit Firestore reads`() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val db = Room.inMemoryDatabaseBuilder(context, IpoDatabase::class.java)
             .allowMainThreadQueries()
@@ -305,20 +306,173 @@ class LiveIpoCloudSyncTest {
             assertFalse(firstManual.skippedByRefreshGuard)
             assertEquals(3, fetchCount.get())
 
-            // Second manual refresh 30 seconds later MUST be throttled (1-minute manual limit)
-            nowMs += 30_000L
+            // Second manual refresh 10 seconds later MUST be throttled (15-second manual limit)
+            nowMs += 10_000L
             val throttledManual = repo.syncLiveCatalog(forceManual = true)
             assertTrue(throttledManual.skippedByRefreshGuard)
             assertEquals(3, fetchCount.get())
 
-            // Manual refresh after >1 minute succeeds
-            nowMs += 35_000L
+            // Manual refresh after >15 seconds succeeds
+            nowMs += 6_000L
             val allowedManual = repo.syncLiveCatalog(forceManual = true)
             assertFalse(allowedManual.skippedByRefreshGuard)
             assertEquals(4, fetchCount.get())
         } finally {
             db.close()
         }
+    }
+
+    @Test
+    fun `syncLiveCatalog skips ipo_overrides fetch when lastSuccessAtMs is unchanged and cache is populated`() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val db = Room.inMemoryDatabaseBuilder(context, IpoDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            var nowMs = 1_764_225_000_000L
+            var bundleTimestampMs = 1_764_224_000_000L
+            val bundleFetches = AtomicInteger(0)
+            val overrideFetches = AtomicInteger(0)
+
+            val sampleEntity = IpoSeedData.createInitialCatalog().first().copy(
+                id = "beta-cloud-mainboard",
+                companyName = "Beta Cloud Tech Ltd",
+                boardType = BoardType.MAINBOARD,
+            )
+            val sampleOverride = IpoOverrideDocument(
+                id = sampleEntity.id,
+                targetIpoId = sampleEntity.id,
+                companyName = sampleEntity.companyName,
+                priceHigh = 320,
+                published = true,
+            )
+
+            val fakeCloudRepo = LiveIpoCloudRepository(
+                db = null,
+                clockMs = { nowMs },
+                fetchOverride = {
+                    bundleFetches.incrementAndGet()
+                    CloudIpoBundleSnapshot(
+                        ipos = listOf(sampleEntity),
+                        lastSuccessAtMs = bundleTimestampMs,
+                        sourcesOk = listOf("chittorgarh"),
+                        sourcesFailed = emptyList(),
+                        isFromCache = false,
+                        documentExists = true,
+                    )
+                },
+            )
+            val fakeOverrideRepo = AdminOverrideRepository(
+                db = null,
+                overrideDao = db.adminOverrideDao(),
+                fetchCloudOverride = {
+                    overrideFetches.incrementAndGet()
+                    listOf(sampleOverride)
+                },
+            )
+            val repo = IpoRepository(
+                ipoDao = db.ipoDao(),
+                adminOverrideRepository = fakeOverrideRepo,
+                liveIpoCloudRepository = fakeCloudRepo,
+                clockMs = { nowMs },
+            )
+
+            // 1. Initial sync with empty override cache fetches both bundle and overrides
+            repo.syncLiveCatalog(forceManual = false)
+            assertEquals(1, bundleFetches.get())
+            assertEquals(1, overrideFetches.get())
+
+            // 2. After 11 minutes, unchanged bundle timestamp + populated cache skips ipo_overrides fetch
+            nowMs += 11L * 60L * 1000L
+            repo.syncLiveCatalog(forceManual = false)
+            assertEquals(2, bundleFetches.get())
+            assertEquals(1, overrideFetches.get())
+
+            // 3. When WordPress pushes a newer lastSuccessAtMs, ipo_overrides is fetched again
+            nowMs += 11L * 60L * 1000L
+            bundleTimestampMs += 60_000L
+            repo.syncLiveCatalog(forceManual = false)
+            assertEquals(3, bundleFetches.get())
+            assertEquals(2, overrideFetches.get())
+
+            // 4. Manual pull-to-refresh always refreshes ipo_overrides even if bundle timestamp is unchanged
+            nowMs += 20_000L
+            repo.syncLiveCatalog(forceManual = true)
+            assertEquals(4, bundleFetches.get())
+            assertEquals(3, overrideFetches.get())
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `parseBundleItem parses rich fallback fields, SME niiSubX, and allows NSE in RHP overview while blocking GMP`() {
+        val smeItem = LiveIpoCloudRepository.parseBundleItem(
+            item = mapOf(
+                "id" to "apex-sme-ipo",
+                "companyName" to "Apex Precision SME Ltd",
+                "nseSymbol" to "APEXPRE",
+                "boardType" to "SME",
+                "exchange" to "NSE Emerge",
+                "sector" to "Precision Engineering",
+                "status" to "LIVE",
+                "qibSubX" to 4.2,
+                "bNiiSubX" to 0.0,
+                "sNiiSubX" to 0.0,
+                "niiSubX" to 18.75,
+                "retailSubX" to 9.5,
+                "totalSubX" to 11.4,
+                "leadManagers" to listOf("Hem Securities Ltd"),
+                "strengths" to listOf("Strong order book"),
+                "risks" to listOf("Client concentration"),
+                "valuation" to mapOf(
+                    "eps" to 8.5,
+                    "peRatio" to 14.2,
+                    "ronwPercent" to 21.0,
+                    "roePercent" to 19.5,
+                    "debtToEquity" to 0.35,
+                    "navPerShare" to 42.0,
+                    "priceToBook" to 2.9,
+                    "marketCapCr" to 185.0,
+                ),
+                "financialYears" to listOf(
+                    mapOf(
+                        "fiscalYear" to "FY25",
+                        "assetsCr" to 90.0,
+                        "revenueCr" to 120.5,
+                        "ebitdaCr" to 24.0,
+                        "patCr" to 14.2,
+                        "netWorthCr" to 55.0,
+                        "totalDebtCr" to 18.0,
+                    ),
+                ),
+                "businessOverview" to "Apex Precision manufactures CNC components and seeks listing on NSE and BSE.",
+                "objectsOfIssue" to listOf(
+                    "Listing on NSE and BSE to enhance corporate visibility",
+                    "Expected grey market premium tracking",
+                ),
+            ),
+        )!!
+
+        assertEquals("APEXPRE", smeItem.shortCode)
+        assertEquals("NSE Emerge", smeItem.exchange)
+        assertEquals("Precision Engineering", smeItem.sector)
+        assertEquals(18.75, smeItem.niiCombinedSubX, 0.001)
+        assertTrue(smeItem.hasSubscriptionData)
+        assertEquals(listOf("Hem Securities Ltd"), smeItem.leadManagers)
+        assertEquals(listOf("Strong order book"), smeItem.strengths)
+        assertEquals(listOf("Client concentration"), smeItem.risks)
+        assertEquals(8.5, smeItem.valuation.eps, 0.001)
+        assertEquals(185.0, smeItem.valuation.marketCapCr, 0.001)
+        assertEquals(1, smeItem.financialYears.size)
+        assertEquals("FY25", smeItem.financialYears[0].fiscalYear)
+        assertEquals(120.5, smeItem.financialYears[0].revenueCr, 0.001)
+        assertTrue(smeItem.overview.contains("listing on NSE and BSE"))
+        assertEquals(listOf("Listing on NSE and BSE to enhance corporate visibility"), smeItem.objectsOfIssue)
+        assertEquals("Chittorgarh", LiveIpoCloudRepository.formatSourceDisplayName("chittorgarh"))
+        assertTrue(LiveIpoCloudRepository.isDisallowedOverviewText("GMP is running high today"))
+        assertTrue(LiveIpoCloudRepository.isDisallowedOverviewText("Tracked via InvestorGain"))
+        assertFalse(LiveIpoCloudRepository.isDisallowedOverviewText("Company plans listing on NSE and BSE."))
     }
 
     @Test

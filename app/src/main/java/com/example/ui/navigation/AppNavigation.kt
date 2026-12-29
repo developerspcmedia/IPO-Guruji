@@ -315,18 +315,8 @@ fun AppNavigation(
         }
     }
 
-    // Keep published admin overrides synced in real time across all devices
-    LaunchedEffect(resolvedAdminOverrideRepository) {
-        resolvedAdminOverrideRepository.observePublishedCloudOverrides()
-            .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                // Offline/permission failures are logged inside AdminOverrideRepository
-            }
-            .collect { }
-    }
+    // Published overrides are fetched conditionally during IpoRepository.syncLiveCatalog()
+    // and observed in real time only inside AdminDashboardViewModel for authorized admin sessions.
 
     fun triggerGoogleSignIn(openProfileOnSuccess: Boolean = false) {
         val cm = credentialManager ?: run {
