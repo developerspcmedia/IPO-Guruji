@@ -137,7 +137,7 @@ internal fun IpoAiInsightCard(
                         Text(
                             text = "AI IPO Analyst",
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.ExtraBold,
+                            fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(

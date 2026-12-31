@@ -78,7 +78,7 @@ fun AddEditProfileDialog(
                 Text(
                     text = if (existingProfile == null) "Add Private User Profile" else "Edit Private Profile",
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontWeight = FontWeight.SemiBold,
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -239,7 +239,7 @@ fun TrackIpoAllotmentDialog(
             Text(
                 text = "Track IPO Allotment Alert",
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.ExtraBold,
+                fontWeight = FontWeight.SemiBold,
             )
         },
         text = {
@@ -473,7 +473,7 @@ fun ConfirmAllotmentResultDialog(
             Text(
                 text = "Update Allotment Status",
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.ExtraBold,
+                fontWeight = FontWeight.SemiBold,
             )
         },
         text = {
@@ -559,7 +559,7 @@ fun WipePrivateDataDialog(
             Text(
                 text = "Delete All Private Data?",
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.ExtraBold,
+                fontWeight = FontWeight.SemiBold,
             )
         },
         text = {

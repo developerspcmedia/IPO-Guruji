@@ -55,10 +55,10 @@ val AppTypography = Typography(
     ),
     headlineSmall = TextStyle(
         fontFamily = PlusJakartaSans,
-        fontWeight = FontWeight.ExtraBold,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 18.sp,
         lineHeight = 25.sp,
-        letterSpacing = (-0.25).sp,
+        letterSpacing = (-0.2).sp,
     ),
     titleLarge = TextStyle(
         fontFamily = PlusJakartaSans,
@@ -69,17 +69,17 @@ val AppTypography = Typography(
     ),
     titleMedium = TextStyle(
         fontFamily = PlusJakartaSans,
-        fontWeight = FontWeight.ExtraBold,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 15.5.sp,
         lineHeight = 22.sp,
-        letterSpacing = (-0.15).sp,
+        letterSpacing = (-0.1).sp,
     ),
     titleSmall = TextStyle(
         fontFamily = PlusJakartaSans,
-        fontWeight = FontWeight.ExtraBold,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 13.5.sp,
         lineHeight = 19.sp,
-        letterSpacing = (-0.1).sp,
+        letterSpacing = (-0.05).sp,
     ),
     bodyLarge = TextStyle(
         fontFamily = InterSans,
@@ -104,23 +104,23 @@ val AppTypography = Typography(
     ),
     labelLarge = TextStyle(
         fontFamily = InterSans,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Medium,
         fontSize = 13.5.sp,
         lineHeight = 19.sp,
         letterSpacing = 0.05.sp,
     ),
     labelMedium = TextStyle(
         fontFamily = InterSans,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Medium,
         fontSize = 11.5.sp,
         lineHeight = 15.sp,
-        letterSpacing = 0.25.sp,
+        letterSpacing = 0.2.sp,
     ),
     labelSmall = TextStyle(
         fontFamily = InterSans,
         fontWeight = FontWeight.Medium,
         fontSize = 10.5.sp,
         lineHeight = 14.sp,
-        letterSpacing = 0.25.sp,
+        letterSpacing = 0.2.sp,
     ),
 )

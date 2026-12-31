@@ -701,14 +701,14 @@ private fun UsPulseStatTile(
             text = count.toString(),
             style = MonoNumericStyle.copy(
                 fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.Medium,
             ),
             color = accentColor,
         )
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             ),
             color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -807,7 +807,7 @@ private fun UsStatusSegmentedBar(
                     Text(
                         text = status.label,
                         style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                        fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Medium,
                         color = if (isSel) {
                             MaterialTheme.colorScheme.onPrimary
                         } else {
@@ -844,7 +844,7 @@ private fun UsMacroPulseStrip(
         ) {
             Text(
                 text = "US Market Pulse",
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onBackground,
             )
             Text(
@@ -883,7 +883,7 @@ private fun UsMacroPulseStrip(
                 ) {
                     Text(
                         text = item.name.ifBlank { item.ticker },
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -897,7 +897,7 @@ private fun UsMacroPulseStrip(
                             text = formatMarketNumber(item.close, unit = item.unit),
                             style = MonoNumericStyle.copy(
                                 fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.SemiBold,
                             ),
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
@@ -1016,7 +1016,7 @@ private fun UsIpoCard(
                             text = ipo.status.badgeLabel.uppercase(),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.Medium,
                             ),
                             color = statusColor,
                         )
@@ -1156,7 +1156,7 @@ private fun UsMetricColumn(
             text = value,
             style = MonoNumericStyle.copy(
                 fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.Medium,
             ),
             color = valueColor,
             maxLines = 1,

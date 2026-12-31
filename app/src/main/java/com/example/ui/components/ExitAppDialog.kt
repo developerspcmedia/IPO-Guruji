@@ -92,7 +92,7 @@ fun ExitAppDialog(
                 Text(
                     text = "Exit IPO Guruji?",
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
                 )

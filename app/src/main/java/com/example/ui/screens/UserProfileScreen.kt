@@ -357,7 +357,7 @@ fun UserProfileScreen(
                                     Text(
                                         text = "No bookmarked IPOs yet",
                                         style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.ExtraBold,
+                                        fontWeight = FontWeight.SemiBold,
                                     )
                                     Text(
                                         text = "Tap the bookmark icon on any IPO card to track its dates, price band, and subscription here.",
@@ -634,7 +634,7 @@ private fun ProfileIdentityHeaderCard(
                                 "Guest Investor"
                             },
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.ExtraBold,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
@@ -914,7 +914,7 @@ private fun ProfileSectionCard(
                     text = title,
                     style = MaterialTheme.typography.titleSmall.copy(
                         fontSize = 14.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
+                        fontWeight = FontWeight.SemiBold,
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
                 )

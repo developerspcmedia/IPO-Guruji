@@ -462,7 +462,7 @@ private fun TodaySegmentedJumpBar(
                             text = label,
                             style = MaterialTheme.typography.labelLarge.copy(
                                 fontSize = 12.5.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                             ),
                             color = if (isSelected) {
                                 MaterialTheme.colorScheme.onSurface
@@ -499,7 +499,7 @@ private fun EventsTodaySectionHeader(
         Text(
             text = title,
             style = MaterialTheme.typography.titleSmall.copy(
-                fontWeight = FontWeight.ExtraBold,
+                fontWeight = FontWeight.SemiBold,
                 fontSize = 14.5.sp,
             ),
             color = eventsColors.primaryText,

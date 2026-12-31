@@ -1114,7 +1114,7 @@ private fun ReaderErrorState(
                     text = "Page unavailable",
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontFamily = InterSans,
-                        fontWeight = FontWeight.ExtraBold,
+                        fontWeight = FontWeight.SemiBold,
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
                 )

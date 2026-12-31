@@ -135,7 +135,7 @@ internal fun AnchorInvestorsCard(
             Text(
                 text = stringResource(R.string.anchor_investors_title),
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.ExtraBold,
+                fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.testTag("anchor_investors_title"),
             )

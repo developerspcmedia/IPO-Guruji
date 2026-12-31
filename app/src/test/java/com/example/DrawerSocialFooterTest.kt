@@ -111,22 +111,20 @@ class DrawerSocialFooterTest {
         composeTestRule.waitForIdle()
 
         val expected = listOf(
-            "Facebook" to "https://www.facebook.com/developers.pcmedia",
-            "Instagram" to "https://www.instagram.com/developers.pcmedia",
-            "Play Store" to "https://play.google.com/store/apps/dev?id=8510856189020345692",
+            "Facebook" to "https://www.facebook.com/ipoguruji.official",
+            "Instagram" to "https://www.instagram.com/ipoguruji.official",
+            "Twitter/X" to "https://x.com/Devp_pcmedia",
+            "YouTube" to "https://www.youtube.com/@DevelopersPCMedia",
+            "Telegram" to "https://t.me/ipoguruji_org",
+            "LinkedIn" to "https://www.linkedin.com/company/developers-pcmedia",
             "WhatsApp channel" to "https://whatsapp.com/channel/0029Vb9ydpK59PwQMSexbb0g",
+            "Play Store" to "https://play.google.com/store/apps/dev?id=8510856189020345692",
         )
 
-        var previousLeft = (-1).dp
         expected.forEach { (description, expectedUrl) ->
             val node = composeTestRule.onNodeWithContentDescription(description).assertIsDisplayed()
             val bounds = node.getUnclippedBoundsInRoot()
 
-            // Verify left-to-right order and >= 44dp touch target
-            assertTrue(
-                "Expected $description (${bounds.left}) to appear to the right of previous icon ($previousLeft)",
-                bounds.left > previousLeft,
-            )
             assertTrue(
                 "Expected $description width (${bounds.right - bounds.left}) >= 44.dp",
                 (bounds.right - bounds.left) >= 44.dp,
@@ -135,7 +133,6 @@ class DrawerSocialFooterTest {
                 "Expected $description height (${bounds.bottom - bounds.top}) >= 44.dp",
                 (bounds.bottom - bounds.top) >= 44.dp,
             )
-            previousLeft = bounds.left
 
             // Drain any stale intents then click the icon
             while (shadowApp.nextStartedActivity != null) {

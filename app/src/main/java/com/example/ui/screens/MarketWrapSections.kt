@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.FiiDiiRow
 import com.example.data.model.MarketBreadth
 import com.example.data.model.MarketQuoteItem
+import com.example.ui.components.StockLogoAvatar
 import com.example.ui.components.glassPanel
 import com.example.ui.theme.LocalGlassStyle
 import com.example.ui.theme.LocalMarketColors
@@ -99,7 +100,7 @@ internal fun MarketIndexCard(
             ) {
                 Text(
                     text = item.name.ifBlank { item.ticker },
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -117,7 +118,7 @@ internal fun MarketIndexCard(
                             text = "VOL",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.Medium,
                             ),
                             color = marketColors.smeBadge,
                             maxLines = 1,
@@ -135,7 +136,7 @@ internal fun MarketIndexCard(
                     text = formatMarketNumber(item.close, unit = item.unit),
                     style = MonoNumericStyle.copy(
                         fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -357,7 +358,7 @@ private fun FiiDiiSummaryCard(
         ) {
             Text(
                 text = "FII / DII Cash",
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
             )
@@ -436,7 +437,7 @@ private fun FlowStatRow(
         Text(
             text = label,
             style = if (emphasize) {
-                MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium)
             } else {
                 MaterialTheme.typography.bodySmall
             },
@@ -447,7 +448,7 @@ private fun FlowStatRow(
             text = formatCroreFlow(valueCr),
             style = MonoNumericStyle.copy(
                 fontSize = if (emphasize) 12.5.sp else 12.sp,
-                fontWeight = if (emphasize) FontWeight.Bold else FontWeight.SemiBold,
+                fontWeight = if (emphasize) FontWeight.SemiBold else FontWeight.SemiBold,
             ),
             color = color,
             maxLines = 1,
@@ -475,7 +476,7 @@ private fun FiiDiiHistoryCard(rows: List<FiiDiiRow>) {
     ) {
         Text(
             text = "Recent Sessions (₹ Cr)",
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
             color = MaterialTheme.colorScheme.onSurface,
         )
         rows.forEachIndexed { idx, row ->
@@ -512,7 +513,7 @@ private fun FiiDiiHistoryCard(rows: List<FiiDiiRow>) {
                     text = formatCroreFlow(row.netCashCr),
                     style = MonoNumericStyle.copy(
                         fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                     ),
                     color = netColor,
                     maxLines = 1,
@@ -548,7 +549,7 @@ private fun MarketBreadthCard(
     ) {
         Text(
             text = "Market Breadth",
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
         )
@@ -609,7 +610,7 @@ private fun BreadthLegendColumn(
             text = count.toString(),
             style = MonoNumericStyle.copy(
                 fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
             ),
             color = color,
         )
@@ -648,7 +649,7 @@ internal fun ExpandableHighlightsCard(
     ) {
         Text(
             text = "Daily Highlights",
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface,
         )
         visibleItems.forEach { bullet ->
@@ -725,15 +726,22 @@ internal fun StockMoverRow(
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag("mover_row_${stock.ticker.ifBlank { stock.name }}"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
+        StockLogoAvatar(
+            name = stock.name.ifBlank { stock.ticker },
+            ticker = stock.ticker.ifBlank { stock.symbol },
+            logoUrl = stock.logoUrl,
+        )
+
+        Spacer(modifier = Modifier.width(10.dp))
+
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Text(
                 text = stock.name.ifBlank { stock.ticker },
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -778,7 +786,7 @@ internal fun StockMoverRow(
                     text = "₹${formatPlainPrice(stock.close)}",
                     style = MonoNumericStyle.copy(
                         fontSize = 13.5.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -843,7 +851,7 @@ internal fun CompactQuoteTile(
                 text = formatMarketNumber(item.close, unit = item.unit),
                 style = MonoNumericStyle.copy(
                     fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
@@ -881,7 +889,7 @@ internal fun ChangePctPill(
             text = formatSignedPct(pct),
             style = MonoNumericStyle.copy(
                 fontSize = 10.5.sp,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
             ),
             color = textColor,
             maxLines = 1,

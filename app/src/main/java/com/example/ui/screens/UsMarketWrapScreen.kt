@@ -210,7 +210,7 @@ fun UsMarketWrapScreen(
                             )
                             Text(
                                 text = "Couldn't load USA Market Wrap",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                 textAlign = TextAlign.Center,
                             )
                             Text(
@@ -296,7 +296,7 @@ fun UsMarketWrapScreen(
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(
                                         text = "USA Top Movers",
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                         color = MaterialTheme.colorScheme.onBackground,
                                     )
                                     UsMoverTabsRow(
@@ -357,7 +357,7 @@ fun UsMarketWrapScreen(
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(
                                         text = "USA IPOs",
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                         color = MaterialTheme.colorScheme.onBackground,
                                     )
                                     UsMarketIpoTabsRow(

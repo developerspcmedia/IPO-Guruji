@@ -215,7 +215,7 @@ fun IpoNewsScreen(
                         text = "IPO CHRONICLE • $editionDateLabel",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 9.5.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.Medium,
                             letterSpacing = 1.1.sp,
                         ),
                         color = MaterialTheme.colorScheme.primary,
@@ -345,7 +345,7 @@ fun IpoNewsScreen(
                             Text(
                                 text = category.label,
                                 style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             )
                         },
                         colors = FilterChipDefaults.filterChipColors(
@@ -380,7 +380,7 @@ fun IpoNewsScreen(
                                         "IPO Guruji Desk"
                                     },
                                     style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = if (deskOnlySelected) FontWeight.Bold else FontWeight.SemiBold,
+                                    fontWeight = if (deskOnlySelected) FontWeight.SemiBold else FontWeight.SemiBold,
                                 )
                             },
                             colors = FilterChipDefaults.filterChipColors(
@@ -631,7 +631,7 @@ private fun NewsAlertsStatusBanner(
                             else -> "News Alerts Paused"
                         },
                         style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -653,7 +653,7 @@ private fun NewsAlertsStatusBanner(
             Text(
                 text = "Manage",
                 style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary,
             )
         }
@@ -721,7 +721,7 @@ private fun NewsAlertsBottomSheet(
                     Text(
                         text = "IPO News Alerts",
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.ExtraBold,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
@@ -750,7 +750,7 @@ private fun NewsAlertsBottomSheet(
                         Text(
                             text = "Breaking IPO News Alerts",
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.ExtraBold,
+                            fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
@@ -795,7 +795,7 @@ private fun NewsAlertsBottomSheet(
                             Text(
                                 text = "USA IPO News Alerts",
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.ExtraBold,
+                                fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
@@ -848,7 +848,7 @@ private fun NewsAlertsBottomSheet(
                 Text(
                     text = "ALERT TOPICS",
                     style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.Medium,
                     color = marketColors.mutedText,
                 )
                 Text(
@@ -935,7 +935,7 @@ private fun EditorialSectionHeader(
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.Medium,
                     letterSpacing = 1.4.sp,
                 ),
                 color = MaterialTheme.colorScheme.onBackground,
@@ -1015,7 +1015,7 @@ private fun FeaturedNewsCard(
                             Text(
                                 text = if (article.isOfficialIpoGuruji) "IPO GURUJI DESK" else "COVER STORY",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.Medium,
                                     letterSpacing = 0.9.sp,
                                 ),
                                 color = MaterialTheme.colorScheme.onPrimary,
@@ -1114,7 +1114,7 @@ private fun FeaturedNewsCard(
                     Text(
                         text = "Read Feature →",
                         style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
@@ -1179,7 +1179,7 @@ private fun MagazineSpotlightCard(
                             Text(
                                 text = "IN FOCUS",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.Medium,
                                     letterSpacing = 0.8.sp,
                                 ),
                                 color = Color.White,
@@ -1198,7 +1198,7 @@ private fun MagazineSpotlightCard(
                     text = article.title,
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontFamily = PlusJakartaSans,
-                        fontWeight = FontWeight.ExtraBold,
+                        fontWeight = FontWeight.SemiBold,
                         fontSize = 19.sp,
                         lineHeight = 25.sp,
                         letterSpacing = (-0.3).sp,
@@ -1306,7 +1306,7 @@ private fun NewsArticleCard(
                         text = article.title,
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontFamily = PlusJakartaSans,
-                            fontWeight = FontWeight.ExtraBold,
+                            fontWeight = FontWeight.SemiBold,
                             fontSize = 16.5.sp,
                             lineHeight = 22.5.sp,
                             letterSpacing = (-0.25).sp,
@@ -1399,7 +1399,7 @@ private fun OfficialDeskBadge() {
         Text(
             text = "IPO GURUJI",
             style = MaterialTheme.typography.labelSmall.copy(
-                fontWeight = FontWeight.ExtraBold,
+                fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.5.sp,
             ),
             color = MaterialTheme.colorScheme.onPrimary,
@@ -1427,7 +1427,7 @@ private fun NewsCategoryBadge(category: NewsCategory) {
             text = category.label.uppercase(),
             style = MaterialTheme.typography.labelSmall,
             color = fg,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.Medium,
         )
     }
 }

@@ -384,7 +384,7 @@ fun AppNavigationDrawerSheet(
                 DrawerVisitWebsiteButton(
                     onClick = { openExternalUrl(context, OFFICIAL_WEBSITE_URL) },
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 DrawerSocialRow(
                     onSocialClick = { socialLink ->
                         openDrawerSocialLink(context = context, link = socialLink)
@@ -404,24 +404,44 @@ internal enum class DrawerSocialLink(
 ) {
     FACEBOOK(
         contentDescription = "Facebook",
-        url = "https://www.facebook.com/developers.pcmedia",
+        url = "https://www.facebook.com/ipoguruji.official",
         testTag = "drawer_social_facebook",
     ),
     INSTAGRAM(
         contentDescription = "Instagram",
-        url = "https://www.instagram.com/developers.pcmedia",
+        url = "https://www.instagram.com/ipoguruji.official",
         testTag = "drawer_social_instagram",
+    ),
+    TWITTER_X(
+        contentDescription = "Twitter/X",
+        url = "https://x.com/Devp_pcmedia",
+        testTag = "drawer_social_twitter_x",
+    ),
+    YOUTUBE(
+        contentDescription = "YouTube",
+        url = "https://www.youtube.com/@DevelopersPCMedia",
+        testTag = "drawer_social_youtube",
+    ),
+    TELEGRAM(
+        contentDescription = "Telegram",
+        url = "https://t.me/ipoguruji_org",
+        testTag = "drawer_social_telegram",
+    ),
+    LINKEDIN(
+        contentDescription = "LinkedIn",
+        url = "https://www.linkedin.com/company/developers-pcmedia",
+        testTag = "drawer_social_linkedin",
+    ),
+    WHATSAPP(
+        contentDescription = "WhatsApp channel",
+        url = "https://whatsapp.com/channel/0029Vb9ydpK59PwQMSexbb0g",
+        testTag = "drawer_social_whatsapp",
     ),
     PLAY_STORE(
         contentDescription = "Play Store",
         url = "https://play.google.com/store/apps/dev?id=8510856189020345692",
         testTag = "drawer_social_play_store",
         preferPlayStoreApp = true,
-    ),
-    WHATSAPP(
-        contentDescription = "WhatsApp channel",
-        url = "https://whatsapp.com/channel/0029Vb9ydpK59PwQMSexbb0g",
-        testTag = "drawer_social_whatsapp",
     ),
 }
 
@@ -506,7 +526,7 @@ private fun DrawerSocialRow(
     val ringColor = if (glass.isDark) Color(0xFF0B0E16) else Color(0xFF1A202E)
 
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(0.8.dp, marketColors.border.copy(alpha = 0.85f)),
         modifier = Modifier
@@ -514,19 +534,26 @@ private fun DrawerSocialRow(
             .padding(horizontal = 14.dp)
             .testTag("drawer_social_row"),
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 5.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp),
         ) {
-            DrawerSocialLink.entries.forEach { link ->
-                DrawerSocialIconButton(
-                    link = link,
-                    ringColor = ringColor,
-                    onClick = { onSocialClick(link) },
-                )
+            DrawerSocialLink.entries.chunked(4).forEach { rowLinks ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    rowLinks.forEach { link ->
+                        DrawerSocialIconButton(
+                            link = link,
+                            ringColor = ringColor,
+                            onClick = { onSocialClick(link) },
+                        )
+                    }
+                }
             }
         }
     }
@@ -545,18 +572,37 @@ private fun DrawerSocialIconButton(
         DrawerSocialLink.INSTAGRAM -> Brush.linearGradient(
             colors = listOf(Color(0xFFF58529), Color(0xFFE1306C), Color(0xFF833AB4)),
         )
-        DrawerSocialLink.PLAY_STORE -> Brush.linearGradient(
-            colors = listOf(Color(0xFF00C853), Color(0xFF00B0FF)),
+        DrawerSocialLink.TWITTER_X -> Brush.linearGradient(
+            colors = listOf(Color(0xFF27272A), Color(0xFF09090B)),
+        )
+        DrawerSocialLink.YOUTUBE -> Brush.linearGradient(
+            colors = listOf(Color(0xFFFF0033), Color(0xFFCC0029)),
+        )
+        DrawerSocialLink.TELEGRAM -> Brush.linearGradient(
+            colors = listOf(Color(0xFF38BDF8), Color(0xFF0284C7)),
+        )
+        DrawerSocialLink.LINKEDIN -> Brush.linearGradient(
+            colors = listOf(Color(0xFF0A66C2), Color(0xFF004182)),
         )
         DrawerSocialLink.WHATSAPP -> Brush.linearGradient(
             colors = listOf(Color(0xFF25D366), Color(0xFF128C7E)),
         )
+        DrawerSocialLink.PLAY_STORE -> Brush.linearGradient(
+            colors = listOf(Color(0xFF00C853), Color(0xFF00B0FF)),
+        )
+    }
+
+    val isDark = LocalGlassStyle.current.isDark
+    val effectiveRingColor = if (link == DrawerSocialLink.TWITTER_X && isDark) {
+        Color(0xFF3F3F46)
+    } else {
+        ringColor
     }
 
     Box(
         modifier = Modifier
-            .size(48.dp)
             .minimumInteractiveComponentSize()
+            .size(48.dp)
             .clip(CircleShape)
             .semantics(mergeDescendants = true) {
                 contentDescription = link.contentDescription
@@ -568,20 +614,24 @@ private fun DrawerSocialIconButton(
     ) {
         Box(
             modifier = Modifier
-                .size(36.dp)
+                .size(26.dp)
                 .clip(CircleShape)
-                .border(width = 1.5.dp, color = ringColor, shape = CircleShape)
-                .padding(2.5.dp)
+                .border(width = 1.dp, color = effectiveRingColor, shape = CircleShape)
+                .padding(1.5.dp)
                 .clip(CircleShape)
                 .background(badgeBrush),
             contentAlignment = Alignment.Center,
         ) {
-            Canvas(modifier = Modifier.size(18.dp)) {
+            Canvas(modifier = Modifier.size(13.dp)) {
                 when (link) {
                     DrawerSocialLink.FACEBOOK -> drawFacebookGlyph()
                     DrawerSocialLink.INSTAGRAM -> drawInstagramGlyph()
-                    DrawerSocialLink.PLAY_STORE -> drawPlayStoreGlyph()
+                    DrawerSocialLink.TWITTER_X -> drawTwitterXGlyph()
+                    DrawerSocialLink.YOUTUBE -> drawYouTubeGlyph()
+                    DrawerSocialLink.TELEGRAM -> drawTelegramGlyph()
+                    DrawerSocialLink.LINKEDIN -> drawLinkedInGlyph()
                     DrawerSocialLink.WHATSAPP -> drawWhatsAppGlyph()
+                    DrawerSocialLink.PLAY_STORE -> drawPlayStoreGlyph()
                 }
             }
         }
@@ -706,6 +756,107 @@ private fun DrawScope.drawWhatsAppGlyph() {
     )
 }
 
+private fun DrawScope.drawTwitterXGlyph() {
+    val w = size.width
+    val h = size.height
+    // Bold main diagonal ribbon (top-left to bottom-right)
+    val band = Path().apply {
+        moveTo(w * 0.18f, h * 0.14f)
+        lineTo(w * 0.34f, h * 0.14f)
+        lineTo(w * 0.82f, h * 0.86f)
+        lineTo(w * 0.66f, h * 0.86f)
+        close()
+    }
+    drawPath(path = band, color = Color.White)
+    // Crossing diagonal stroke (top-right to bottom-left)
+    drawLine(
+        color = Color.White,
+        start = Offset(w * 0.79f, h * 0.16f),
+        end = Offset(w * 0.21f, h * 0.84f),
+        strokeWidth = w * 0.11f,
+        cap = StrokeCap.Square,
+    )
+}
+
+private fun DrawScope.drawYouTubeGlyph() {
+    val w = size.width
+    val h = size.height
+    drawRoundRect(
+        color = Color.White,
+        topLeft = Offset(w * 0.08f, h * 0.20f),
+        size = Size(w * 0.84f, h * 0.60f),
+        cornerRadius = CornerRadius(w * 0.18f, h * 0.18f),
+    )
+    val playTriangle = Path().apply {
+        moveTo(w * 0.42f, h * 0.35f)
+        lineTo(w * 0.66f, h * 0.50f)
+        lineTo(w * 0.42f, h * 0.65f)
+        close()
+    }
+    drawPath(path = playTriangle, color = Color(0xFFDD002C))
+}
+
+private fun DrawScope.drawTelegramGlyph() {
+    val w = size.width
+    val h = size.height
+    val plane = Path().apply {
+        moveTo(w * 0.88f, h * 0.18f)
+        lineTo(w * 0.10f, h * 0.49f)
+        lineTo(w * 0.38f, h * 0.60f)
+        lineTo(w * 0.46f, h * 0.84f)
+        lineTo(w * 0.59f, h * 0.69f)
+        lineTo(w * 0.76f, h * 0.82f)
+        close()
+    }
+    drawPath(path = plane, color = Color.White)
+    // Inner paper fold crease
+    drawLine(
+        color = Color(0xFF0284C7).copy(alpha = 0.7f),
+        start = Offset(w * 0.38f, h * 0.60f),
+        end = Offset(w * 0.81f, h * 0.24f),
+        strokeWidth = w * 0.055f,
+        cap = StrokeCap.Round,
+    )
+}
+
+private fun DrawScope.drawLinkedInGlyph() {
+    val w = size.width
+    val h = size.height
+    // 'i' dot
+    drawCircle(
+        color = Color.White,
+        radius = w * 0.09f,
+        center = Offset(w * 0.25f, h * 0.23f),
+    )
+    // 'i' stem
+    drawLine(
+        color = Color.White,
+        start = Offset(w * 0.25f, h * 0.40f),
+        end = Offset(w * 0.25f, h * 0.81f),
+        strokeWidth = w * 0.14f,
+        cap = StrokeCap.Butt,
+    )
+    // 'n' left stem
+    drawLine(
+        color = Color.White,
+        start = Offset(w * 0.48f, h * 0.40f),
+        end = Offset(w * 0.48f, h * 0.81f),
+        strokeWidth = w * 0.14f,
+        cap = StrokeCap.Butt,
+    )
+    // 'n' rounded shoulder arch + right stem
+    val nArch = Path().apply {
+        moveTo(w * 0.48f, h * 0.54f)
+        cubicTo(w * 0.52f, h * 0.41f, w * 0.79f, h * 0.39f, w * 0.79f, h * 0.58f)
+        lineTo(w * 0.79f, h * 0.81f)
+    }
+    drawPath(
+        path = nArch,
+        color = Color.White,
+        style = Stroke(width = w * 0.14f, cap = StrokeCap.Butt, join = StrokeJoin.Round),
+    )
+}
+
 @Composable
 private fun DrawerVersionFooter(versionName: String) {
     val cleanVersion = versionName.trim()
@@ -715,7 +866,7 @@ private fun DrawerVersionFooter(versionName: String) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 14.dp, bottom = 4.dp, start = 20.dp, end = 20.dp),
+            .padding(top = 8.dp, bottom = 4.dp, start = 20.dp, end = 20.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(

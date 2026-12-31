@@ -109,6 +109,7 @@ data class MarketQuoteItem(
     val dist52WHighPct: Double = 0.0,
     val dist52WLowPct: Double = 0.0,
     val sparkline: List<Double> = emptyList(),
+    val logoUrl: String = "",
 ) {
     /** Stable key for Lazy layouts even when tickers or symbols repeat across groups. */
     val stableKey: String

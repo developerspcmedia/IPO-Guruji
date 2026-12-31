@@ -273,7 +273,7 @@ fun AllotmentAlertsScreen(
                                     Text(
                                         text = "Saved On Your Device",
                                         style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.ExtraBold,
+                                        fontWeight = FontWeight.SemiBold,
                                         color = vaultAccent,
                                     )
                                     Text(
@@ -419,7 +419,7 @@ fun AllotmentAlertsScreen(
                                     Text(
                                         text = "Quick 3-Step Setup",
                                         style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.ExtraBold,
+                                        fontWeight = FontWeight.SemiBold,
                                     )
                                     Text(
                                         text = "$completedSteps of 3 steps complete",
@@ -608,7 +608,7 @@ fun AllotmentAlertsScreen(
                                 Text(
                                     text = "No private profiles saved yet",
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.ExtraBold,
+                                    fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
                                     text = "Add one or multiple private Demat/PAN profiles (e.g., Self, Spouse, Parents) to get instant allotment alerts separately for each person.",
@@ -654,7 +654,7 @@ fun AllotmentAlertsScreen(
                                     Text(
                                         text = profile.displayName,
                                         style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.ExtraBold,
+                                        fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -851,7 +851,7 @@ fun AllotmentAlertsScreen(
                                 Text(
                                     text = "No IPO applications tracked yet",
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.ExtraBold,
+                                    fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
                                     text = "Tap \"Track IPO\" above (or from any IPO Details page) to receive instant notifications the moment allotment goes live or shares are allotted.",
@@ -1063,7 +1063,7 @@ private fun AllotmentWatchCard(
                     Text(
                         text = watch.ipoName,
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.ExtraBold,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1219,7 +1219,7 @@ private fun PrivatePortfolioPnlCard(
                     Text(
                         text = "My Private IPO Portfolio & Listing P&L",
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.ExtraBold,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
@@ -1368,7 +1368,7 @@ private fun PrivateVaultLockGate(
                 Text(
                     text = "Private Allotment Vault Locked",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
                 )

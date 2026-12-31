@@ -381,7 +381,7 @@ fun IpoEventCalendarScreen(
                         Text(
                             text = "No upcoming IPO events",
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.ExtraBold,
+                            fontWeight = FontWeight.SemiBold,
                         )
                         Text(
                             text = "Tap Refresh or switch board filter to view scheduled IPO open, close, allotment, and listing dates.",
@@ -585,7 +585,7 @@ private fun CalendarDayGroupSection(
                         Text(
                             text = dayGroup.formattedDate,
                             style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.5.sp),
-                            fontWeight = FontWeight.ExtraBold,
+                            fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -602,7 +602,7 @@ private fun CalendarDayGroupSection(
                                     text = "TODAY",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontSize = 10.sp,
-                                        fontWeight = FontWeight.ExtraBold,
+                                        fontWeight = FontWeight.Medium,
                                         letterSpacing = 0.6.sp,
                                     ),
                                     color = MaterialTheme.colorScheme.primary,
@@ -876,7 +876,7 @@ private fun MarketHolidayCard(
                     Text(
                         text = holiday.title,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold,
+                        fontWeight = FontWeight.SemiBold,
                         color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

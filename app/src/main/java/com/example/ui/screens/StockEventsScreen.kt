@@ -249,7 +249,7 @@ fun StockEventsScreen(
                                 )
                                 Text(
                                     text = "Couldn't load Stock Events",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                     textAlign = TextAlign.Center,
                                 )
                                 Text(
@@ -663,7 +663,7 @@ private fun StockEventDayHeader(
         Text(
             text = group.dayHeader,
             style = MaterialTheme.typography.titleSmall.copy(
-                fontWeight = FontWeight.ExtraBold,
+                fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.1.sp,
             ),
             color = eventsColors.primaryText,
@@ -682,7 +682,7 @@ private fun StockEventDayHeader(
                     text = group.relativeBadge,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Medium,
                     ),
                     color = if (isToday) eventsColors.accentBlueFg else eventsColors.positiveText,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
@@ -743,7 +743,7 @@ internal fun StockEventRowCard(
                     Text(
                         text = event.company,
                         style = MaterialTheme.typography.titleSmall.copy(
-                            fontWeight = FontWeight.ExtraBold,
+                            fontWeight = FontWeight.SemiBold,
                         ),
                         color = eventsColors.primaryText,
                         maxLines = 1,
@@ -767,7 +767,7 @@ internal fun StockEventRowCard(
                     Text(
                         text = event.detail.trim(),
                         style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                         ),
                         color = eventsColors.primaryText,
                         textAlign = TextAlign.End,
@@ -884,7 +884,7 @@ internal fun CompactStockEventCard(
                 Text(
                     text = event.company,
                     style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = FontWeight.ExtraBold,
+                        fontWeight = FontWeight.SemiBold,
                         fontSize = 13.sp,
                     ),
                     color = eventsColors.primaryText,
@@ -938,7 +938,7 @@ internal fun CompactStockEventCard(
                         Text(
                             text = conciseDetail,
                             style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.SemiBold,
                                 fontSize = 11.5.sp,
                             ),
                             color = eventsColors.primaryText,
@@ -1045,7 +1045,7 @@ private fun MonogramFallbackBox(
         Text(
             text = initials,
             style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 fontSize = 12.sp,
             ),
             color = tint,
@@ -1091,7 +1091,7 @@ private fun StockEventsEmptyCard(
             } else {
                 "No stock events in this 15-day window"
             },
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
         )

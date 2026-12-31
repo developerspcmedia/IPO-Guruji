@@ -231,7 +231,7 @@ fun EconomicCalendarScreen(
                                     )
                                     Text(
                                         text = "Couldn't load Economic Calendar",
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                         color = eventsColors.primaryText,
                                         textAlign = TextAlign.Center,
                                     )
@@ -587,7 +587,7 @@ private fun EconomicDayHeader(
         Text(
             text = group.dayHeader,
             style = MaterialTheme.typography.titleSmall.copy(
-                fontWeight = FontWeight.ExtraBold,
+                fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.1.sp,
             ),
             color = eventsColors.primaryText,
@@ -606,7 +606,7 @@ private fun EconomicDayHeader(
                     text = group.relativeBadge,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Medium,
                     ),
                     color = if (isToday) eventsColors.accentBlueFg else eventsColors.positiveText,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
@@ -691,7 +691,7 @@ internal fun EconomicEventCard(
                         text = event.impactLevel.label,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 9.5.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.Medium,
                             letterSpacing = 0.4.sp,
                         ),
                         color = impactPalette.fg,
@@ -710,7 +710,7 @@ internal fun EconomicEventCard(
                         event.title.trim()
                     },
                     style = MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = FontWeight.ExtraBold,
+                        fontWeight = FontWeight.SemiBold,
                     ),
                     color = eventsColors.primaryText,
                     maxLines = 2,
@@ -878,7 +878,7 @@ internal fun CompactEconomicEventCard(
                         text = compactImpactLabel,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.Medium,
                             letterSpacing = 0.4.sp,
                         ),
                         color = impactPalette.fg,
@@ -893,7 +893,7 @@ internal fun CompactEconomicEventCard(
             Text(
                 text = event.title.trim(),
                 style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = FontWeight.ExtraBold,
+                    fontWeight = FontWeight.SemiBold,
                     fontSize = 13.sp,
                     lineHeight = 17.sp,
                 ),
@@ -964,7 +964,7 @@ internal fun CompactEconomicEventCard(
                                     text = "+$overflowCount",
                                     style = MonoNumericStyle.copy(
                                         fontSize = 9.5.sp,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.Medium,
                                     ),
                                     color = eventsColors.accentBlueFg,
                                     maxLines = 1,
@@ -1044,7 +1044,7 @@ internal fun EconomicEventDetailSheet(
                         text = event.impactLevel.label,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.Medium,
                         ),
                         color = impactPalette.fg,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -1055,7 +1055,7 @@ internal fun EconomicEventDetailSheet(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = event.title.trim(),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = eventsColors.primaryText,
                 )
                 if (event.period.isNotBlank()) {
@@ -1186,7 +1186,7 @@ private fun EconomicMetricColumn(
             text = value,
             style = MonoNumericStyle.copy(
                 fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
             ),
             color = valueColor,
             maxLines = 1,
@@ -1230,7 +1230,7 @@ private fun EconomicCalendarEmptyCard(
                 } else {
                     "No upcoming economic releases found"
                 },
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = eventsColors.primaryText,
                 textAlign = TextAlign.Center,
             )

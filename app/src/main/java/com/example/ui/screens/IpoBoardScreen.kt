@@ -592,7 +592,7 @@ private fun CurrentGroupSectionLabel(
         Text(
             text = text,
             style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.ExtraBold,
+            fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -656,7 +656,7 @@ private fun TimelineSegmentedToggle(
                         Text(
                             text = tab.label,
                             style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                             color = if (isSelected) {
                                 MaterialTheme.colorScheme.onSurface
                             } else {
@@ -833,7 +833,7 @@ private fun MarketPulseBanner(
                     )
                     Text(
                         text = "Market Wrap",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         softWrap = false,
@@ -859,7 +859,7 @@ private fun MarketPulseBanner(
                             text = marketPhase.badgeLabel,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.SemiBold,
                                 letterSpacing = 0.4.sp,
                             ),
                             color = wrapBadgeFg,
@@ -929,7 +929,7 @@ private fun MarketPulseBanner(
                             text = "• $compactSyncText",
                             style = MonoNumericStyle.copy(
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.Medium,
                             ),
                             color = if (isDataDelayed) {
                                 marketColors.ctaGold
@@ -974,7 +974,7 @@ private fun MarketPulseBanner(
                             Text(
                                 text = if (isRefreshingCatalog) "Syncing" else "Sync",
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.Medium,
                                 color = marketColors.bullish,
                                 maxLines = 1,
                             )
@@ -1117,7 +1117,7 @@ private fun BoardSegmentFilterRow(
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                         color = if (selected) {
                             MaterialTheme.colorScheme.primary
                         } else {
@@ -1145,7 +1145,7 @@ private fun BoardSegmentFilterRow(
                             text = count.toString(),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.Medium,
                                 fontFeatureSettings = "tnum",
                             ),
                             color = if (selected) {

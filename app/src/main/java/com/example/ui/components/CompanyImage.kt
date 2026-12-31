@@ -30,13 +30,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.ImageLoader
 import coil.compose.SubcomposeAsyncImage
+import coil.compose.SubcomposeAsyncImageContent
 import coil.decode.SvgDecoder
 import coil.request.ImageRequest
 import com.example.data.model.BoardType
+import com.example.data.model.StockEventDateUtils
+import com.example.data.model.isSafeHttpsUrl
+import com.example.ui.theme.LocalGlassStyle
 import com.example.ui.theme.LocalMarketColors
 import okhttp3.OkHttpClient
+import kotlin.math.abs
 
 object IpoImageLoader {
     @Volatile
@@ -303,5 +309,146 @@ fun CompanyBannerImage(
                 )
             }
         }
+    }
+}
+
+private val STOCK_MONOGRAM_DARK_TINTS = listOf(
+    Color(0xFF60A5FA),
+    Color(0xFF38BDF8),
+    Color(0xFF818CF8),
+    Color(0xFFC084FC),
+    Color(0xFF34D399),
+    Color(0xFFFB923C),
+    Color(0xFFFBBF24),
+    Color(0xFFF472B6),
+)
+
+private val STOCK_MONOGRAM_LIGHT_TINTS = listOf(
+    Color(0xFF1D4ED8),
+    Color(0xFF0369A1),
+    Color(0xFF4338CA),
+    Color(0xFF7E22CE),
+    Color(0xFF15803D),
+    Color(0xFFC2410C),
+    Color(0xFFB45309),
+    Color(0xFFBE185D),
+)
+
+private fun stockMonogramTint(seed: String, isDark: Boolean): Color {
+    val palette = if (isDark) STOCK_MONOGRAM_DARK_TINTS else STOCK_MONOGRAM_LIGHT_TINTS
+    val idx = abs(seed.hashCode()) % palette.size
+    return palette[idx]
+}
+
+/**
+ * Shared 36.dp rounded stock logo avatar for India & USA Market Wrap mover lists.
+ * Uses a clean padded white inner frame when rendering real HTTPS logos so dark marks
+ * (e.g. Palantir, Tesla, TCS) remain crisp on Dark OLED, Light, and iOS Glass themes.
+ */
+@Composable
+fun StockLogoAvatar(
+    name: String,
+    ticker: String,
+    logoUrl: String,
+    modifier: Modifier = Modifier,
+    size: Dp = 36.dp,
+    cornerRadius: Dp = 10.dp,
+) {
+    val context = LocalContext.current
+    val imageLoader = rememberIpoImageLoader()
+    val marketColors = LocalMarketColors.current
+    val glass = LocalGlassStyle.current
+    val cleanUrl = remember(logoUrl) { logoUrl.trim() }
+    val canLoad = remember(cleanUrl) { isSafeHttpsUrl(cleanUrl) }
+    val displayName = name.ifBlank { ticker }
+    val tagKey = ticker.ifBlank { name }
+
+    Surface(
+        shape = RoundedCornerShape(cornerRadius),
+        color = if (canLoad) Color.Transparent else glass.pillFill,
+        border = BorderStroke(0.8.dp, marketColors.border),
+        modifier = modifier
+            .size(size)
+            .testTag("stock_logo_avatar_$tagKey"),
+    ) {
+        if (canLoad) {
+            val request = remember(cleanUrl, context) {
+                ImageRequest.Builder(context)
+                    .data(cleanUrl)
+                    .crossfade(true)
+                    .build()
+            }
+            SubcomposeAsyncImage(
+                model = request,
+                imageLoader = imageLoader,
+                contentDescription = "$displayName logo",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+                loading = {
+                    StockMonogramFallback(
+                        name = displayName,
+                        ticker = ticker,
+                        baseColor = glass.pillFill,
+                        isDark = glass.isDark,
+                    )
+                },
+                error = {
+                    StockMonogramFallback(
+                        name = displayName,
+                        ticker = ticker,
+                        baseColor = glass.pillFill,
+                        isDark = glass.isDark,
+                    )
+                },
+                success = {
+                    SubcomposeAsyncImageContent(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.White)
+                            .padding(3.dp),
+                    )
+                },
+            )
+        } else {
+            StockMonogramFallback(
+                name = displayName,
+                ticker = ticker,
+                baseColor = Color.Transparent,
+                isDark = glass.isDark,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StockMonogramFallback(
+    name: String,
+    ticker: String,
+    baseColor: Color,
+    isDark: Boolean,
+) {
+    val initials = remember(name, ticker) {
+        StockEventDateUtils.monogramInitials(company = name, ticker = ticker)
+    }
+    val tint = remember(name, ticker, isDark) {
+        stockMonogramTint(seed = name.ifBlank { ticker }, isDark = isDark)
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(baseColor)
+            .background(tint.copy(alpha = if (isDark) 0.18f else 0.12f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = initials,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.5.sp,
+            ),
+            color = tint,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }

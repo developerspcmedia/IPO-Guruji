@@ -47,8 +47,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.BoardType
@@ -199,7 +202,7 @@ fun IpoCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 10.dp),
             ) {
                 // Row 1: Logo + Company Name + Board/Status on Left, Quiet Monochrome Actions on Right
                 Row(
@@ -230,7 +233,7 @@ fun IpoCard(
                                     fontFamily = InterSans,
                                     fontSize = 16.sp,
                                     lineHeight = 20.sp,
-                                    fontWeight = FontWeight.ExtraBold,
+                                    fontWeight = FontWeight.SemiBold,
                                     letterSpacing = (-0.15).sp,
                                 ),
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -350,7 +353,7 @@ fun IpoCard(
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = InterSans,
                                     fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    fontWeight = FontWeight.Normal,
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -361,7 +364,7 @@ fun IpoCard(
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontFamily = InterSans,
                                     fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.Normal,
                                     fontFeatureSettings = "tnum",
                                 ),
                                 color = primaryMetricTint,
@@ -435,7 +438,7 @@ fun IpoCard(
 
             HorizontalDivider(thickness = 0.6.dp, color = glass.hairline)
 
-            // Calm Monochrome Card Footer Strip: Official Summary + Compare + View Details
+            // Calm Monochrome Card Footer Strip: Compact Single-Line Summary + Details CTA
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -444,7 +447,7 @@ fun IpoCard(
                             alpha = if (glass.isDark) 0.30f else 0.42f,
                         ),
                     )
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .padding(horizontal = 14.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -460,45 +463,38 @@ fun IpoCard(
                         footerValue = priceBandDisplay
                     }
                     isLiveNow -> {
-                        footerTitle = "Price Band • Lot"
-                        footerValue = if (ipo.lotSize > 0) "$priceBandDisplay • ${ipo.lotSize} shares" else priceBandDisplay
+                        footerTitle = "Price Band"
+                        footerValue = if (ipo.lotSize > 0) "$priceBandDisplay • ${ipo.lotSize} sh" else priceBandDisplay
                     }
                     else -> {
-                        footerTitle = "Min Investment"
+                        footerTitle = "Min Inv"
                         footerValue = if (ipo.minInvestment > 0) formatRupees(ipo.minInvestment) else "TBA"
                     }
                 }
-                Column(
+                val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+                val valueColor = MaterialTheme.colorScheme.onSurface
+                Text(
+                    text = buildAnnotatedString {
+                        withStyle(SpanStyle(color = labelColor)) {
+                            append("$footerTitle: ")
+                        }
+                        withStyle(SpanStyle(color = valueColor)) {
+                            append(footerValue)
+                        }
+                    },
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = InterSans,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Normal,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .weight(1f)
                         .padding(end = 8.dp)
                         .testTag("card_official_footer_${ipo.id}"),
-                    verticalArrangement = Arrangement.spacedBy(1.dp),
-                ) {
-                    Text(
-                        text = footerTitle,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = InterSans,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = footerValue,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontFamily = InterSans,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFeatureSettings = "tnum",
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                )
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -515,7 +511,7 @@ fun IpoCard(
                             .testTag("card_cta_${ipo.id}"),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
@@ -580,7 +576,7 @@ private fun DateHighlightBox(
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = InterSans,
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Normal,
                         letterSpacing = 0.2.sp,
                     ),
                     color = labelColor,
@@ -593,7 +589,7 @@ private fun DateHighlightBox(
                 style = MaterialTheme.typography.titleSmall.copy(
                     fontFamily = InterSans,
                     fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.Normal,
                     fontFeatureSettings = "tnum",
                 ),
                 color = valueColor,
@@ -660,7 +656,7 @@ private fun NeutralMetricCell(
             style = MaterialTheme.typography.labelSmall.copy(
                 fontFamily = InterSans,
                 fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.Normal,
             ),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -671,7 +667,7 @@ private fun NeutralMetricCell(
             style = MaterialTheme.typography.bodyMedium.copy(
                 fontFamily = InterSans,
                 fontSize = 13.5.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Normal,
                 fontFeatureSettings = "tnum",
             ),
             color = valueColor,
@@ -772,7 +768,7 @@ private fun CompactIpoCardBody(
                     text = ipo.companyName,
                     style = MaterialTheme.typography.titleSmall.copy(
                         fontFamily = InterSans,
-                        fontWeight = FontWeight.ExtraBold,
+                        fontWeight = FontWeight.SemiBold,
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -831,7 +827,7 @@ private fun CompactIpoCardBody(
                     text = urgencyBadgeLabel,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = InterSans,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                     ),
                     color = marketColors.bearish,
                 )
@@ -846,7 +842,7 @@ private fun CompactIpoCardBody(
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = InterSans,
                     fontSize = 10.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.Normal,
                 ),
                 color = marketColors.mutedText,
                 maxLines = 1,
@@ -856,7 +852,7 @@ private fun CompactIpoCardBody(
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontFamily = InterSans,
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.Normal,
                     fontFeatureSettings = "tnum",
                 ),
                 color = primaryMetricTint,
@@ -948,7 +944,7 @@ fun CompanyMonogram(
             style = MaterialTheme.typography.titleSmall.copy(
                 letterSpacing = 0.5.sp,
             ),
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
             color = Color.White,
             maxLines = 1,
             softWrap = false,
@@ -975,7 +971,7 @@ fun StatusPill(
                 text = allotmentPhaseLabel ?: "ALLOTMENT AWAITED",
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = InterSans,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                 ),
                 color = marketColors.smeBadge,
                 maxLines = 1,
@@ -1016,7 +1012,7 @@ fun StatusPill(
                     text = "OPEN",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = InterSans,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                     ),
                     color = marketColors.bullish,
                 )

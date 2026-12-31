@@ -39,6 +39,7 @@ import com.example.data.model.MarketBreadth
 import com.example.data.model.MarketQuoteItem
 import com.example.data.model.UsIpoFormatters
 import com.example.data.model.UsMarketIpoItem
+import com.example.ui.components.StockLogoAvatar
 import com.example.ui.components.glassPanel
 import com.example.ui.theme.LocalGlassStyle
 import com.example.ui.theme.LocalMarketColors
@@ -126,7 +127,7 @@ private fun UsHeroIndexTile(
     ) {
         Text(
             text = item.name.ifBlank { item.ticker },
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -140,7 +141,7 @@ private fun UsHeroIndexTile(
                 text = formatMarketNumber(item.close, unit = item.unit),
                 style = MonoNumericStyle.copy(
                     fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
@@ -192,7 +193,7 @@ private fun UsBreadthVixTile(
     ) {
         Text(
             text = "Breadth & VIX",
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
         )
@@ -205,7 +206,7 @@ private fun UsBreadthVixTile(
                 text = "${breadth.advances}↑  ${breadth.declines}↓",
                 style = MonoNumericStyle.copy(
                     fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
@@ -270,7 +271,7 @@ internal fun UsRecapAndBreadthCard(
     ) {
         Text(
             text = "Session Recap & Breadth",
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.onSurface,
         )
 
@@ -348,7 +349,7 @@ internal fun UsMacrosGridSection(
     ) {
         Text(
             text = "USA Rates & Macros",
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onBackground,
         )
         macros.chunked(2).forEach { pair ->
@@ -411,7 +412,7 @@ private fun UsMacroCard(
                 text = displayValue,
                 style = MonoNumericStyle.copy(
                     fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
@@ -471,6 +472,10 @@ internal fun UsStockMoverRow(
     val dayBg = if (isDayPos) marketColors.bullishContainer else marketColors.bearishContainer
     val weekColor = if (stock.weekChangePct >= 0.0) marketColors.bullish else marketColors.bearish
 
+    val decodedName = remember(stock.name, stock.ticker) {
+        IpoDateUtils.decodeHtmlEntities(stock.name.ifBlank { stock.ticker })
+    }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -483,15 +488,22 @@ internal fun UsStockMoverRow(
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag("us_mover_row_${stock.ticker.ifBlank { stock.name }}"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
+        StockLogoAvatar(
+            name = decodedName,
+            ticker = stock.ticker.ifBlank { stock.symbol },
+            logoUrl = stock.logoUrl,
+        )
+
+        Spacer(modifier = Modifier.width(10.dp))
+
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Text(
-                text = IpoDateUtils.decodeHtmlEntities(stock.name.ifBlank { stock.ticker }),
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                text = decodedName,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -512,6 +524,8 @@ internal fun UsStockMoverRow(
                         style = MonoNumericStyle.copy(fontSize = 10.5.sp),
                         color = marketColors.mutedText,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                 }
             }
@@ -529,7 +543,7 @@ internal fun UsStockMoverRow(
             ) {
                 Text(
                     text = "$${formatPlainPrice(stock.close)}",
-                    style = MonoNumericStyle.copy(fontSize = 13.5.sp, fontWeight = FontWeight.Bold),
+                    style = MonoNumericStyle.copy(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                 )
@@ -575,7 +589,7 @@ internal fun UsSectorEtfBarsSection(
     ) {
         Text(
             text = "USA Sector ETFs",
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface,
         )
         ranked.forEach { etf ->
@@ -600,7 +614,7 @@ internal fun UsSectorEtfBarsSection(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = formatSignedPct(etf.dayChangePct),
-                        style = MonoNumericStyle.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Bold),
+                        style = MonoNumericStyle.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium),
                         color = barColor,
                         maxLines = 1,
                     )
@@ -707,7 +721,7 @@ internal fun UsMarketIpoCard(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     text = IpoDateUtils.decodeHtmlEntities(item.companyName),
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -723,7 +737,7 @@ internal fun UsMarketIpoCard(
                         ) {
                             Text(
                                 text = item.symbol,
-                                style = MonoNumericStyle.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                style = MonoNumericStyle.copy(fontSize = 10.sp, fontWeight = FontWeight.Medium),
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             )
@@ -748,7 +762,7 @@ internal fun UsMarketIpoCard(
                 ) {
                     Text(
                         text = if (retPositive && !item.returnLabel.startsWith("+")) "+${item.returnLabel}" else item.returnLabel,
-                        style = MonoNumericStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                        style = MonoNumericStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
                         color = retColor,
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                     )
@@ -766,7 +780,7 @@ internal fun UsMarketIpoCard(
                 Text("Offer Price", style = MaterialTheme.typography.labelSmall, color = marketColors.mutedText)
                 Text(
                     text = item.priceRange.ifBlank { "TBD" },
-                    style = MonoNumericStyle.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Bold),
+                    style = MonoNumericStyle.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 if (!approxInr.isNullOrBlank()) {
@@ -781,7 +795,7 @@ internal fun UsMarketIpoCard(
                 Text("Current", style = MaterialTheme.typography.labelSmall, color = marketColors.mutedText)
                 Text(
                     text = item.currentPrice.ifBlank { "—" },
-                    style = MonoNumericStyle.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Bold),
+                    style = MonoNumericStyle.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
