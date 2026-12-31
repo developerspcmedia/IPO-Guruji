@@ -844,7 +844,7 @@ private fun UsMacroPulseStrip(
         ) {
             Text(
                 text = "US Market Pulse",
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                 color = MaterialTheme.colorScheme.onBackground,
             )
             Text(

@@ -119,7 +119,7 @@ fun SettingsBottomSheet(
             Text(
                 text = "Preferences & Alerts",
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.onSurface,
             )
 
@@ -292,7 +292,7 @@ fun SettingsBottomSheet(
                             Text(
                                 text = "Local IPO Alerts",
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                         }

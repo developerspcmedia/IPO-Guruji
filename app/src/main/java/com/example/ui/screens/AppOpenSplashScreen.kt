@@ -185,7 +185,7 @@ fun AppOpenSplashScreen(
                     text = "IPO Guruji",
                     style = MaterialTheme.typography.headlineMedium.copy(
                         fontSize = 30.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.ExtraBold,
                         letterSpacing = (-0.5).sp,
                     ),
                     color = MaterialTheme.colorScheme.onBackground,

@@ -85,6 +85,8 @@ import com.example.ui.components.rememberIpoImageLoader
 import com.example.ui.theme.LocalGlassStyle
 import com.example.ui.theme.LocalMarketColors
 import com.example.ui.theme.MonoNumericStyle
+import com.example.ui.theme.eventsStockTypeBadgeColors
+import com.example.ui.theme.rememberEventsColors
 import com.example.ui.viewmodel.StockEventDateGroup
 import com.example.ui.viewmodel.StockEventsUiState
 import com.example.ui.viewmodel.StockEventsViewModel
@@ -108,13 +110,14 @@ fun StockEventsScreen(
 ) {
     val marketColors = LocalMarketColors.current
     val glass = LocalGlassStyle.current
+    val eventsColors = rememberEventsColors()
     val canRequestAds by ConsentManager.canRequestAds.collectAsStateWithLifecycle()
 
     Scaffold(
         modifier = modifier
             .fillMaxSize()
             .testTag("stock_events_screen"),
-        containerColor = Color.Transparent,
+        containerColor = eventsColors.screenBg,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
     ) { innerPadding ->
         Column(
@@ -152,8 +155,8 @@ fun StockEventsScreen(
                         Column {
                             Text(
                                 text = "Stock Market Events",
-                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onBackground,
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                color = eventsColors.primaryText,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -165,7 +168,7 @@ fun StockEventsScreen(
                                         fontSize = 10.5.sp,
                                         fontWeight = FontWeight.Medium,
                                     ),
-                                    color = marketColors.mutedText,
+                                    color = eventsColors.mutedText,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.testTag("stock_events_synced_at"),
@@ -246,7 +249,7 @@ fun StockEventsScreen(
                                 )
                                 Text(
                                     text = "Couldn't load Stock Events",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                                     textAlign = TextAlign.Center,
                                 )
                                 Text(
@@ -305,6 +308,7 @@ private fun StockEventsContentBody(
 ) {
     val marketColors = LocalMarketColors.current
     val glass = LocalGlassStyle.current
+    val eventsColors = rememberEventsColors()
     val context = LocalContext.current
 
     PullToRefreshBox(
@@ -387,8 +391,12 @@ private fun StockEventsContentBody(
                     },
                     shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = glass.cardFill,
-                        unfocusedContainerColor = glass.cardFill,
+                        focusedContainerColor = eventsColors.cardBg,
+                        unfocusedContainerColor = eventsColors.cardBg,
+                        focusedBorderColor = eventsColors.accentBlueFg.copy(alpha = 0.7f),
+                        unfocusedBorderColor = eventsColors.cardBorder,
+                        focusedTextColor = eventsColors.primaryText,
+                        unfocusedTextColor = eventsColors.primaryText,
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -405,13 +413,13 @@ private fun StockEventsContentBody(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = glass.cardFill,
+                        color = eventsColors.cardBg,
                         border = BorderStroke(
-                            width = 0.8.dp,
+                            width = 1.dp,
                             color = if (!uiState.showAllUpcoming) {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                eventsColors.accentBlueBorder
                             } else {
-                                marketColors.border
+                                eventsColors.cardBorder
                             },
                         ),
                         modifier = Modifier
@@ -513,7 +521,7 @@ private fun StockEventsContentBody(
 
                     StockEventType.entries.forEach { type ->
                         val count = uiState.typeCounts[type] ?: 0
-                        val palette = eventTypeBadgeColors(type = type, isDark = glass.isDark)
+                        val palette = eventsStockTypeBadgeColors(type = type, isDark = eventsColors.isDark)
                         FilterChip(
                             selected = type in uiState.selectedTypes,
                             onClick = { onToggleType(type) },
@@ -525,7 +533,8 @@ private fun StockEventsContentBody(
                                 )
                             },
                             colors = FilterChipDefaults.filterChipColors(
-                                containerColor = glass.pillFill,
+                                containerColor = eventsColors.pillBg,
+                                labelColor = eventsColors.mutedText,
                                 selectedContainerColor = palette.bg,
                                 selectedLabelColor = palette.fg,
                             ),
@@ -642,7 +651,7 @@ private fun StockEventDayHeader(
     group: StockEventDateGroup,
     modifier: Modifier = Modifier,
 ) {
-    val marketColors = LocalMarketColors.current
+    val eventsColors = rememberEventsColors()
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -654,27 +663,19 @@ private fun StockEventDayHeader(
         Text(
             text = group.dayHeader,
             style = MaterialTheme.typography.titleSmall.copy(
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 0.1.sp,
             ),
-            color = MaterialTheme.colorScheme.onBackground,
+            color = eventsColors.primaryText,
         )
         if (group.relativeBadge != null) {
             val isToday = group.relativeBadge == "Today"
             Surface(
                 shape = RoundedCornerShape(99.dp),
-                color = if (isToday) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    marketColors.bullishContainer
-                },
+                color = if (isToday) eventsColors.accentBlueBg else eventsColors.positiveBg,
                 border = BorderStroke(
-                    width = 0.6.dp,
-                    color = if (isToday) {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-                    } else {
-                        marketColors.bullish.copy(alpha = 0.35f)
-                    },
+                    width = 0.8.dp,
+                    color = if (isToday) eventsColors.accentBlueBorder else eventsColors.positiveBorder,
                 ),
             ) {
                 Text(
@@ -683,11 +684,7 @@ private fun StockEventDayHeader(
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                     ),
-                    color = if (isToday) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        marketColors.bullish
-                    },
+                    color = if (isToday) eventsColors.accentBlueFg else eventsColors.positiveText,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                 )
             }
@@ -696,7 +693,7 @@ private fun StockEventDayHeader(
         Text(
             text = "${group.events.size}",
             style = MonoNumericStyle.copy(fontSize = 11.sp),
-            color = marketColors.mutedText,
+            color = eventsColors.mutedText,
         )
     }
 }
@@ -706,16 +703,15 @@ internal fun StockEventRowCard(
     event: StockEventItem,
     onClick: () -> Unit,
 ) {
-    val glass = LocalGlassStyle.current
-    val marketColors = LocalMarketColors.current
+    val eventsColors = rememberEventsColors()
     val hasValidUrl = isSafeHttpsUrl(event.url)
     val type = event.eventType ?: StockEventType.RESULTS
-    val badgeColors = eventTypeBadgeColors(type = type, isDark = glass.isDark)
+    val badgeColors = eventsStockTypeBadgeColors(type = type, isDark = eventsColors.isDark)
 
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = glass.cardFill,
-        border = BorderStroke(0.75.dp, marketColors.border),
+        color = eventsColors.cardBg,
+        border = BorderStroke(1.dp, eventsColors.cardBorder),
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
@@ -737,6 +733,7 @@ internal fun StockEventRowCard(
                     logoUrl = event.logoUrl,
                     company = event.company,
                     ticker = event.ticker,
+                    sizeDp = 38,
                 )
 
                 Column(
@@ -746,9 +743,9 @@ internal fun StockEventRowCard(
                     Text(
                         text = event.company,
                         style = MaterialTheme.typography.titleSmall.copy(
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.ExtraBold,
                         ),
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = eventsColors.primaryText,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -759,7 +756,7 @@ internal fun StockEventRowCard(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
                             ),
-                            color = marketColors.mutedText,
+                            color = eventsColors.mutedText,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -772,7 +769,7 @@ internal fun StockEventRowCard(
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontWeight = FontWeight.Bold,
                         ),
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = eventsColors.primaryText,
                         textAlign = TextAlign.End,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -790,7 +787,7 @@ internal fun StockEventRowCard(
                 Surface(
                     shape = RoundedCornerShape(6.dp),
                     color = badgeColors.bg,
-                    border = BorderStroke(0.5.dp, badgeColors.border),
+                    border = BorderStroke(0.6.dp, badgeColors.border),
                 ) {
                     Text(
                         text = badgeText,
@@ -809,7 +806,7 @@ internal fun StockEventRowCard(
                     Text(
                         text = event.sub.trim(),
                         style = MaterialTheme.typography.labelSmall,
-                        color = marketColors.mutedText,
+                        color = eventsColors.mutedText,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
@@ -820,22 +817,184 @@ internal fun StockEventRowCard(
     }
 }
 
+/**
+ * Strict 2-line compact stock event card for the Today's Events mobile layout.
+ */
+@Composable
+internal fun CompactStockEventCard(
+    event: StockEventItem,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val eventsColors = rememberEventsColors()
+    val hasValidUrl = isSafeHttpsUrl(event.url)
+    val type = event.eventType ?: StockEventType.RESULTS
+    val badgeColors = eventsStockTypeBadgeColors(type = type, isDark = eventsColors.isDark)
+    val shortBadge = compactBadgeLabel(event = event, type = type)
+    val metaText = remember(event.exchange, event.ticker, event.ltp) {
+        listOf(event.exchange.trim(), event.ticker.trim(), event.ltp.trim())
+            .filter { it.isNotEmpty() }
+            .joinToString(" · ")
+    }
+    val conciseDetail = remember(event.detail) {
+        event.detail.trim()
+            .replace(Regex("\\s*per share\\b", RegexOption.IGNORE_CASE), "/sh")
+    }
+    val conciseSub = remember(event.sub) {
+        val raw = event.sub.trim()
+        when {
+            raw.isEmpty() -> ""
+            raw.contains("schedule", ignoreCase = true) && raw.contains("bse", ignoreCase = true) -> ""
+            raw.contains("schedule", ignoreCase = true) && raw.contains("nse", ignoreCase = true) -> ""
+            raw.equals("BSE Schedule", ignoreCase = true) -> ""
+            raw.equals("NSE Schedule", ignoreCase = true) -> ""
+            else -> raw
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = eventsColors.cardBg,
+        border = BorderStroke(1.dp, eventsColors.cardBorder),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .then(if (hasValidUrl) Modifier.clickable(onClick = onClick) else Modifier)
+            .testTag("compact_stock_event_card_${event.stableKey}"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            StockEventLogoBox(
+                logoUrl = event.logoUrl,
+                company = event.company,
+                ticker = event.ticker,
+                sizeDp = 34,
+            )
+
+            // Center column: strictly 2 lines
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = event.company,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 13.sp,
+                    ),
+                    color = eventsColors.primaryText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(5.dp),
+                        color = badgeColors.bg,
+                        border = BorderStroke(0.5.dp, badgeColors.border),
+                    ) {
+                        Text(
+                            text = shortBadge,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = badgeColors.fg,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
+                        )
+                    }
+                    if (metaText.isNotEmpty()) {
+                        Text(
+                            text = metaText,
+                            style = MonoNumericStyle.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            color = eventsColors.mutedText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            // Right column: end-aligned concise value + optional short sub
+            if (conciseDetail.isNotEmpty() || conciseSub.isNotEmpty()) {
+                Column(
+                    modifier = Modifier.widthIn(max = 108.dp),
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    if (conciseDetail.isNotEmpty()) {
+                        Text(
+                            text = conciseDetail,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.5.sp,
+                            ),
+                            color = eventsColors.primaryText,
+                            textAlign = TextAlign.End,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (conciseSub.isNotEmpty()) {
+                        Text(
+                            text = conciseSub,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                            color = eventsColors.mutedText,
+                            textAlign = TextAlign.End,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun compactBadgeLabel(event: StockEventItem, type: StockEventType): String {
+    val raw = event.badge.trim()
+    return when {
+        raw.isEmpty() -> type.label
+        raw.contains("dividend", ignoreCase = true) -> "Dividend"
+        raw.contains("result", ignoreCase = true) -> "Results"
+        raw.contains("bonus", ignoreCase = true) -> "Bonus"
+        raw.contains("split", ignoreCase = true) -> "Split"
+        raw.contains("rights", ignoreCase = true) -> "Rights"
+        raw.contains("agm", ignoreCase = true) -> "AGM"
+        else -> type.label
+    }
+}
+
 @Composable
 private fun StockEventLogoBox(
     logoUrl: String,
     company: String,
     ticker: String,
+    sizeDp: Int = 38,
 ) {
     val context = LocalContext.current
     val imageLoader = rememberIpoImageLoader()
+    val eventsColors = rememberEventsColors()
     val cleanUrl = logoUrl.trim()
     val canLoad = isSafeHttpsUrl(cleanUrl)
 
     Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = if (canLoad) Color.White else pastelLogoBackground(company.ifBlank { ticker }),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.85f)),
-        modifier = Modifier.size(40.dp),
+        shape = RoundedCornerShape(9.dp),
+        color = eventsColors.logoBg,
+        border = BorderStroke(1.dp, eventsColors.logoBorder),
+        modifier = Modifier.size(sizeDp.dp),
     ) {
         if (canLoad) {
             val request = remember(cleanUrl, context) {
@@ -851,7 +1010,7 @@ private fun StockEventLogoBox(
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(4.dp),
+                    .padding(3.dp),
                 loading = {
                     MonogramFallbackBox(company = company, ticker = ticker)
                 },
@@ -870,24 +1029,26 @@ private fun MonogramFallbackBox(
     company: String,
     ticker: String,
 ) {
+    val eventsColors = rememberEventsColors()
     val initials = remember(company, ticker) {
         StockEventDateUtils.monogramInitials(company = company, ticker = ticker)
     }
-    val bg = remember(company, ticker) { pastelLogoBackground(company.ifBlank { ticker }) }
-    val fg = remember(company, ticker) { pastelLogoForeground(company.ifBlank { ticker }) }
+    val tint = remember(company, ticker, eventsColors.isDark) {
+        monogramTintColor(seed = company.ifBlank { ticker }, isDark = eventsColors.isDark)
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(bg),
+            .background(tint.copy(alpha = if (eventsColors.isDark) 0.18f else 0.12f)),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = initials,
             style = MaterialTheme.typography.labelMedium.copy(
                 fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
+                fontSize = 12.sp,
             ),
-            color = fg,
+            color = tint,
             maxLines = 1,
         )
     }
@@ -930,7 +1091,7 @@ private fun StockEventsEmptyCard(
             } else {
                 "No stock events in this 15-day window"
             },
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
         )
@@ -969,128 +1130,28 @@ private fun StockEventsEmptyCard(
     }
 }
 
-private data class EventBadgePalette(
-    val bg: Color,
-    val fg: Color,
-    val border: Color,
+private val MONOGRAM_DARK_TINTS = listOf(
+    Color(0xFF60A5FA),
+    Color(0xFFC084FC),
+    Color(0xFF4ADE80),
+    Color(0xFFFB923C),
+    Color(0xFFFBBF24),
+    Color(0xFFF472B6),
 )
 
-private fun eventTypeBadgeColors(
-    type: StockEventType,
-    isDark: Boolean,
-): EventBadgePalette = when (type) {
-    // dividend: soft sky blue
-    StockEventType.DIVIDEND -> if (isDark) {
-        EventBadgePalette(
-            bg = Color(0xFF0EA5E9).copy(alpha = 0.18f),
-            fg = Color(0xFF7DD3FC),
-            border = Color(0xFF38BDF8).copy(alpha = 0.35f),
-        )
-    } else {
-        EventBadgePalette(
-            bg = Color(0xFFE0F2FE),
-            fg = Color(0xFF0369A1),
-            border = Color(0xFFBAE6FD),
-        )
-    }
-    // split: soft purple
-    StockEventType.SPLIT -> if (isDark) {
-        EventBadgePalette(
-            bg = Color(0xFFA855F7).copy(alpha = 0.18f),
-            fg = Color(0xFFD8B4FE),
-            border = Color(0xFFC084FC).copy(alpha = 0.35f),
-        )
-    } else {
-        EventBadgePalette(
-            bg = Color(0xFFF3E8FF),
-            fg = Color(0xFF7E22CE),
-            border = Color(0xFFE9D5FF),
-        )
-    }
-    // bonus: soft emerald green
-    StockEventType.BONUS -> if (isDark) {
-        EventBadgePalette(
-            bg = Color(0xFF10B981).copy(alpha = 0.18f),
-            fg = Color(0xFF6EE7B7),
-            border = Color(0xFF34D399).copy(alpha = 0.35f),
-        )
-    } else {
-        EventBadgePalette(
-            bg = Color(0xFFD1FAE5),
-            fg = Color(0xFF047857),
-            border = Color(0xFFA7F3D0),
-        )
-    }
-    // rights: soft orange/peach
-    StockEventType.RIGHTS -> if (isDark) {
-        EventBadgePalette(
-            bg = Color(0xFFF97316).copy(alpha = 0.18f),
-            fg = Color(0xFFFDBA74),
-            border = Color(0xFFFB923C).copy(alpha = 0.35f),
-        )
-    } else {
-        EventBadgePalette(
-            bg = Color(0xFFFFEDD5),
-            fg = Color(0xFFC2410C),
-            border = Color(0xFFFED7AA),
-        )
-    }
-    // results: soft amber
-    StockEventType.RESULTS -> if (isDark) {
-        EventBadgePalette(
-            bg = Color(0xFFF59E0B).copy(alpha = 0.18f),
-            fg = Color(0xFFFCD34D),
-            border = Color(0xFFFBBF24).copy(alpha = 0.35f),
-        )
-    } else {
-        EventBadgePalette(
-            bg = Color(0xFFFEF3C7),
-            fg = Color(0xFFB45309),
-            border = Color(0xFFFDE68A),
-        )
-    }
-    // agm: soft indigo/slate
-    StockEventType.AGM -> if (isDark) {
-        EventBadgePalette(
-            bg = Color(0xFF6366F1).copy(alpha = 0.18f),
-            fg = Color(0xFFA5B4FC),
-            border = Color(0xFF818CF8).copy(alpha = 0.35f),
-        )
-    } else {
-        EventBadgePalette(
-            bg = Color(0xFFE0E7FF),
-            fg = Color(0xFF3730A3),
-            border = Color(0xFFC7D2FE),
-        )
-    }
-}
-
-private val PASTEL_BGS = listOf(
-    Color(0xFFE0F2FE),
-    Color(0xFFF3E8FF),
-    Color(0xFFD1FAE5),
-    Color(0xFFFFEDD5),
-    Color(0xFFFEF3C7),
-    Color(0xFFFCE7F3),
-)
-
-private val PASTEL_FGS = listOf(
+private val MONOGRAM_LIGHT_TINTS = listOf(
     Color(0xFF0369A1),
     Color(0xFF7E22CE),
-    Color(0xFF047857),
+    Color(0xFF15803D),
     Color(0xFFC2410C),
     Color(0xFFB45309),
     Color(0xFFBE185D),
 )
 
-private fun pastelLogoBackground(seed: String): Color {
-    val idx = abs(seed.hashCode()) % PASTEL_BGS.size
-    return PASTEL_BGS[idx]
-}
-
-private fun pastelLogoForeground(seed: String): Color {
-    val idx = abs(seed.hashCode()) % PASTEL_FGS.size
-    return PASTEL_FGS[idx]
+private fun monogramTintColor(seed: String, isDark: Boolean): Color {
+    val palette = if (isDark) MONOGRAM_DARK_TINTS else MONOGRAM_LIGHT_TINTS
+    val idx = abs(seed.hashCode()) % palette.size
+    return palette[idx]
 }
 
 internal fun openStockEventUrl(context: Context, url: String) {

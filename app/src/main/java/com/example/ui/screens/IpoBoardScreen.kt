@@ -89,6 +89,11 @@ import com.example.ui.components.ShareSummaryBottomSheet
 import com.example.ui.components.buildBoardShareMessage
 import com.example.ui.components.glassBorderStroke
 import com.example.ui.components.glassPanel
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.example.data.model.IndiaMarketPhase
+import com.example.data.model.IndiaMarketStatus
 import com.example.ui.theme.LocalGlassStyle
 import com.example.ui.theme.LocalMarketColors
 import com.example.ui.theme.MonoNumericStyle
@@ -124,6 +129,7 @@ fun IpoBoardScreen(
     onToggleBookmarkIpo: (String) -> Unit = {},
     onToggleCompactCards: (Boolean) -> Unit = {},
     onOpenExternalUrl: ((String) -> Unit)? = null,
+    marketStatusClockMs: Long? = null,
 ) {
     val context = LocalContext.current
     val openUrl: (String) -> Unit = remember(context, onOpenExternalUrl) {
@@ -139,6 +145,20 @@ fun IpoBoardScreen(
     val isListedTab = uiState.timelineTab == BoardTimelineTab.LISTED
     var shareTargetIpo by remember { mutableStateOf<IpoEntity?>(null) }
     var showBoardShareSheet by remember { mutableStateOf(false) }
+    var currentMarketClockMs by remember(marketStatusClockMs) {
+        mutableStateOf(marketStatusClockMs ?: System.currentTimeMillis())
+    }
+    if (marketStatusClockMs == null) {
+        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+            currentMarketClockMs = System.currentTimeMillis()
+        }
+        LaunchedEffect(uiState.lastSyncedLabel, uiState.isRefreshingCatalog, uiState.isRefreshing) {
+            currentMarketClockMs = System.currentTimeMillis()
+        }
+    }
+    val marketPhase = remember(currentMarketClockMs) {
+        IndiaMarketStatus.current(currentMarketClockMs)
+    }
 
     Column(
         modifier = modifier.fillMaxSize(),
@@ -390,7 +410,13 @@ fun IpoBoardScreen(
                                 lastSyncedLabel = uiState.lastSyncedLabel,
                                 isDataDelayed = uiState.isDataDelayed,
                                 isRefreshingCatalog = uiState.isRefreshingCatalog || uiState.isRefreshing,
-                                onRefreshCatalog = onRefreshCatalog,
+                                marketPhase = marketPhase,
+                                onRefreshCatalog = {
+                                    if (marketStatusClockMs == null) {
+                                        currentMarketClockMs = System.currentTimeMillis()
+                                    }
+                                    onRefreshCatalog()
+                                },
                                 onOpenCompare = { onOpenCompare(null) },
                                 onOpenRadar = onOpenRadar,
                                 onOpenMarketWrap = onOpenMarketWrap,
@@ -566,7 +592,7 @@ private fun CurrentGroupSectionLabel(
         Text(
             text = text,
             style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.ExtraBold,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -651,6 +677,7 @@ private fun MarketPulseBanner(
     lastSyncedLabel: String,
     isDataDelayed: Boolean = false,
     isRefreshingCatalog: Boolean,
+    marketPhase: IndiaMarketPhase = IndiaMarketPhase.CLOSED,
     onRefreshCatalog: () -> Unit,
     onOpenCompare: () -> Unit,
     onOpenRadar: () -> Unit,
@@ -755,13 +782,32 @@ private fun MarketPulseBanner(
             }
         }
 
-        // Quick-access Market Wrap pill (full width for zero clipping on 360dp phones)
+        // Quick-access Market Wrap pill with dynamic IST market session status badge
+        val wrapBadgeBg = when (marketPhase) {
+            IndiaMarketPhase.LIVE -> marketColors.bullishContainer
+            IndiaMarketPhase.PRE_OPEN -> marketColors.smeContainer
+            IndiaMarketPhase.EOD_RECAP -> MaterialTheme.colorScheme.primaryContainer
+            IndiaMarketPhase.CLOSED -> glass.pillFill
+        }
+        val wrapBadgeFg = when (marketPhase) {
+            IndiaMarketPhase.LIVE -> marketColors.bullish
+            IndiaMarketPhase.PRE_OPEN -> marketColors.smeBadge
+            IndiaMarketPhase.EOD_RECAP -> MaterialTheme.colorScheme.primary
+            IndiaMarketPhase.CLOSED -> marketColors.mutedText
+        }
+        val wrapCardBorder = when (marketPhase) {
+            IndiaMarketPhase.LIVE -> wrapBadgeFg.copy(alpha = 0.45f)
+            IndiaMarketPhase.PRE_OPEN -> wrapBadgeFg.copy(alpha = 0.40f)
+            IndiaMarketPhase.EOD_RECAP -> wrapBadgeFg.copy(alpha = 0.35f)
+            IndiaMarketPhase.CLOSED -> marketColors.border
+        }
+
         Surface(
             onClick = onOpenMarketWrap,
             shape = RoundedCornerShape(11.dp),
             color = glass.cardFill,
             contentColor = MaterialTheme.colorScheme.onSurface,
-            border = BorderStroke(0.8.dp, marketColors.bullish.copy(alpha = 0.45f)),
+            border = BorderStroke(0.8.dp, wrapCardBorder),
             modifier = Modifier
                 .fillMaxWidth()
                 .minimumInteractiveComponentSize()
@@ -782,7 +828,7 @@ private fun MarketPulseBanner(
                     Icon(
                         imageVector = Icons.AutoMirrored.Outlined.ShowChart,
                         contentDescription = "Open Market Wrap",
-                        tint = marketColors.bullish,
+                        tint = wrapBadgeFg,
                         modifier = Modifier.size(18.dp),
                     )
                     Text(
@@ -792,21 +838,33 @@ private fun MarketPulseBanner(
                         maxLines = 1,
                         softWrap = false,
                     )
-                    Box(
+                    Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(5.dp))
-                            .background(marketColors.bullishContainer)
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                            .background(wrapBadgeBg)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .testTag("market_wrap_status_badge"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
+                        if (marketPhase.showLiveDot) {
+                            Box(
+                                modifier = Modifier
+                                    .size(5.dp)
+                                    .clip(CircleShape)
+                                    .background(wrapBadgeFg),
+                            )
+                        }
                         Text(
-                            text = "LIVE",
+                            text = marketPhase.badgeLabel,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.4.sp,
                             ),
-                            color = marketColors.bullish,
+                            color = wrapBadgeFg,
                             maxLines = 1,
+                            softWrap = false,
                         )
                     }
                     Text(

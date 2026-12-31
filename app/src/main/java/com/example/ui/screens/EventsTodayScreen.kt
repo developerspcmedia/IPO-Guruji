@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,14 +22,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.EventNote
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,8 +37,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -45,12 +53,20 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.EconomicEventItem
 import com.example.data.model.isSafeHttpsUrl
 import com.example.ui.components.GlassCircleIconButton
 import com.example.ui.theme.LocalGlassStyle
 import com.example.ui.theme.LocalMarketColors
 import com.example.ui.theme.MonoNumericStyle
+import com.example.ui.theme.rememberEventsColors
 import com.example.ui.viewmodel.EventsTodayUiState
+
+private enum class TodayEventsFilter(val tag: String) {
+    ALL("all"),
+    STOCKS("stocks"),
+    MACRO("macro"),
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -59,16 +75,28 @@ fun EventsTodayScreen(
     onRefresh: () -> Unit,
     onOpenFullStockEvents: () -> Unit,
     onOpenFullEconomicCalendar: () -> Unit,
+    onOpenMenu: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val marketColors = LocalMarketColors.current
+    val eventsColors = rememberEventsColors()
     val context = LocalContext.current
+
+    var selectedSegment by rememberSaveable { mutableStateOf(TodayEventsFilter.ALL) }
+    var activeEconomicDetail by remember { mutableStateOf<EconomicEventItem?>(null) }
+
+    val compactDateChip = remember(uiState.todayIst) {
+        "${uiState.todayIst.formatShort()} · IST"
+    }
+    val stockCount = uiState.todayStockEvents.size
+    val macroCount = uiState.todayEconomicEvents.size
+    val showStocks = selectedSegment == TodayEventsFilter.ALL || selectedSegment == TodayEventsFilter.STOCKS
+    val showMacro = selectedSegment == TodayEventsFilter.ALL || selectedSegment == TodayEventsFilter.MACRO
 
     Scaffold(
         modifier = modifier
             .fillMaxSize()
             .testTag("events_today_screen"),
-        containerColor = Color.Transparent,
+        containerColor = eventsColors.screenBg,
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -82,59 +110,77 @@ fun EventsTodayScreen(
                     .widthIn(max = 760.dp)
                     .weight(1f),
             ) {
-                // Header: "Today's Events" + IST date chip + Refresh button
+                // Compact header row: Menu toggle on left, Title + unclipped IST date/counts, Refresh on right
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 6.dp)
                         .testTag("events_today_header"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
+                    GlassCircleIconButton(
+                        onClick = onOpenMenu,
+                        icon = Icons.Rounded.Menu,
+                        contentDescription = "Open navigation menu",
+                        modifier = Modifier.testTag("events_menu_drawer_button"),
+                    )
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         Text(
                             text = "Today's Events",
-                            style = MaterialTheme.typography.headlineSmall.copy(
+                            style = MaterialTheme.typography.titleLarge.copy(
                                 fontWeight = FontWeight.ExtraBold,
                                 letterSpacing = (-0.3).sp,
+                                fontSize = 19.sp,
                             ),
-                            color = MaterialTheme.colorScheme.onBackground,
+                            color = eventsColors.primaryText,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Surface(
-                            shape = RoundedCornerShape(99.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                            border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                            modifier = Modifier.testTag("events_today_date_chip"),
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            Surface(
+                                shape = RoundedCornerShape(99.dp),
+                                color = eventsColors.accentBlueBg,
+                                border = BorderStroke(0.7.dp, eventsColors.accentBlueBorder),
+                                modifier = Modifier.testTag("events_today_date_chip"),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.CalendarMonth,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(13.dp),
-                                )
                                 Text(
-                                    text = uiState.todayDateChip,
+                                    text = compactDateChip,
                                     style = MonoNumericStyle.copy(
-                                        fontSize = 11.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.SemiBold,
                                     ),
-                                    color = MaterialTheme.colorScheme.primary,
+                                    color = eventsColors.accentBlueFg,
                                     maxLines = 1,
                                     softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                 )
                             }
+                            Text(
+                                text = "$stockCount Stocks · $macroCount Macro",
+                                style = MonoNumericStyle.copy(
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                                color = eventsColors.mutedText,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("events_today_summary_counts"),
+                            )
                         }
                     }
+
+                    Spacer(modifier = Modifier.width(6.dp))
 
                     if (uiState.isRefreshing) {
                         Box(
@@ -144,8 +190,9 @@ fun EventsTodayScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(18.dp),
                                 strokeWidth = 2.dp,
+                                color = eventsColors.accentBlueFg,
                             )
                         }
                     } else {
@@ -158,6 +205,19 @@ fun EventsTodayScreen(
                     }
                 }
 
+                // Slim segmented jump bar: [ All Today | Stocks (N) | Macro (M) ]
+                TodaySegmentedJumpBar(
+                    selected = selectedSegment,
+                    stockCount = stockCount,
+                    macroCount = macroCount,
+                    onSelect = { selectedSegment = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
                 if (uiState.isLoading && !uiState.hasStockData && !uiState.hasEconomicData) {
                     Box(
                         modifier = Modifier
@@ -169,11 +229,11 @@ fun EventsTodayScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            CircularProgressIndicator()
+                            CircularProgressIndicator(color = eventsColors.accentBlueFg)
                             Text(
                                 text = "Loading today's events…",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = marketColors.mutedText,
+                                color = eventsColors.mutedText,
                             )
                         }
                     }
@@ -188,10 +248,10 @@ fun EventsTodayScreen(
                                 .fillMaxSize()
                                 .testTag("events_today_list"),
                             contentPadding = PaddingValues(
-                                start = 16.dp,
-                                end = 16.dp,
-                                top = 2.dp,
-                                bottom = 24.dp,
+                                start = 14.dp,
+                                end = 14.dp,
+                                top = 4.dp,
+                                bottom = 22.dp,
                             ),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
@@ -199,8 +259,8 @@ fun EventsTodayScreen(
                                 item(key = "today_error_banner") {
                                     Surface(
                                         shape = RoundedCornerShape(12.dp),
-                                        color = marketColors.bearishContainer,
-                                        border = BorderStroke(0.7.dp, marketColors.bearish.copy(alpha = 0.4f)),
+                                        color = eventsColors.negativeBg,
+                                        border = BorderStroke(1.dp, eventsColors.negativeBorder),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .testTag("events_today_error_banner"),
@@ -215,7 +275,7 @@ fun EventsTodayScreen(
                                             Text(
                                                 text = uiState.errorMessage,
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = marketColors.bearish,
+                                                color = eventsColors.negativeText,
                                                 modifier = Modifier.weight(1f),
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
@@ -226,7 +286,7 @@ fun EventsTodayScreen(
                                                     .minimumInteractiveComponentSize()
                                                     .testTag("events_today_banner_retry"),
                                             ) {
-                                                Text("Retry", color = marketColors.bearish)
+                                                Text("Retry", color = eventsColors.negativeText)
                                             }
                                         }
                                     }
@@ -234,84 +294,185 @@ fun EventsTodayScreen(
                             }
 
                             // Section 1: India Stock Market Events Today
-                            item(key = "section_stock_header") {
-                                EventsTodaySectionHeader(
-                                    title = "India Stock Market Events Today",
-                                    count = uiState.todayStockEvents.size,
-                                    testTag = "events_today_stock_header",
-                                )
-                            }
-
-                            if (uiState.todayStockEvents.isEmpty()) {
-                                item(key = "section_stock_empty") {
-                                    EventsTodayEmptyCard(
-                                        message = "No corporate stock events scheduled today.",
-                                        testTag = "events_today_stock_empty",
+                            if (showStocks) {
+                                item(key = "section_stock_header") {
+                                    EventsTodaySectionHeader(
+                                        title = "India Stock Market Events Today",
+                                        count = stockCount,
+                                        testTag = "events_today_stock_header",
                                     )
                                 }
-                            } else {
-                                items(
-                                    items = uiState.todayStockEvents,
-                                    key = { event -> "today_stock_${event.stableKey}" },
-                                ) { event ->
-                                    StockEventRowCard(
-                                        event = event,
-                                        onClick = {
-                                            if (isSafeHttpsUrl(event.url)) {
-                                                openStockEventUrl(context, event.url)
-                                            }
-                                        },
+
+                                if (uiState.todayStockEvents.isEmpty()) {
+                                    item(key = "section_stock_empty") {
+                                        EventsTodayEmptyCard(
+                                            message = "No corporate stock events scheduled today.",
+                                            testTag = "events_today_stock_empty",
+                                        )
+                                    }
+                                } else {
+                                    items(
+                                        items = uiState.todayStockEvents,
+                                        key = { event -> "today_stock_${event.stableKey}" },
+                                    ) { event ->
+                                        CompactStockEventCard(
+                                            event = event,
+                                            onClick = {
+                                                if (isSafeHttpsUrl(event.url)) {
+                                                    openStockEventUrl(context, event.url)
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+
+                                item(key = "section_stock_cta") {
+                                    FullCalendarPillButton(
+                                        label = "See Full Stock Events",
+                                        onClick = onOpenFullStockEvents,
+                                        testTag = "see_full_stock_events_button",
                                     )
                                 }
                             }
 
-                            item(key = "section_stock_cta") {
-                                FullCalendarPillButton(
-                                    label = "See Full Stock Events",
-                                    onClick = onOpenFullStockEvents,
-                                    testTag = "see_full_stock_events_button",
-                                    modifier = Modifier.padding(top = 2.dp),
-                                )
-                            }
-
-                            item(key = "sections_spacer") {
-                                Spacer(modifier = Modifier.height(10.dp))
+                            if (showStocks && showMacro) {
+                                item(key = "sections_spacer") {
+                                    // 10.dp LazyColumn gap + 8.dp Spacer = 18.dp between sections
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                }
                             }
 
                             // Section 2: Economic Calendar Today
-                            item(key = "section_econ_header") {
-                                EventsTodaySectionHeader(
-                                    title = "Economic Calendar Today",
-                                    count = uiState.todayEconomicEvents.size,
-                                    testTag = "events_today_econ_header",
-                                )
-                            }
-
-                            if (uiState.todayEconomicEvents.isEmpty()) {
-                                item(key = "section_econ_empty") {
-                                    EventsTodayEmptyCard(
-                                        message = "No macro economic releases scheduled today.",
-                                        testTag = "events_today_econ_empty",
+                            if (showMacro) {
+                                item(key = "section_econ_header") {
+                                    EventsTodaySectionHeader(
+                                        title = "Economic Calendar Today",
+                                        count = macroCount,
+                                        testTag = "events_today_econ_header",
                                     )
                                 }
-                            } else {
-                                items(
-                                    items = uiState.todayEconomicEvents,
-                                    key = { event -> "today_econ_${event.stableKey}" },
-                                ) { event ->
-                                    EconomicEventCard(event = event)
+
+                                if (uiState.todayEconomicEvents.isEmpty()) {
+                                    item(key = "section_econ_empty") {
+                                        EventsTodayEmptyCard(
+                                            message = "No macro economic releases scheduled today.",
+                                            testTag = "events_today_econ_empty",
+                                        )
+                                    }
+                                } else {
+                                    items(
+                                        items = uiState.todayEconomicEvents,
+                                        key = { event -> "today_econ_${event.stableKey}" },
+                                    ) { event ->
+                                        CompactEconomicEventCard(
+                                            event = event,
+                                            onClick = { activeEconomicDetail = event },
+                                        )
+                                    }
+                                }
+
+                                item(key = "section_econ_cta") {
+                                    FullCalendarPillButton(
+                                        label = "See Full Economic Calendar",
+                                        onClick = onOpenFullEconomicCalendar,
+                                        testTag = "see_full_economic_calendar_button",
+                                    )
                                 }
                             }
-
-                            item(key = "section_econ_cta") {
-                                FullCalendarPillButton(
-                                    label = "See Full Economic Calendar",
-                                    onClick = onOpenFullEconomicCalendar,
-                                    testTag = "see_full_economic_calendar_button",
-                                    modifier = Modifier.padding(top = 2.dp),
-                                )
-                            }
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    activeEconomicDetail?.let { detailEvent ->
+        EconomicEventDetailSheet(
+            event = detailEvent,
+            onDismiss = { activeEconomicDetail = null },
+        )
+    }
+}
+
+@Composable
+private fun TodaySegmentedJumpBar(
+    selected: TodayEventsFilter,
+    stockCount: Int,
+    macroCount: Int,
+    onSelect: (TodayEventsFilter) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val marketColors = LocalMarketColors.current
+    val glass = LocalGlassStyle.current
+    val items = listOf(
+        TodayEventsFilter.ALL to "All Today",
+        TodayEventsFilter.STOCKS to "Stocks ($stockCount)",
+        TodayEventsFilter.MACRO to "Macro ($macroCount)",
+    )
+
+    val trackColor = if (glass.isGlass) {
+        glass.pillFill
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+    }
+    val activeFill = when {
+        glass.isGlass && glass.isDark -> glass.elevatedFill
+        glass.isGlass -> Color(0xE8FFFFFF)
+        else -> MaterialTheme.colorScheme.surface
+    }
+
+    Surface(
+        shape = RoundedCornerShape(99.dp),
+        color = trackColor,
+        border = BorderStroke(1.dp, marketColors.border),
+        modifier = modifier.testTag("events_today_segmented_bar"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items.forEach { (filter, label) ->
+                val isSelected = selected == filter
+                Surface(
+                    shape = RoundedCornerShape(99.dp),
+                    color = if (isSelected) activeFill else Color.Transparent,
+                    border = if (isSelected) {
+                        BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
+                    } else {
+                        null
+                    },
+                    shadowElevation = if (isSelected) 2.dp else 0.dp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .clickable { onSelect(filter) }
+                        .testTag("events_segment_${filter.tag}"),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontSize = 12.5.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            ),
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                marketColors.mutedText
+                            },
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
@@ -325,42 +486,42 @@ private fun EventsTodaySectionHeader(
     count: Int,
     testTag: String,
 ) {
-    val marketColors = LocalMarketColors.current
-    val glass = LocalGlassStyle.current
+    val eventsColors = rememberEventsColors()
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 4.dp, bottom = 2.dp)
+            .padding(top = 2.dp, bottom = 0.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium.copy(
-                fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 14.5.sp,
             ),
-            color = MaterialTheme.colorScheme.onBackground,
+            color = eventsColors.primaryText,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
         Surface(
             shape = RoundedCornerShape(99.dp),
-            color = glass.pillFill,
-            border = BorderStroke(0.6.dp, marketColors.border),
+            color = eventsColors.pillBg,
+            border = BorderStroke(0.8.dp, eventsColors.cardBorder),
         ) {
             Text(
                 text = "$count today",
                 style = MonoNumericStyle.copy(
-                    fontSize = 10.5.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
                 ),
-                color = marketColors.mutedText,
+                color = eventsColors.mutedText,
                 maxLines = 1,
                 softWrap = false,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.5.dp),
             )
         }
     }
@@ -371,13 +532,12 @@ private fun EventsTodayEmptyCard(
     message: String,
     testTag: String,
 ) {
-    val marketColors = LocalMarketColors.current
-    val glass = LocalGlassStyle.current
+    val eventsColors = rememberEventsColors()
 
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = glass.cardFill,
-        border = BorderStroke(0.7.dp, marketColors.border),
+        color = eventsColors.cardBg,
+        border = BorderStroke(1.dp, eventsColors.cardBorder),
         modifier = Modifier
             .fillMaxWidth()
             .testTag(testTag),
@@ -385,21 +545,21 @@ private fun EventsTodayEmptyCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 18.dp),
+                .padding(horizontal = 14.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Outlined.EventNote,
                 contentDescription = null,
-                tint = marketColors.mutedText,
+                tint = eventsColors.mutedText,
                 modifier = Modifier.size(18.dp),
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodySmall,
-                color = marketColors.mutedText,
+                color = eventsColors.mutedText,
                 textAlign = TextAlign.Center,
             )
         }
@@ -413,18 +573,17 @@ private fun FullCalendarPillButton(
     testTag: String,
     modifier: Modifier = Modifier,
 ) {
-    val glass = LocalGlassStyle.current
-    val marketColors = LocalMarketColors.current
+    val eventsColors = rememberEventsColors()
 
     OutlinedButton(
         onClick = onClick,
         shape = RoundedCornerShape(99.dp),
         colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = glass.cardFill,
-            contentColor = MaterialTheme.colorScheme.onSurface,
+            containerColor = eventsColors.actionBtnBg,
+            contentColor = eventsColors.actionBtnText,
         ),
-        border = BorderStroke(0.9.dp, marketColors.border),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        border = BorderStroke(1.dp, eventsColors.actionBtnBorder),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
         modifier = modifier
             .fillMaxWidth()
             .minimumInteractiveComponentSize()
@@ -432,7 +591,11 @@ private fun FullCalendarPillButton(
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+            ),
+            color = eventsColors.actionBtnText,
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
@@ -441,7 +604,8 @@ private fun FullCalendarPillButton(
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
             contentDescription = null,
-            modifier = Modifier.size(16.dp),
+            tint = eventsColors.actionBtnText,
+            modifier = Modifier.size(15.dp),
         )
     }
 }

@@ -204,7 +204,7 @@ internal fun DetailHeroSummaryCard(
                         text = ipo.companyName,
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontFamily = InterSans,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.ExtraBold,
                         ),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 2,
@@ -366,7 +366,7 @@ internal fun IpoScheduleTimelineCard(
                     Text(
                         text = "IPO Schedule",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -780,7 +780,7 @@ internal fun LiveSubscriptionCard(
                     Text(
                         text = "Subscription",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1032,7 +1032,7 @@ internal fun IpoDetailsBreakdownCard(ipo: IpoEntity) {
             Text(
                 text = "IPO Details",
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Spacer(modifier = Modifier.height(12.dp))
@@ -1301,7 +1301,7 @@ internal fun KnowBeforeInvestingCard(ipo: IpoEntity) {
             Text(
                 text = "Know Before Investing",
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Spacer(modifier = Modifier.height(10.dp))
@@ -1411,7 +1411,7 @@ internal fun IpoDisclaimerCard() {
                 Text(
                     text = "Disclaimer",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
@@ -1594,7 +1594,7 @@ internal fun IpoFaqsCard(
             Text(
                 text = "Frequently Asked Questions",
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Spacer(modifier = Modifier.height(6.dp))
@@ -1679,7 +1679,7 @@ internal fun EditorialSummaryCard(
                 Text(
                     text = "IPO Guruji Editorial Summary",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
@@ -1724,7 +1724,7 @@ internal fun CompanyOfficeContactCard(
             Text(
                 text = "Company Registered Office & Investor Desk",
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.onSurface,
             )
 

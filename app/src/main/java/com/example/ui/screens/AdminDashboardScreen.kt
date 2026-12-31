@@ -171,7 +171,7 @@ fun AdminDashboardScreen(
                             Text(
                                 text = "Admin Dashboard",
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.ExtraBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -569,7 +569,7 @@ private fun AdminSignInGate(
                 Text(
                     text = "Admin Dashboard Sign-In",
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.ExtraBold,
                     textAlign = TextAlign.Center,
                 )
 
@@ -672,7 +672,7 @@ private fun AdminUnauthorizedGate(
                 Text(
                     text = "Read-Only Viewer Account",
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.ExtraBold,
                     textAlign = TextAlign.Center,
                 )
 
@@ -756,7 +756,7 @@ private fun AdminProfileBannerCard(
                             text = uiState.adminProfile?.displayName?.ifBlank { authSession.displayName }
                                 ?: authSession.displayName,
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.ExtraBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -936,7 +936,7 @@ private fun AdminIpoManageCard(
                     Text(
                         text = ipo.companyName,
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.ExtraBold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )

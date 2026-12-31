@@ -230,7 +230,7 @@ fun IpoCard(
                                     fontFamily = InterSans,
                                     fontSize = 16.sp,
                                     lineHeight = 20.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.ExtraBold,
                                     letterSpacing = (-0.15).sp,
                                 ),
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -772,7 +772,7 @@ private fun CompactIpoCardBody(
                     text = ipo.companyName,
                     style = MaterialTheme.typography.titleSmall.copy(
                         fontFamily = InterSans,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.ExtraBold,
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,

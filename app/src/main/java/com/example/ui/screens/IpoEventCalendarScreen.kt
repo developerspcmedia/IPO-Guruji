@@ -324,7 +324,7 @@ fun IpoEventCalendarScreen(
                     Text(
                         text = "IPO Event Calendar",
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -381,7 +381,7 @@ fun IpoEventCalendarScreen(
                         Text(
                             text = "No upcoming IPO events",
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.ExtraBold,
                         )
                         Text(
                             text = "Tap Refresh or switch board filter to view scheduled IPO open, close, allotment, and listing dates.",
@@ -585,7 +585,7 @@ private fun CalendarDayGroupSection(
                         Text(
                             text = dayGroup.formattedDate,
                             style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.5.sp),
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -876,7 +876,7 @@ private fun MarketHolidayCard(
                     Text(
                         text = holiday.title,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.ExtraBold,
                         color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

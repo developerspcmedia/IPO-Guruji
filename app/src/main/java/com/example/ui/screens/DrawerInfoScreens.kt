@@ -261,7 +261,7 @@ fun PrivacyPolicyScreen(
                         Text(
                             text = "Privacy at a Glance",
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
@@ -299,7 +299,7 @@ fun PrivacyPolicyScreen(
                         Text(
                             text = "Privacy Inquiries & Data Deletion",
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.ExtraBold,
                         )
                     }
                     Text(
@@ -430,7 +430,7 @@ private fun LegalDocumentScreen(
                             Text(
                                 text = section.heading,
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.ExtraBold,
                             )
                             Text(
                                 text = section.body,
@@ -474,7 +474,7 @@ fun ContactUsDialog(
             Text(
                 text = "Contact IPO Guruji",
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.ExtraBold,
             )
         },
         text = {

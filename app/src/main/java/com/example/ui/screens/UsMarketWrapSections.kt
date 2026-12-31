@@ -270,7 +270,7 @@ internal fun UsRecapAndBreadthCard(
     ) {
         Text(
             text = "Session Recap & Breadth",
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
             color = MaterialTheme.colorScheme.onSurface,
         )
 
@@ -348,7 +348,7 @@ internal fun UsMacrosGridSection(
     ) {
         Text(
             text = "USA Rates & Macros",
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
             color = MaterialTheme.colorScheme.onBackground,
         )
         macros.chunked(2).forEach { pair ->
@@ -491,7 +491,7 @@ internal fun UsStockMoverRow(
         ) {
             Text(
                 text = IpoDateUtils.decodeHtmlEntities(stock.name.ifBlank { stock.ticker }),
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -575,7 +575,7 @@ internal fun UsSectorEtfBarsSection(
     ) {
         Text(
             text = "USA Sector ETFs",
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
             color = MaterialTheme.colorScheme.onSurface,
         )
         ranked.forEach { etf ->
@@ -707,7 +707,7 @@ internal fun UsMarketIpoCard(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     text = IpoDateUtils.decodeHtmlEntities(item.companyName),
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,

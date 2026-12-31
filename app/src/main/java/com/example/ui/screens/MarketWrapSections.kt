@@ -357,7 +357,7 @@ private fun FiiDiiSummaryCard(
         ) {
             Text(
                 text = "FII / DII Cash",
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
             )
@@ -548,7 +548,7 @@ private fun MarketBreadthCard(
     ) {
         Text(
             text = "Market Breadth",
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
         )
@@ -648,7 +648,7 @@ internal fun ExpandableHighlightsCard(
     ) {
         Text(
             text = "Daily Highlights",
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
             color = MaterialTheme.colorScheme.onSurface,
         )
         visibleItems.forEach { bullet ->
@@ -733,7 +733,7 @@ internal fun StockMoverRow(
         ) {
             Text(
                 text = stock.name.ifBlank { stock.ticker },
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

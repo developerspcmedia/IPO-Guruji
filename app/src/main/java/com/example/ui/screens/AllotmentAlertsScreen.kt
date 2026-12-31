@@ -229,10 +229,26 @@ fun AllotmentAlertsScreen(
             ) {
                 // Privacy Guarantee Vault Banner + Biometric Lock Control
                 item(key = "privacy_vault_banner") {
+                    val glass = LocalGlassStyle.current
+                    val isDark = glass.isDark
+                    val isGlass = glass.isGlass
+                    val vaultBg = when {
+                        isDark || isGlass -> marketColors.bullishContainer
+                        else -> Color(0xFFECFDF5)
+                    }
+                    val vaultBorder = when {
+                        isDark || isGlass -> marketColors.bullish.copy(alpha = 0.35f)
+                        else -> Color(0xFF86EFAC)
+                    }
+                    val vaultAccent = if (isDark) marketColors.bullish else Color(0xFF166534)
+                    val vaultBodyText = if (isDark) MaterialTheme.colorScheme.onSurface else Color(0xFF1E293B)
+                    val vaultLockIcon = if (isDark) MaterialTheme.colorScheme.primary else Color(0xFF1D4ED8)
+                    val vaultLockText = if (isDark) MaterialTheme.colorScheme.onSurface else Color(0xFF0F172A)
+
                     Surface(
                         shape = MaterialTheme.shapes.medium,
-                        color = marketColors.bullishContainer.copy(alpha = 0.72f),
-                        border = BorderStroke(1.dp, marketColors.bullish.copy(alpha = 0.35f)),
+                        color = vaultBg,
+                        border = BorderStroke(1.dp, vaultBorder),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("privacy_vault_banner"),
@@ -248,7 +264,7 @@ fun AllotmentAlertsScreen(
                                 Icon(
                                     imageVector = Icons.Outlined.Shield,
                                     contentDescription = null,
-                                    tint = marketColors.bullish,
+                                    tint = vaultAccent,
                                     modifier = Modifier
                                         .padding(top = 2.dp)
                                         .size(22.dp),
@@ -257,13 +273,13 @@ fun AllotmentAlertsScreen(
                                     Text(
                                         text = "Saved On Your Device",
                                         style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = marketColors.bullish,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = vaultAccent,
                                     )
                                     Text(
                                         text = "PAN profiles are saved only on your device. When you check allotment, your PAN is sent to the IPO registrar's website to fetch the result.",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        color = vaultBodyText,
                                     )
                                 }
                             }
@@ -280,7 +296,7 @@ fun AllotmentAlertsScreen(
                                     Icon(
                                         imageVector = if (biometricLockEnabled) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
+                                        tint = vaultLockIcon,
                                         modifier = Modifier.size(16.dp),
                                     )
                                     Text(
@@ -291,7 +307,7 @@ fun AllotmentAlertsScreen(
                                         },
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        color = vaultLockText,
                                     )
                                 }
                                 Row(
@@ -341,13 +357,24 @@ fun AllotmentAlertsScreen(
                     item(key = "status_feedback") {
                         val isError = !uiState.errorMessage.isNullOrBlank()
                         val msg = uiState.errorMessage ?: uiState.feedbackMessage.orEmpty()
+                        val glass = LocalGlassStyle.current
+                        val isDark = glass.isDark
+                        val isGlass = glass.isGlass
                         Surface(
                             shape = MaterialTheme.shapes.small,
                             color = if (isError) {
-                                MaterialTheme.colorScheme.errorContainer
+                                if (isDark || isGlass) MaterialTheme.colorScheme.errorContainer else Color(0xFFFEF2F2)
                             } else {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                if (isDark || isGlass) MaterialTheme.colorScheme.primaryContainer else Color(0xFFEFF6FF)
                             },
+                            border = BorderStroke(
+                                1.dp,
+                                if (isError) {
+                                    if (isDark || isGlass) marketColors.bearish.copy(alpha = 0.35f) else Color(0xFFFECACA)
+                                } else {
+                                    if (isDark || isGlass) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else Color(0xFFBFDBFE)
+                                },
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("allotment_feedback_banner"),
@@ -357,9 +384,9 @@ fun AllotmentAlertsScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Medium,
                                 color = if (isError) {
-                                    MaterialTheme.colorScheme.onErrorContainer
+                                    if (isDark) marketColors.bearish else Color(0xFF991B1B)
                                 } else {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                    if (isDark) MaterialTheme.colorScheme.onPrimaryContainer else Color(0xFF1E3A8A)
                                 },
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             )
@@ -392,7 +419,7 @@ fun AllotmentAlertsScreen(
                                     Text(
                                         text = "Quick 3-Step Setup",
                                         style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.ExtraBold,
                                     )
                                     Text(
                                         text = "$completedSteps of 3 steps complete",
@@ -581,7 +608,7 @@ fun AllotmentAlertsScreen(
                                 Text(
                                     text = "No private profiles saved yet",
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.ExtraBold,
                                 )
                                 Text(
                                     text = "Add one or multiple private Demat/PAN profiles (e.g., Self, Spouse, Parents) to get instant allotment alerts separately for each person.",
@@ -627,7 +654,7 @@ fun AllotmentAlertsScreen(
                                     Text(
                                         text = profile.displayName,
                                         style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.ExtraBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -824,7 +851,7 @@ fun AllotmentAlertsScreen(
                                 Text(
                                     text = "No IPO applications tracked yet",
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.ExtraBold,
                                 )
                                 Text(
                                     text = "Tap \"Track IPO\" above (or from any IPO Details page) to receive instant notifications the moment allotment goes live or shares are allotted.",
@@ -1036,7 +1063,7 @@ private fun AllotmentWatchCard(
                     Text(
                         text = watch.ipoName,
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.ExtraBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1192,7 +1219,7 @@ private fun PrivatePortfolioPnlCard(
                     Text(
                         text = "My Private IPO Portfolio & Listing P&L",
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
@@ -1341,7 +1368,7 @@ private fun PrivateVaultLockGate(
                 Text(
                     text = "Private Allotment Vault Locked",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
                 )

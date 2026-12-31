@@ -6,15 +6,20 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import com.example.data.model.EconomicCalendarResponse
 import com.example.data.model.EconomicEventItem
 import com.example.data.model.EconomicImpact
+import com.example.data.model.IndiaMarketPhase
+import com.example.data.model.IndiaMarketStatus
 import com.example.data.model.StockDayKey
 import com.example.data.model.StockEventItem
 import com.example.data.model.StockEventType
 import com.example.data.model.StockEventsResponse
+import java.util.Calendar
+import java.util.TimeZone
 import com.example.data.repository.EconomicCalendarRepository
 import com.example.data.repository.StockEventsRepository
 import com.example.ui.screens.EconomicCalendarScreen
@@ -311,6 +316,7 @@ class EventsAndEconomicCalendarTest {
             }
         }
 
+        composeRule.onNodeWithTag("events_menu_drawer_button").assertIsDisplayed()
         composeRule.onNodeWithText("Today's Events").assertIsDisplayed()
         composeRule.onNodeWithTag("events_today_date_chip").assertIsDisplayed()
         composeRule.onNodeWithText("India Stock Market Events Today").assertIsDisplayed()
@@ -360,5 +366,110 @@ class EventsAndEconomicCalendarTest {
             .performScrollToNode(hasText("Initial Jobless Claims (Wk Dec 26)"))
         composeRule.onNodeWithText("Initial Jobless Claims (Wk Dec 26)").assertIsDisplayed()
         composeRule.onNodeWithText("NIFTY IT").assertIsDisplayed()
+    }
+
+    @Test
+    fun eventsTodayScreen_compactCardsSegmentedBarAndDetailSheet() {
+        val stockResp = StockEventsResponse(
+            syncedAt = "2026-12-31T02:00:00+00:00",
+            events = listOf(
+                StockEventItem(
+                    id = "s-div-1",
+                    date = "2026-12-31",
+                    type = "dividend",
+                    badge = "Dividend-Ex date",
+                    company = "Can Fin Homes Ltd.",
+                    ticker = "CANFINHOME",
+                    exchange = "NSE",
+                    ltp = "₹747.60",
+                    detail = "₹8.50 per share",
+                    sub = "BSE/NSE Schedule",
+                ),
+            ),
+        )
+        val econResp = EconomicCalendarResponse(
+            syncedAt = "2026-12-31T02:00:00+00:00",
+            events = listOf(
+                EconomicEventItem(
+                    id = "e-macro-1",
+                    date = "2026-12-31",
+                    timeIst = "7:00 PM IST",
+                    sortTs = 1798723800,
+                    country = "US",
+                    countryNm = "USA",
+                    currency = "USD",
+                    title = "US Non-Farm Payrolls",
+                    impact = "high",
+                    actual = "210K",
+                    expected = "200K",
+                    previous = "190K",
+                    better = true,
+                    period = "Dec",
+                    impacted = listOf("NIFTY", "BANKNIFTY", "NIFTY IT", "USD/INR"),
+                    note = "Full detailed macro note paragraph hidden on compact card.",
+                ),
+            ),
+        )
+        val state = EventsTodayViewModel.buildUiState(
+            todayIst = StockDayKey(2026, 12, 31),
+            stockResponse = stockResp,
+            economicResponse = econResp,
+        )
+
+        composeRule.setContent {
+            IpoPulseTheme(darkTheme = true) {
+                EventsTodayScreen(
+                    uiState = state,
+                    onRefresh = {},
+                    onOpenFullStockEvents = {},
+                    onOpenFullEconomicCalendar = {},
+                )
+            }
+        }
+
+        // Compact header & segmented jump bar
+        composeRule.onNodeWithText("1 Stocks · 1 Macro").assertIsDisplayed()
+        composeRule.onNodeWithTag("events_today_segmented_bar").assertIsDisplayed()
+
+        // Compact stock card shortens "per share" to "/sh" and hides noisy "BSE/NSE Schedule"
+        composeRule.onNodeWithText("₹8.50/sh").assertIsDisplayed()
+        composeRule.onNodeWithText("BSE/NSE Schedule").assertDoesNotExist()
+
+        // Switch segment to Macro only
+        composeRule.onNodeWithTag("events_segment_macro").performClick()
+        composeRule.onNodeWithText("India Stock Market Events Today").assertDoesNotExist()
+        composeRule.onNodeWithText("US Non-Farm Payrolls").assertIsDisplayed()
+        // Note hidden on compact card; +2 overflow chip shown for 4 sectors (2 visible + 2)
+        composeRule.onNodeWithText("Full detailed macro note paragraph hidden on compact card.").assertDoesNotExist()
+        composeRule.onNodeWithText("+2").assertIsDisplayed()
+
+        // Tapping compact economic card opens detail ModalBottomSheet with full note & all sectors
+        composeRule.onNodeWithTag("compact_economic_event_card_e-macro-1").performClick()
+        composeRule.onNodeWithTag("economic_event_detail_sheet").assertIsDisplayed()
+        composeRule.onNodeWithText("Full detailed macro note paragraph hidden on compact card.").assertIsDisplayed()
+        composeRule.onNodeWithText("USD/INR").assertIsDisplayed()
+    }
+
+    @Test
+    fun indiaMarketStatus_classifiesIstSessionsAndWeekendsAccurately() {
+        fun istEpoch(year: Int, month: Int, day: Int, hour: Int, minute: Int): Long =
+            Calendar.getInstance(TimeZone.getTimeZone("Asia/Kolkata")).apply {
+                clear()
+                set(year, month - 1, day, hour, minute, 0)
+            }.timeInMillis
+
+        // Thursday 2026-12-31
+        assertEquals(IndiaMarketPhase.CLOSED, IndiaMarketStatus.current(istEpoch(2026, 12, 31, 8, 13)))
+        assertEquals("PREV CLOSE", IndiaMarketStatus.current(istEpoch(2026, 12, 31, 8, 13)).badgeLabel)
+        assertEquals(IndiaMarketPhase.PRE_OPEN, IndiaMarketStatus.current(istEpoch(2026, 12, 31, 9, 0)))
+        assertEquals(IndiaMarketPhase.PRE_OPEN, IndiaMarketStatus.current(istEpoch(2026, 12, 31, 9, 14)))
+        assertEquals(IndiaMarketPhase.LIVE, IndiaMarketStatus.current(istEpoch(2026, 12, 31, 9, 15)))
+        assertEquals(IndiaMarketPhase.LIVE, IndiaMarketStatus.current(istEpoch(2026, 12, 31, 15, 30)))
+        assertEquals(IndiaMarketPhase.EOD_RECAP, IndiaMarketStatus.current(istEpoch(2026, 12, 31, 15, 31)))
+        assertEquals(IndiaMarketPhase.EOD_RECAP, IndiaMarketStatus.current(istEpoch(2026, 12, 31, 22, 0)))
+
+        // Saturday 2027-01-02 & Sunday 2027-01-03 during trading hours -> CLOSED
+        assertEquals(IndiaMarketPhase.CLOSED, IndiaMarketStatus.current(istEpoch(2027, 1, 2, 11, 30)))
+        assertEquals(IndiaMarketPhase.CLOSED, IndiaMarketStatus.current(istEpoch(2027, 1, 3, 11, 30)))
     }
 }

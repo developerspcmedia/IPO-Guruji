@@ -1,75 +1,36 @@
 package com.example.ui.theme
 
 import androidx.compose.material3.Typography
-import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
-/** Display & heading geometric sans for crisp, bold news headlines, card titles, and section headers. */
-@OptIn(ExperimentalTextApi::class)
+/** Display & heading geometric sans for crisp, extra-bold news headlines, card titles, and section headers. */
 val PlusJakartaSans = FontFamily(
-    Font(
-        resId = R.font.plus_jakarta_sans,
-        weight = FontWeight.Normal,
-        variationSettings = FontVariation.Settings(FontVariation.weight(400)),
-    ),
-    Font(
-        resId = R.font.plus_jakarta_sans,
-        weight = FontWeight.Medium,
-        variationSettings = FontVariation.Settings(FontVariation.weight(500)),
-    ),
-    Font(
-        resId = R.font.plus_jakarta_sans,
-        weight = FontWeight.SemiBold,
-        variationSettings = FontVariation.Settings(FontVariation.weight(600)),
-    ),
-    Font(
-        resId = R.font.plus_jakarta_sans,
-        weight = FontWeight.Bold,
-        variationSettings = FontVariation.Settings(FontVariation.weight(700)),
-    ),
-    Font(
-        resId = R.font.plus_jakarta_sans,
-        weight = FontWeight.ExtraBold,
-        variationSettings = FontVariation.Settings(FontVariation.weight(800)),
-    ),
+    Font(resId = R.font.plus_jakarta_sans, weight = FontWeight.Normal),
+    Font(resId = R.font.plus_jakarta_sans_medium, weight = FontWeight.Medium),
+    Font(resId = R.font.plus_jakarta_sans_semibold, weight = FontWeight.SemiBold),
+    Font(resId = R.font.plus_jakarta_sans_bold, weight = FontWeight.Bold),
+    Font(resId = R.font.plus_jakarta_sans_extrabold, weight = FontWeight.ExtraBold),
 )
 
 /** High-legibility reading sans (Inter) optimized for financial summaries, tables, and dense labels. */
-@OptIn(ExperimentalTextApi::class)
 val InterSans = FontFamily(
-    Font(
-        resId = R.font.inter,
-        weight = FontWeight.Normal,
-        variationSettings = FontVariation.Settings(FontVariation.weight(400)),
-    ),
-    Font(
-        resId = R.font.inter,
-        weight = FontWeight.Medium,
-        variationSettings = FontVariation.Settings(FontVariation.weight(500)),
-    ),
-    Font(
-        resId = R.font.inter,
-        weight = FontWeight.SemiBold,
-        variationSettings = FontVariation.Settings(FontVariation.weight(600)),
-    ),
-    Font(
-        resId = R.font.inter,
-        weight = FontWeight.Bold,
-        variationSettings = FontVariation.Settings(FontVariation.weight(700)),
-    ),
+    Font(resId = R.font.inter, weight = FontWeight.Normal),
+    Font(resId = R.font.inter_medium, weight = FontWeight.Medium),
+    Font(resId = R.font.inter_semibold, weight = FontWeight.SemiBold),
+    Font(resId = R.font.inter_bold, weight = FontWeight.Bold),
+    Font(resId = R.font.inter_extrabold, weight = FontWeight.ExtraBold),
 )
 
 /** Tabular monospace for aligned ₹ prices, subscription multiples, lot sizes, and calendar dates. */
 val JetBrainsMono = FontFamily(
-    Font(R.font.jetbrains_mono, FontWeight.Normal),
-    Font(R.font.jetbrains_mono, FontWeight.Medium),
-    Font(R.font.jetbrains_mono, FontWeight.Bold),
+    Font(resId = R.font.jetbrains_mono, weight = FontWeight.Normal),
+    Font(resId = R.font.jetbrains_mono_medium, weight = FontWeight.Medium),
+    Font(resId = R.font.jetbrains_mono_bold, weight = FontWeight.Bold),
 )
 
 val MonoNumericStyle = TextStyle(
@@ -80,44 +41,45 @@ val MonoNumericStyle = TextStyle(
 val AppTypography = Typography(
     displaySmall = TextStyle(
         fontFamily = PlusJakartaSans,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.ExtraBold,
         fontSize = 28.sp,
         lineHeight = 35.sp,
-        letterSpacing = (-0.4).sp,
+        letterSpacing = (-0.5).sp,
     ),
     headlineMedium = TextStyle(
         fontFamily = PlusJakartaSans,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.ExtraBold,
         fontSize = 22.sp,
         lineHeight = 29.sp,
-        letterSpacing = (-0.25).sp,
+        letterSpacing = (-0.35).sp,
     ),
     headlineSmall = TextStyle(
         fontFamily = PlusJakartaSans,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.ExtraBold,
         fontSize = 18.sp,
         lineHeight = 25.sp,
-        letterSpacing = (-0.15).sp,
+        letterSpacing = (-0.25).sp,
     ),
     titleLarge = TextStyle(
         fontFamily = PlusJakartaSans,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.ExtraBold,
         fontSize = 18.5.sp,
         lineHeight = 25.sp,
-        letterSpacing = (-0.15).sp,
+        letterSpacing = (-0.25).sp,
     ),
     titleMedium = TextStyle(
         fontFamily = PlusJakartaSans,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.ExtraBold,
         fontSize = 15.5.sp,
         lineHeight = 22.sp,
-        letterSpacing = (-0.1).sp,
+        letterSpacing = (-0.15).sp,
     ),
     titleSmall = TextStyle(
         fontFamily = PlusJakartaSans,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.ExtraBold,
         fontSize = 13.5.sp,
         lineHeight = 19.sp,
+        letterSpacing = (-0.1).sp,
     ),
     bodyLarge = TextStyle(
         fontFamily = InterSans,

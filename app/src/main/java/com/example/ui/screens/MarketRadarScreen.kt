@@ -123,7 +123,7 @@ fun MarketRadarScreen(
                         Text(
                             text = "Subscription Radar",
                             style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.onBackground,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -220,7 +220,7 @@ fun MarketRadarScreen(
                                 Text(
                                     text = "Abhi koi IPO Live ya Allotment phase mein nahi hai.",
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.ExtraBold,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     textAlign = TextAlign.Center,
                                 )
@@ -336,7 +336,7 @@ private fun RadarRowCard(
                         Text(
                             text = ipo.companyName,
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,

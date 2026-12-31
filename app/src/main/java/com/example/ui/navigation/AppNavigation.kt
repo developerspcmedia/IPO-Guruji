@@ -111,6 +111,7 @@ import com.example.update.InAppReviewEligibilityPolicy
 import com.example.update.InAppUpdateUiState
 import com.example.update.PlayStoreRatingHelper
 import com.example.ui.theme.LocalGlassStyle
+import com.example.ui.theme.rememberEventsColors
 import com.example.ui.screens.AllotmentAlertsScreen
 import com.example.ui.screens.AllotmentHubScreen
 import com.example.ui.screens.CompareIposScreen
@@ -904,6 +905,7 @@ fun AppNavigation(
         val showSecondaryPageBanner = (isDrawerSubScreen && !isMarketWrapScreen && !isPrivacyScreen && !isTermsScreen && !isAdminDashboardScreen && !isUserProfileScreen) || isUsDetailScreen
 
         val glass = LocalGlassStyle.current
+        val eventsColors = rememberEventsColors()
 
         ModalNavigationDrawer(
             drawerState = drawerState,
@@ -965,8 +967,8 @@ fun AppNavigation(
                                 onAdImpression = { boardViewModel.recordAdImpression() },
                             )
                             Surface(
-                                color = glass.dockFill,
-                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                color = eventsColors.bottomBarBg,
+                                contentColor = eventsColors.primaryText,
                                 tonalElevation = 0.dp,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -974,12 +976,8 @@ fun AppNavigation(
                             ) {
                                 Column(modifier = Modifier.fillMaxWidth()) {
                                     HorizontalDivider(
-                                        color = if (glass.isGlass) {
-                                            glass.specularBorderTop.copy(alpha = 0.9f)
-                                        } else {
-                                            glass.hairline
-                                        },
-                                        thickness = if (glass.isGlass) 1.dp else 0.8.dp,
+                                        color = eventsColors.bottomBarDivider,
+                                        thickness = 0.8.dp,
                                     )
                                 Row(
                                     modifier = Modifier
@@ -1094,7 +1092,7 @@ fun AppNavigation(
                         modifier = Modifier
                             .fillMaxHeight()
                             .windowInsetsPadding(WindowInsets.statusBars),
-                        containerColor = glass.dockFill,
+                        containerColor = eventsColors.bottomBarBg,
                     ) {
                         bottomItems.forEach { item ->
                             val selected = when (item.action) {
@@ -1423,6 +1421,7 @@ fun AppNavigation(
                                 EventsTodayScreen(
                                     uiState = eventsTodayUiState,
                                     onRefresh = eventsTodayViewModel::refresh,
+                                    onOpenMenu = { scope.launch { drawerState.open() } },
                                     onOpenFullStockEvents = {
                                         navController.navigate(StockEventsRoute) {
                                             launchSingleTop = true

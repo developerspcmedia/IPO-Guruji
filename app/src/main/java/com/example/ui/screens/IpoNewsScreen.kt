@@ -721,7 +721,7 @@ private fun NewsAlertsBottomSheet(
                     Text(
                         text = "IPO News Alerts",
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
@@ -750,7 +750,7 @@ private fun NewsAlertsBottomSheet(
                         Text(
                             text = "Breaking IPO News Alerts",
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
@@ -795,7 +795,7 @@ private fun NewsAlertsBottomSheet(
                             Text(
                                 text = "USA IPO News Alerts",
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(

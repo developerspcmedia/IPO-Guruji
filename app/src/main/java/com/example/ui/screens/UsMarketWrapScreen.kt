@@ -109,7 +109,7 @@ fun UsMarketWrapScreen(
                     Column {
                         Text(
                             text = "USA Markets & IPOs",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
                             color = MaterialTheme.colorScheme.onBackground,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -210,7 +210,7 @@ fun UsMarketWrapScreen(
                             )
                             Text(
                                 text = "Couldn't load USA Market Wrap",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                                 textAlign = TextAlign.Center,
                             )
                             Text(
@@ -296,7 +296,7 @@ fun UsMarketWrapScreen(
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(
                                         text = "USA Top Movers",
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                                         color = MaterialTheme.colorScheme.onBackground,
                                     )
                                     UsMoverTabsRow(
@@ -357,7 +357,7 @@ fun UsMarketWrapScreen(
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(
                                         text = "USA IPOs",
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                                         color = MaterialTheme.colorScheme.onBackground,
                                     )
                                     UsMarketIpoTabsRow(

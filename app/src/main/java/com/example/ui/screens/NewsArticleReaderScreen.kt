@@ -865,7 +865,7 @@ private fun ReaderArticleView(
                 text = content.title,
                 style = MaterialTheme.typography.headlineSmall.copy(
                     fontFamily = PlusJakartaSans,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.ExtraBold,
                     fontSize = titleSize,
                     lineHeight = titleLineHeight,
                 ),
@@ -1114,7 +1114,7 @@ private fun ReaderErrorState(
                     text = "Page unavailable",
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontFamily = InterSans,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.ExtraBold,
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
                 )

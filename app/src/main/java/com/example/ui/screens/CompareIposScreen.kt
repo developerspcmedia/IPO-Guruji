@@ -193,7 +193,7 @@ fun CompareIposScreen(
                                     Text(
                                         text = "Comparing ${selectedIpos.size} IPOs",
                                         style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.ExtraBold,
                                     )
                                 }
                                 if (selectedIpos.size < 3 && allIpos.size >= 3) {
@@ -448,7 +448,7 @@ fun CompareIposScreen(
                 Text(
                     text = if (activeSlot >= selectedIds.size) "Add 3rd IPO to Compare" else "Select IPO for Slot #${activeSlot + 1}",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.ExtraBold,
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 LazyColumn(
