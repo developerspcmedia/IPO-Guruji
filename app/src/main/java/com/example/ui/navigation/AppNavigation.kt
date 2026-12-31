@@ -31,10 +31,12 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Newspaper
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Public
@@ -93,8 +95,10 @@ import com.example.data.preferences.NewsReaderFontScale
 import com.example.data.preferences.ThemePreference
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.AllotmentRepository
+import com.example.data.repository.EconomicCalendarRepository
 import com.example.data.repository.IpoRepository
 import com.example.data.repository.MarketWrapRepository
+import com.example.data.repository.StockEventsRepository
 import com.example.data.repository.UsIpoRepository
 import com.example.notifications.IpoNotificationManager
 import com.example.ui.components.AppNavigationDrawerSheet
@@ -111,6 +115,8 @@ import com.example.ui.screens.AllotmentAlertsScreen
 import com.example.ui.screens.AllotmentHubScreen
 import com.example.ui.screens.CompareIposScreen
 import com.example.ui.screens.ContactUsDialog
+import com.example.ui.screens.EconomicCalendarScreen
+import com.example.ui.screens.EventsTodayScreen
 import com.example.ui.screens.IpoBoardScreen
 import com.example.ui.screens.IpoDetailScreen
 import com.example.ui.screens.IpoEventCalendarScreen
@@ -121,6 +127,7 @@ import com.example.ui.screens.MarketWrapScreen
 import com.example.ui.screens.NewsArticleReaderScreen
 import com.example.ui.screens.PrivacyPolicyScreen
 import com.example.ui.screens.SettingsBottomSheet
+import com.example.ui.screens.StockEventsScreen
 import com.example.ui.screens.TermsConditionsScreen
 import com.example.ui.screens.UsIpoBoardScreen
 import com.example.ui.screens.UsIpoDetailScreen
@@ -128,6 +135,9 @@ import com.example.ui.screens.UsMarketWrapScreen
 import com.example.ui.screens.YearWiseIpoListScreen
 import com.example.ui.screens.YearWiseSubscriptionScreen
 import com.example.ui.viewmodel.AllotmentAlertsViewModel
+import com.example.ui.viewmodel.EconomicCalendarViewModel
+import com.example.ui.viewmodel.EventsTodayViewModel
+import com.example.ui.viewmodel.StockEventsViewModel
 import com.example.ui.viewmodel.BoardFilter
 import com.example.ui.viewmodel.BoardTimelineTab
 import com.example.ui.viewmodel.IpoBoardUiState
@@ -179,6 +189,15 @@ object MarketRadarRoute
 object MarketWrapRoute
 
 @Serializable
+object StockEventsRoute
+
+@Serializable
+object EventsTodayRoute
+
+@Serializable
+object EconomicCalendarRoute
+
+@Serializable
 data class CompareIposRoute(val initialIpoId: String? = null)
 
 @Serializable
@@ -217,6 +236,7 @@ data class UsIpoDetailRoute(val dealId: String)
 private sealed interface BottomBarAction {
     data object India : BottomBarAction
     data object Usa : BottomBarAction
+    data object Events : BottomBarAction
     data object Allotment : BottomBarAction
     data object News : BottomBarAction
 }
@@ -239,6 +259,8 @@ fun AppNavigation(
     allotmentRepository: AllotmentRepository? = null,
     usIpoRepository: UsIpoRepository? = null,
     marketWrapRepository: MarketWrapRepository? = null,
+    stockEventsRepository: StockEventsRepository? = null,
+    economicCalendarRepository: EconomicCalendarRepository? = null,
     pendingNotificationIpoId: String? = null,
     onConsumeNotificationIpoId: () -> Unit = {},
     pendingOpenAllotmentAlerts: Boolean = false,
@@ -373,6 +395,12 @@ fun AppNavigation(
     }
     val resolvedMarketWrapRepository = remember(marketWrapRepository, context) {
         marketWrapRepository ?: MarketWrapRepository(context = context.applicationContext)
+    }
+    val resolvedStockEventsRepository = remember(stockEventsRepository, context) {
+        stockEventsRepository ?: StockEventsRepository(context = context.applicationContext)
+    }
+    val resolvedEconomicCalendarRepository = remember(economicCalendarRepository, context) {
+        economicCalendarRepository ?: EconomicCalendarRepository(context = context.applicationContext)
     }
     val allotmentViewModel: AllotmentAlertsViewModel = viewModel(
         factory = AllotmentAlertsViewModel.Factory(
@@ -512,6 +540,9 @@ fun AppNavigation(
     val isNewsReaderScreen = currentDestination?.hasRoute<NewsArticleReaderRoute>() == true
     val isMarketRadarScreen = currentDestination?.hasRoute<MarketRadarRoute>() == true
     val isMarketWrapScreen = currentDestination?.hasRoute<MarketWrapRoute>() == true
+    val isStockEventsScreen = currentDestination?.hasRoute<StockEventsRoute>() == true
+    val isEventsTabScreen = currentDestination?.hasRoute<EventsTodayRoute>() == true
+    val isEconomicCalendarScreen = currentDestination?.hasRoute<EconomicCalendarRoute>() == true
     val isCompareIposScreen = currentDestination?.hasRoute<CompareIposRoute>() == true
     val isYearWiseListScreen = currentDestination?.hasRoute<YearWiseIpoListRoute>() == true
     val isYearWiseSubScreen = currentDestination?.hasRoute<YearWiseSubscriptionRoute>() == true
@@ -523,12 +554,14 @@ fun AppNavigation(
     val isTermsScreen = currentDestination?.hasRoute<TermsRoute>() == true
     val isUserProfileScreen = currentDestination?.hasRoute<UserProfileRoute>() == true
     val isAdminDashboardScreen = currentDestination?.hasRoute<AdminDashboardRoute>() == true
-    val isDrawerSubScreen = isMarketRadarScreen || isMarketWrapScreen || isCompareIposScreen || isYearWiseListScreen || isYearWiseSubScreen ||
+    val isDrawerSubScreen = isMarketRadarScreen || isMarketWrapScreen || isStockEventsScreen || isEconomicCalendarScreen ||
+        isCompareIposScreen || isYearWiseListScreen || isYearWiseSubScreen ||
         isCalendarScreen || isAllotmentHubScreen || isFaqsScreen || isPrivacyScreen || isTermsScreen ||
         isUserProfileScreen || isAdminDashboardScreen
     val isBoardScreen = currentDestination?.hasRoute<IpoBoardRoute>() != false &&
         !isNewsScreen && !isNewsReaderScreen && !isUsBoardScreen && !isUsDetailScreen && !isMarketRadarScreen &&
-        !isMarketWrapScreen && !isAllotmentAlertsScreen && !isDrawerSubScreen && !isDetailScreen
+        !isMarketWrapScreen && !isStockEventsScreen && !isEventsTabScreen && !isEconomicCalendarScreen &&
+        !isAllotmentAlertsScreen && !isDrawerSubScreen && !isDetailScreen
 
     LaunchedEffect(isNewsScreen, uiState.unreadNewsCount) {
         if (isNewsScreen && uiState.unreadNewsCount > 0) {
@@ -618,6 +651,13 @@ fun AppNavigation(
                 testTag = "bottom_bar_usa",
             ),
             FixedBottomItem(
+                action = BottomBarAction.Events,
+                label = "EVENTS",
+                selectedIcon = Icons.Rounded.CalendarMonth,
+                unselectedIcon = Icons.Outlined.CalendarMonth,
+                testTag = "bottom_bar_events",
+            ),
+            FixedBottomItem(
                 action = BottomBarAction.Allotment,
                 label = "ALLOTMENT",
                 selectedIcon = Icons.Rounded.NotificationsActive,
@@ -661,6 +701,18 @@ fun AppNavigation(
             BottomBarAction.Usa -> {
                 if (!isUsBoardScreen) {
                     navController.navigate(UsIpoBoardRoute) {
+                        popUpTo(navController.graph.findStartDestination().id) {
+                            saveState = true
+                        }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                }
+            }
+
+            BottomBarAction.Events -> {
+                if (!isEventsTabScreen) {
+                    navController.navigate(EventsTodayRoute) {
                         popUpTo(navController.graph.findStartDestination().id) {
                             saveState = true
                         }
@@ -855,7 +907,7 @@ fun AppNavigation(
 
         ModalNavigationDrawer(
             drawerState = drawerState,
-            gesturesEnabled = (isBoardScreen || isUsBoardScreen || isNewsScreen || isAllotmentAlertsScreen) && !showSettingsSheet && !showContactDialog && !showExitDialog,
+            gesturesEnabled = (isBoardScreen || isUsBoardScreen || isEventsTabScreen || isNewsScreen || isAllotmentAlertsScreen) && !showSettingsSheet && !showContactDialog && !showExitDialog,
             drawerContent = {
                 AppNavigationDrawerSheet(
                     activeItem = activeDrawerItem,
@@ -940,6 +992,7 @@ fun AppNavigation(
                                         val selected = when (item.action) {
                                             BottomBarAction.India -> isBoardScreen
                                             BottomBarAction.Usa -> isUsBoardScreen
+                                            BottomBarAction.Events -> isEventsTabScreen
                                             BottomBarAction.Allotment -> isAllotmentAlertsScreen
                                             BottomBarAction.News -> isNewsScreen
                                         }
@@ -972,7 +1025,7 @@ fun AppNavigation(
                                                                 Color.Transparent
                                                             },
                                                         )
-                                                        .padding(horizontal = 12.dp, vertical = 3.dp),
+                                                        .padding(horizontal = 10.dp, vertical = 3.dp),
                                                     contentAlignment = Alignment.Center,
                                                 ) {
                                                     Icon(
@@ -1047,6 +1100,7 @@ fun AppNavigation(
                             val selected = when (item.action) {
                                 BottomBarAction.India -> isBoardScreen
                                 BottomBarAction.Usa -> isUsBoardScreen
+                                BottomBarAction.Events -> isEventsTabScreen
                                 BottomBarAction.Allotment -> isAllotmentAlertsScreen
                                 BottomBarAction.News -> isNewsScreen
                             }
@@ -1131,7 +1185,7 @@ fun AppNavigation(
                                     onAdImpression = { boardViewModel.recordAdImpression() },
                                     onOpenMenu = { scope.launch { drawerState.open() } },
                                     onOpenCalendar = {
-                                        navController.navigate(IpoEventCalendarRoute) { launchSingleTop = true }
+                                        handleBottomBarClick(BottomBarAction.Events)
                                     },
                                     onOpenCompare = { initialIpoId ->
                                         navController.navigate(CompareIposRoute(initialIpoId)) {
@@ -1140,6 +1194,11 @@ fun AppNavigation(
                                     },
                                     onOpenMarketWrap = {
                                         navController.navigate(MarketWrapRoute) {
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                    onOpenStockEvents = {
+                                        navController.navigate(StockEventsRoute) {
                                             launchSingleTop = true
                                         }
                                     },
@@ -1322,6 +1381,77 @@ fun AppNavigation(
                                     onSelectUniverse = marketWrapViewModel::selectUniverse,
                                     onSelectSector = marketWrapViewModel::selectSector,
                                     onSearchQueryChange = marketWrapViewModel::onSearchQueryChange,
+                                    onAdImpression = { boardViewModel.recordAdImpression() },
+                                    onOpenStockEvents = {
+                                        navController.navigate(StockEventsRoute) {
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                )
+                            }
+
+                            composable<StockEventsRoute> {
+                                val stockEventsViewModel: StockEventsViewModel = viewModel(
+                                    factory = StockEventsViewModel.Factory(
+                                        repository = resolvedStockEventsRepository,
+                                    ),
+                                )
+                                val stockEventsUiState by stockEventsViewModel.uiState.collectAsStateWithLifecycle()
+                                StockEventsScreen(
+                                    uiState = stockEventsUiState,
+                                    onBack = { navController.popBackStack() },
+                                    onRefresh = stockEventsViewModel::refresh,
+                                    onStepWindow = stockEventsViewModel::stepWindow,
+                                    onToggleAllUpcoming = stockEventsViewModel::toggleAllUpcoming,
+                                    onShowAllUpcoming = stockEventsViewModel::showAllUpcoming,
+                                    onSearchQueryChange = stockEventsViewModel::onSearchQueryChange,
+                                    onToggleType = stockEventsViewModel::toggleType,
+                                    onSelectAllTypes = stockEventsViewModel::selectAllTypes,
+                                    onResetFilters = stockEventsViewModel::resetFilters,
+                                    onAdImpression = { boardViewModel.recordAdImpression() },
+                                )
+                            }
+
+                            composable<EventsTodayRoute> {
+                                val eventsTodayViewModel: EventsTodayViewModel = viewModel(
+                                    factory = EventsTodayViewModel.Factory(
+                                        stockEventsRepository = resolvedStockEventsRepository,
+                                        economicCalendarRepository = resolvedEconomicCalendarRepository,
+                                    ),
+                                )
+                                val eventsTodayUiState by eventsTodayViewModel.uiState.collectAsStateWithLifecycle()
+                                EventsTodayScreen(
+                                    uiState = eventsTodayUiState,
+                                    onRefresh = eventsTodayViewModel::refresh,
+                                    onOpenFullStockEvents = {
+                                        navController.navigate(StockEventsRoute) {
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                    onOpenFullEconomicCalendar = {
+                                        navController.navigate(EconomicCalendarRoute) {
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                )
+                            }
+
+                            composable<EconomicCalendarRoute> {
+                                val economicCalendarViewModel: EconomicCalendarViewModel = viewModel(
+                                    factory = EconomicCalendarViewModel.Factory(
+                                        repository = resolvedEconomicCalendarRepository,
+                                    ),
+                                )
+                                val economicCalendarUiState by economicCalendarViewModel.uiState.collectAsStateWithLifecycle()
+                                EconomicCalendarScreen(
+                                    uiState = economicCalendarUiState,
+                                    onBack = { navController.popBackStack() },
+                                    onRefresh = economicCalendarViewModel::refresh,
+                                    onSearchQueryChange = economicCalendarViewModel::onSearchQueryChange,
+                                    onSelectFilter = economicCalendarViewModel::selectFilter,
+                                    onToggleDateMode = economicCalendarViewModel::toggleDateMode,
+                                    onShowAllDates = economicCalendarViewModel::showAllDates,
+                                    onResetFilters = economicCalendarViewModel::resetFilters,
                                     onAdImpression = { boardViewModel.recordAdImpression() },
                                 )
                             }

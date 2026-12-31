@@ -25,6 +25,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.Close
@@ -85,6 +87,7 @@ fun MarketWrapScreen(
     onSelectSector: (String?) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onAdImpression: () -> Unit = {},
+    onOpenStockEvents: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val marketColors = LocalMarketColors.current
@@ -284,6 +287,7 @@ fun MarketWrapScreen(
                         onSelectSector = onSelectSector,
                         onSearchQueryChange = onSearchQueryChange,
                         onAdImpression = onAdImpression,
+                        onOpenStockEvents = onOpenStockEvents,
                     )
                 }
             }
@@ -304,6 +308,7 @@ private fun MarketWrapContentBody(
     onSelectSector: (String?) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onAdImpression: () -> Unit,
+    onOpenStockEvents: () -> Unit,
 ) {
     val marketColors = LocalMarketColors.current
     val glass = LocalGlassStyle.current
@@ -366,6 +371,64 @@ private fun MarketWrapContentBody(
                                 quote.name.contains("VIX", ignoreCase = true)
                             MarketIndexCard(item = quote, isVix = isVix)
                         }
+                    }
+                }
+            }
+
+            // Quick-access Stock Events Calendar card
+            item(key = "stock_events_entry") {
+                Surface(
+                    onClick = onOpenStockEvents,
+                    shape = RoundedCornerShape(14.dp),
+                    color = glass.cardFill,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("stock_events_entry_card"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CalendarMonth,
+                                contentDescription = "Open Stock Events Calendar",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    text = "Stock Events Calendar",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "Dividends, Splits, Bonus, Rights & Results",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = marketColors.mutedText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = "Open Stock Events Calendar",
+                            tint = marketColors.mutedText,
+                            modifier = Modifier.size(18.dp),
+                        )
                     }
                 }
             }

@@ -118,6 +118,7 @@ fun IpoBoardScreen(
     onOpenCalendar: () -> Unit = {},
     onOpenCompare: (String?) -> Unit = {},
     onOpenMarketWrap: () -> Unit = {},
+    onOpenStockEvents: () -> Unit = {},
     onSelectBoardSortMode: (BoardSortMode) -> Unit = {},
     onToggleSavedOnly: (Boolean) -> Unit = {},
     onToggleBookmarkIpo: (String) -> Unit = {},

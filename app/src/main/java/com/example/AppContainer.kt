@@ -5,10 +5,12 @@ import com.example.data.local.IpoDatabase
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.AdminOverrideRepository
 import com.example.data.repository.AllotmentRepository
+import com.example.data.repository.EconomicCalendarRepository
 import com.example.data.repository.IpoNewsRepository
 import com.example.data.repository.IpoRepository
 import com.example.data.repository.LiveIpoCloudRepository
 import com.example.data.repository.MarketWrapRepository
+import com.example.data.repository.StockEventsRepository
 import com.example.data.repository.UsIpoRepository
 import com.example.data.repository.UserProfileRepository
 
@@ -65,5 +67,13 @@ class AppContainer(context: Context) {
 
     val marketWrapRepository: MarketWrapRepository by lazy {
         MarketWrapRepository(context = appContext)
+    }
+
+    val stockEventsRepository: StockEventsRepository by lazy {
+        StockEventsRepository(context = appContext)
+    }
+
+    val economicCalendarRepository: EconomicCalendarRepository by lazy {
+        EconomicCalendarRepository(context = appContext)
     }
 }
